@@ -1,3 +1,4 @@
+import {attachMixer} from './lib/ambient-mixer.mjs';
 import {AMBIENT_SOUNDS, AmbientPlayer, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261125';
 
 const play = document.getElementById('ambient-master-play');
@@ -7,10 +8,12 @@ if (play) {
     const timers = [...document.querySelectorAll('.ambient-timer-pill')];
     let deadline = 0, timerId;
     let startedByFocus = false;
+    let mixer;
     const player = new AmbientPlayer({
         createContext: () => new (window.AudioContext || window.webkitAudioContext)(),
         onState: ({state, id, message}) => {
             const sound = AMBIENT_SOUNDS.find(item => item.id === id);
+            mixer?.sync();
             const active = state === 'playing' || state === 'loading';
             byId('ambient-current-title').textContent = sound.title;
             byId('ambient-current-status').textContent = message || (state === 'loading' ? '正在加载声音，再点一次可取消…' : state === 'playing' ? sound.desc : '已暂停 · 点击播放，轻声陪伴');
@@ -28,6 +31,7 @@ if (play) {
             }
         },
     });
+    mixer = attachMixer(byId('ambient-mix'), player);
     const isActive = () => ['loading', 'playing'].includes(player.state);
     function playManually(id = player.current, toggle = true) {
         startedByFocus = false;
@@ -71,7 +75,8 @@ if (play) {
 
     function setVol(vol, persist = true) {
         vol = normalizeAmbientVolume(vol);
-        player.setVolume(vol / 100);
+        if (mixer) mixer.setVolume(vol / 100);
+        else player.setVolume(vol / 100);
         syncVolumeDisplay(vol);
         if (vol > 0) lastNonZeroVol = vol;
         if (persist) saveAmbientVolume(vol);
@@ -118,6 +123,7 @@ if (play) {
         clearTimer();
         startedByFocus = false;
         player.dispose();
+        mixer?.dispose();
     });
 
     const STORAGE_KEY_AMBIENT_SYNC = 'lanmao_ambient_sync_v1';

@@ -183,6 +183,14 @@
                 </div>
 
                 <!-- 声音卡片网格 -->
+                <details class="ambient-mix" id="ambient-mix">
+                    <summary>调配我的声景</summary>
+                    <p>先选一种主声，再叠加两种背景声。试试溪流配鸟鸣，或小雨配远钟。</p>
+                    <div class="mix-track"><label>背景声 1<select><option value="">不叠加</option></select></label><label>相对音量<input type="range" min="0" max="100" value="55"></label></div>
+                    <div class="mix-track"><label>背景声 2<select><option value="">不叠加</option></select></label><label>相对音量<input type="range" min="0" max="100" value="30"></label></div>
+                    <label><input type="checkbox" data-drift checked> 自然起伏</label>
+                    <small>各层声音会缓慢靠近、退远。</small><span role="status"></span>
+                </details>
                 <div class="ambient-grid" role="radiogroup" aria-label="选择伴读声音">
                     <button type="button" class="ambient-sound-card active" data-sound="stream" role="radio" aria-checked="true" tabindex="0">
                         <span class="ambient-card-icon" aria-hidden="true">💧</span>

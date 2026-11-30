@@ -4268,3 +4268,10 @@ dialog.spotlight-modal[open] {
     .ambient-timer-pill, .focus-mode-btn { min-height: 44px; }
     .focus-shortcuts-hint { display: none !important; }
 }
+.ambient-mix { margin: 1rem 0; padding: 1rem; border: 1px solid var(--gray-200); border-radius: 16px; }
+.ambient-mix summary { cursor: pointer; font-weight: 650; padding-block: .6rem; }
+.ambient-mix p, .ambient-mix small { font-size: .9rem; }
+.mix-track { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; margin-block: 1rem; }
+.mix-track label { display: grid; gap: .3rem; }
+.mix-track select, .mix-track input { min-width: 0; width: 100%; min-height: 44px; font-size: 16px; }
+.ambient-mix [role=status] { display: block; }
