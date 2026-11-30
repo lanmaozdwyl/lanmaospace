@@ -99,5 +99,8 @@ for name, x in tracks.items():
                        rms=round(float(np.sqrt(np.mean(y*y))), 6),
                        seamDelta=round(float(np.max(np.abs(y[0]-y[-1]))), 6),
                        sha256=hashlib.sha256(path.read_bytes()).hexdigest()))
-(out/'manifest.json').write_text(json.dumps(report, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
+manifest = out / 'manifest.json'
+if manifest.exists():
+    report.extend(row for row in json.loads(manifest.read_text(encoding='utf-8')) if row['id'] not in tracks)
+manifest.write_text(json.dumps(report, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
 print(json.dumps(report, indent=2))

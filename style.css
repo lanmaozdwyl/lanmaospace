@@ -4275,3 +4275,37 @@ dialog.spotlight-modal[open] {
 .mix-track label { display: grid; gap: .3rem; }
 .mix-track select, .mix-track input { min-width: 0; width: 100%; min-height: 44px; font-size: 16px; }
 .ambient-mix [role=status] { display: block; }
+.ambient-mix {
+    --mix-ink: #f4eee1; --mix-muted: #c1c7b9; --mix-gold: #f5c583;
+    margin: 1.25rem 0; padding: clamp(16px, 3vw, 30px);
+    color: var(--mix-ink); background: #203332; color-scheme: dark;
+    border: 1px solid #52635b; border-radius: 24px; text-align: left;
+}
+.ambient-mix summary { display: flex; justify-content: space-between; align-items: center; min-height: 44px; font-size: 1.22rem; letter-spacing: .02em; }
+.ambient-mix summary::-webkit-details-marker { display: none; }
+.ambient-mix[open] summary span { transform: rotate(180deg); }
+.mix-landscape {
+    isolation: isolate; position: relative; overflow: hidden; display: grid; align-content: center;
+    min-height: 110px; padding: 18px 24px; margin-top: 10px; border-radius: 16px;
+    background: radial-gradient(circle at 77% 34%, #ffe2af 0 8px, transparent 9px),
+                linear-gradient(110deg, #203735 5%, #495f56 58%, #bd9174);
+}
+.ambient-mix[data-tone=campfire] .mix-landscape { background-color: #714937; background-blend-mode: normal, luminosity; }
+.mix-landscape::before, .mix-landscape::after {
+    content: ''; position: absolute; z-index: -1; inset: 0; background: #344d43;
+    clip-path: polygon(0 92%, 23% 76%, 37% 80%, 58% 51%, 65% 60%, 84% 32%, 100% 47%, 100% 100%, 0 100%);
+}
+.mix-landscape::after { background: #263d39; transform: translateY(21%) scaleX(-1); }
+.mix-landscape > span, .mix-track label, .ambient-mix small { color: var(--mix-muted); font-size: .84rem; }
+.mix-landscape strong { font-size: clamp(1.5rem, 3vw, 2rem); letter-spacing: .05em; color: #fff7e6; }
+.mix-scenes { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 18px; }
+.mix-scenes button { flex: 1 1 82px; min-height: 44px; color: #f4e4c7; background: #30433e; border: 1px solid #597063; border-radius: 999px; font: inherit; font-size: .87rem; cursor: pointer; }
+.mix-scenes button:hover { background: #40564c; }
+.mix-track { align-items: center; border-top: 1px solid #53635a; padding-top: 12px; }
+.mix-track select { border: 1px solid #65766a; border-radius: 10px; padding: 0 8px; color: var(--mix-ink); background: #2e413c; }
+.mix-track label span { display: flex; justify-content: space-between; }
+.mix-track b { color: var(--mix-gold); font-variant-numeric: tabular-nums; }
+.ambient-mix input { accent-color: var(--mix-gold); }
+.ambient-mix > label { display: inline-flex; gap: 8px; align-items: center; min-height: 44px; }
+.ambient-mix small { margin-inline-start: 8px; }
+.ambient-mix :focus-visible { outline: 2px solid var(--mix-gold); outline-offset: 3px; }

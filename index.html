@@ -251,11 +251,12 @@
                 </div>
 
                 <!-- 声音卡片网格 -->
-                <details class="ambient-mix" id="ambient-mix">
-                    <summary>调配我的声景</summary>
-                    <p>先选一种主声，再叠加两种背景声。试试溪流配鸟鸣，或小雨配远钟。</p>
-                    <div class="mix-track"><label>背景声 1<select><option value="">不叠加</option></select></label><label>相对音量<input type="range" min="0" max="100" value="55"></label></div>
-                    <div class="mix-track"><label>背景声 2<select><option value="">不叠加</option></select></label><label>相对音量<input type="range" min="0" max="100" value="30"></label></div>
+                <details class="ambient-mix" id="ambient-mix" open>
+                    <summary>调配我的声景<span aria-hidden="true">⌄</span></summary>
+                    <div class="mix-landscape"><span>当前主声</span><strong data-main-title>山间溪流</strong><i aria-hidden="true"></i></div>
+                    <div class="mix-scenes" role="group" aria-label="播放场景搭配"><button type="button" data-scene="campfire">▷ 林边营火</button><button type="button" data-scene="night-train">▷ 雨夜车窗</button><button type="button" data-scene="soft-fan">▷ 午后书房</button></div>
+                    <div class="mix-track"><label>背景声 1<select><option value="">不叠加</option></select></label><label><span>相对音量 <b data-level>55%</b></span><input type="range" min="0" max="100" value="55"></label></div>
+                    <div class="mix-track"><label>背景声 2<select><option value="">不叠加</option></select></label><label><span>相对音量 <b data-level>30%</b></span><input type="range" min="0" max="100" value="30"></label></div>
                     <label><input type="checkbox" data-drift checked> 自然起伏</label>
                     <small>各层声音会缓慢靠近、退远。</small><span role="status"></span>
                 </details>
@@ -322,6 +323,26 @@
                             <span class="ambient-card-desc">浪涌轻推沙岸，缓缓来去</span>
                         </span>
                         <span class="ambient-card-tag">自然实录</span>
+                    </button>
+                    <button type="button" class="ambient-sound-card" data-sound="campfire" role="radio" aria-checked="false" tabindex="-1">
+                        <span class="ambient-card-icon" aria-hidden="true">🔥</span>
+                        <span class="ambient-card-info"><span class="ambient-card-title">营地篝火</span><span class="ambient-card-en">Campfire</span><span class="ambient-card-desc">低沉火苗中偶尔响起木柴爆裂声</span></span>
+                        <span class="ambient-card-tag">原创合成</span>
+                    </button>
+                    <button type="button" class="ambient-sound-card" data-sound="night-train" role="radio" aria-checked="false" tabindex="-1">
+                        <span class="ambient-card-icon" aria-hidden="true">🚂</span>
+                        <span class="ambient-card-info"><span class="ambient-card-title">夜行列车</span><span class="ambient-card-en">Night Train</span><span class="ambient-card-desc">低频车厢轰鸣，车轮轻轻越过轨缝</span></span>
+                        <span class="ambient-card-tag">原创合成</span>
+                    </button>
+                    <button type="button" class="ambient-sound-card" data-sound="soft-fan" role="radio" aria-checked="false" tabindex="-1">
+                        <span class="ambient-card-icon" aria-hidden="true">🌀</span>
+                        <span class="ambient-card-info"><span class="ambient-card-title">夏夜风扇</span><span class="ambient-card-en">Summer Fan</span><span class="ambient-card-desc">柔和送风声中带一点扇叶的低鸣</span></span>
+                        <span class="ambient-card-tag">原创合成</span>
+                    </button>
+                    <button type="button" class="ambient-sound-card" data-sound="pink-noise" role="radio" aria-checked="false" tabindex="-1">
+                        <span class="ambient-card-icon" aria-hidden="true">🌫️</span>
+                        <span class="ambient-card-info"><span class="ambient-card-title">柔粉噪声</span><span class="ambient-card-en">Pink Noise</span><span class="ambient-card-desc">低频偏暖的宽带底噪</span></span>
+                        <span class="ambient-card-tag">原创合成</span>
                     </button>
                     <button type="button" class="ambient-sound-card" data-sound="forest" role="radio" aria-checked="false" tabindex="-1">
                         <span class="ambient-card-icon" aria-hidden="true">🌿</span>
@@ -811,7 +832,7 @@
     <script type="module" src="guestbook.js"></script>
     <script type="module" src="guestbook-admin.js"></script>
     <script src="script.js" defer></script>
-    <script type="module" src="ambient.js"></script>
+    <script type="module" src="ambient.js?v=20261130"></script>
 <script src="motion.js" defer></script>
     <!-- Apple Spotlight Search Dialog -->
     <dialog id="spotlight-dialog" class="spotlight-modal" aria-label="全局快速搜索">

@@ -1,6 +1,6 @@
 import {installViewport} from './lib/viewport.mjs';
 installViewport();
-import {AMBIENT_SOUNDS, AmbientPlayer, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261125';
+import {AMBIENT_SOUNDS, AmbientPlayer, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261130';
 const byId = id => document.getElementById(id);
 const trigger = byId('reader-toggle-noise');
 const panel = byId('reader-audio-panel');

@@ -1,5 +1,5 @@
-import {attachMixer} from './lib/ambient-mixer.mjs';
-import {AMBIENT_SOUNDS, AmbientPlayer, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261125';
+import {attachMixer} from './lib/ambient-mixer.mjs?v=20261130';
+import {AMBIENT_SOUNDS, AmbientPlayer, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261130';
 
 const play = document.getElementById('ambient-master-play');
 if (play) {
@@ -31,7 +31,7 @@ if (play) {
             }
         },
     });
-    mixer = attachMixer(byId('ambient-mix'), player);
+    mixer = attachMixer(byId('ambient-mix'), player, id => playManually(id, false));
     const isActive = () => ['loading', 'playing'].includes(player.state);
     function playManually(id = player.current, toggle = true) {
         startedByFocus = false;
