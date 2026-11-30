@@ -4320,3 +4320,11 @@ dialog.spotlight-modal[open] {
 .mix-options small {display:block;margin:3px 0 0;font-size:.8rem}
 .ambient-mix .mix-research summary {font-size:.85rem;font-weight:500;color:#d4cfbf;justify-content:start}
 .mix-research p {line-height:1.7;margin:0}.mix-research a {color:#f5cb91;text-decoration:underline}
+
+.mix-scenes { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr)); gap:8px; }
+.mix-scenes button { display:grid; align-content:center; gap:4px; text-align:left; min-height:60px; border-radius:12px; padding:9px 12px; }
+.mix-scenes button[aria-pressed="true"] { border-color:#ebc68d; background:#40554a; }
+.mix-scenes button small { margin:0; font-size:.75rem; color:#d3d9cd; }
+.ambient-library > summary { padding:12px 4px; min-height:44px; cursor:pointer; font-weight:650; }
+.ambient-library > summary span { font-size:.85rem; font-weight:400; margin-inline-start:8px; }
+@media(max-width:600px){ .mix-scenes { grid-template-columns:repeat(2,minmax(0,1fr)); } }

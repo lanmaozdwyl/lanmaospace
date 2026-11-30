@@ -1,4 +1,4 @@
-import {attachMixer} from './lib/ambient-mixer.mjs?v=20261130b';
+import {attachMixer} from './lib/ambient-mixer.mjs?v=presets2';
 import {AMBIENT_SOUNDS, AmbientPlayer, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261130';
 
 const play = document.getElementById('ambient-master-play');
