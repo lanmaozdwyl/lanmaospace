@@ -35,6 +35,53 @@ async function initStudyNotes() {
     let conflictingNames = [];
     const prefix = `lanmao_study_notes_v1_${userId}_`;
     const readerProgress = readerAccountKey(READER_PROGRESS_KEY, userId);
+    const draftPrefix = 'lanmao_study_draft_v1_' + userId + ':';
+    const draftBox = document.getElementById('study-draft');
+    let activeDraft = draftPrefix + crypto.randomUUID();
+    let candidate;
+    function findDraft() {
+        candidate = null;
+        draftBox.hidden = true;
+        if (dirty) return;
+        for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (!key?.startsWith(draftPrefix)) continue;
+            try {
+                const raw = localStorage.getItem(key);
+                const data = JSON.parse(raw);
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(data.day) ||
+                    !names.every(n => typeof data.values?.[n] === 'string' && typeof data.base?.[n] === 'string')) continue;
+                if (!candidate || data.time > candidate.data.time) candidate = {key, raw, data};
+            } catch {}
+        }
+        if (candidate) {
+            document.getElementById('study-draft-date').textContent = candidate.data.day + ' 有未保存的草稿。';
+            draftBox.hidden = false;
+        }
+    }
+    function persistDraft() {
+        const values = Object.fromEntries(names.map(n => [n, form.elements[n].value]));
+        localStorage.setItem(activeDraft, JSON.stringify({day, base: baseline, values, time: Date.now()}));
+        draftBox.hidden = true;
+    }
+    for (const action of ['restore', 'discard']) {
+        document.getElementById('study-' + action).addEventListener('click', () => {
+            if (!candidate || fields.disabled || dirty) return;
+            try {
+                if (localStorage.getItem(candidate.key) !== candidate.raw) return findDraft();
+                if (action === 'restore') {
+                    day = candidate.data.day;
+                    baseline = candidate.data.base;
+                    for (const n of names) form.elements[n].value = candidate.data.values[n];
+                    dirty = true;
+                    persistDraft();
+                    status.textContent = '已恢复 ' + day + ' 的草稿，可继续编辑后保存。';
+                }
+                if (action === 'discard' || activeDraft !== candidate.key) localStorage.removeItem(candidate.key);
+                findDraft();
+            } catch { status.textContent = '暂时无法更新本机草稿。'; }
+        });
+    }
     function updateReadingLink() {
         let bookId;
         try {
@@ -97,6 +144,7 @@ async function initStudyNotes() {
         try {
             fill(read(day));
             refreshHistory();
+            findDraft();
             status.textContent = `${day} · 记录仅在此浏览器保存`;
         } catch {
             status.textContent = '暂时无法读取本机记录。';
@@ -123,6 +171,8 @@ async function initStudyNotes() {
             conflictingNames = [];
             conflict.hidden = useSaved.hidden = true;
             dirty = names.some(name => form.elements[name].value.trim() !== baseline[name]);
+            if (dirty) persistDraft();
+            else { localStorage.removeItem(activeDraft); findDraft(); }
             status.textContent = dirty ? '已采用冲突项的保存版本，其余修改可以继续保存。' : '已采用保存版本。';
         } catch {
             status.textContent = '无法读取已保存内容，本页草稿仍在。';
@@ -137,6 +187,7 @@ async function initStudyNotes() {
         if (syncStudyDay() && names.includes(target?.name)) target.value = value;
         dirty = true;
         status.textContent = day === dayAt(Date.now()) ? '有未保存的修改。' : `正在编辑 ${day} 的草稿，保存后将切换到今天。`;
+        try { persistDraft(); } catch { status.textContent = '草稿暂时无法写入本机，请在离开前保存。'; }
     });
     form.addEventListener('submit', async event => {
         event.preventDefault();
@@ -161,7 +212,9 @@ async function initStudyNotes() {
             }
             for (const name of changes) latest[name] = form.elements[name].value.trim().slice(0, limits[name]);
             localStorage.setItem(key, JSON.stringify(latest));
+            localStorage.removeItem(activeDraft);
             fill(latest);
+            findDraft();
             savedDay = day;
             status.textContent = `已保存 ${day} 的学习记录。`;
         }
@@ -187,6 +240,8 @@ async function initStudyNotes() {
     client.auth.onAuthStateChange((event, session) => {
         if (event === 'SIGNED_OUT' || (session?.user?.id && session.user.id !== userId)) {
             fields.disabled = true;
+            draftBox.hidden = true;
+            candidate = null;
             updateReadingLink();
             form.reset();
             previousNext.hidden = conflict.hidden = history.hidden = useSaved.hidden = true;

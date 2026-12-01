@@ -1,4 +1,5 @@
-import {attachMixer} from './lib/ambient-mixer.mjs?v=20261201';
+import {connectAmbientSession} from './lib/ambient-session.mjs';
+import {attachMixer} from './lib/ambient-mixer.mjs?v=20261201b';
 import {AMBIENT_SOUNDS, AmbientPlayer, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261130';
 
 const play = document.getElementById('ambient-master-play');
@@ -9,11 +10,14 @@ if (play) {
     let deadline = 0, timerId;
     let startedByFocus = false;
     let mixer;
+    let session;
     const player = new AmbientPlayer({
         createContext: () => new (window.AudioContext || window.webkitAudioContext)(),
         onState: ({state, id, message}) => {
             const sound = AMBIENT_SOUNDS.find(item => item.id === id);
             mixer?.sync();
+            if (state === 'loading' || state === 'playing') session?.active((document.getElementById('study-form') ? '学习区' : '首页') + ' · ' + (byId('ambient-mix')?.querySelector?.('[data-main-title]')?.textContent || sound.title));
+            else session?.release();
             const active = state === 'playing' || state === 'loading';
             byId('ambient-current-title').textContent = sound.title;
             byId('ambient-current-status').textContent = message || (state === 'loading' ? '正在加载声音，再点一次可取消…' : state === 'playing' ? sound.desc : '已暂停 · 点击播放，轻声陪伴');
@@ -31,6 +35,14 @@ if (play) {
             }
         },
     });
+    const remoteBox = byId('ambient-remote');
+    if (typeof BroadcastChannel === 'function') {
+        session = connectAmbientSession(() => { player.dispose(); mixer?.dispose(); startedByFocus = false; }, peer => {
+            remoteBox.hidden = !peer;
+            remoteBox.querySelector('span').textContent = peer ? peer.label + ' 正在另一页播放' : '';
+        });
+        remoteBox.querySelector('button').addEventListener('click', () => session.pauseRemote());
+    }
     mixer = attachMixer(byId('ambient-mix'), player, id => playManually(id, false));
     const isActive = () => ['loading', 'playing'].includes(player.state);
     function playManually(id = player.current, toggle = true) {
@@ -116,7 +128,7 @@ if (play) {
     });
     document.addEventListener('visibilitychange', checkTimer);
     window.addEventListener('pageshow', event => {
-        if (event.persisted) restorePreferences();
+        if (event.persisted) { restorePreferences(); session?.refresh(); }
         checkTimer();
     });
     window.addEventListener('pagehide', () => {
@@ -196,7 +208,7 @@ if (play) {
     window.addEventListener('lanmao-focus-state', ({detail = {}}) => {
         if (!getAmbientSyncState()) return;
         if (detail.running && detail.mode === 'focus') {
-            if (detail.allowStart && !isActive()) {
+            if (detail.allowStart && !isActive() && !session?.hasRemote()) {
                 startedByFocus = true;
                 player.play();
             }

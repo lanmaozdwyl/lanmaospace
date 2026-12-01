@@ -224,6 +224,7 @@
 
             <div class="ambient-card fade-up">
                 <!-- 顶部主控台 -->
+                <div id="ambient-remote" hidden><span></span> <button type="button" class="focus-btn focus-btn-secondary">暂停另一页声音</button></div>
                 <div class="ambient-master-bar">
                     <div class="ambient-now-playing">
                         <span class="ambient-playing-wave" id="ambient-wave" aria-hidden="true">
@@ -231,6 +232,7 @@
                         </span>
                         <div class="ambient-now-text">
                             <span class="ambient-now-title" id="ambient-current-title">山间溪流</span>
+
                             <span class="ambient-now-status" id="ambient-current-status" role="status" aria-live="polite">就绪 · 选择一种声音，低音量开始</span>
                         </div>
                     </div>
@@ -264,7 +266,7 @@
                         <button type="button" data-scene="rain-heavy"><strong>大雨围炉</strong><small>大雨 · 篝火 · 粉噪</small></button>
                         <button type="button" data-scene="pink-noise"><strong>静读时分</strong><small>粉噪 · 小雨 · 风扇</small></button>
                     </div>
-                    <div class="mix-favorites" data-favorites></div>
+                                        <div class="mix-favorites" data-favorites></div>
                     <details class="mix-fine"><summary>微调声景</summary>
                     <div class="mix-track"><label>背景声 1<select><option value="">不叠加</option></select></label><label><span>相对音量 <b data-level>55%</b></span><input type="range" min="0" max="100" value="55"></label></div>
                     <div class="mix-track"><label>背景声 2<select><option value="">不叠加</option></select></label><label><span>相对音量 <b data-level>30%</b></span><input type="range" min="0" max="100" value="30"></label></div>
@@ -849,7 +851,7 @@
     <script type="module" src="guestbook.js"></script>
     <script type="module" src="guestbook-admin.js"></script>
     <script src="script.js" defer></script>
-    <script type="module" src="ambient.js?v=20261201"></script>
+    <script type="module" src="ambient.js?v=20261201b"></script>
 <script src="motion.js" defer></script>
     <!-- Apple Spotlight Search Dialog -->
     <dialog id="spotlight-dialog" class="spotlight-modal" aria-label="全局快速搜索">

@@ -1,3 +1,4 @@
+import {connectAmbientSession} from './lib/ambient-session.mjs';
 import {installViewport} from './lib/viewport.mjs';
 installViewport();
 import {AMBIENT_SOUNDS, AmbientPlayer, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261130';
@@ -12,10 +13,13 @@ if (panel) {
     const volValue = byId('reader-audio-volume-value');
     let lastActiveTrigger = trigger;
 
+    let session;
     const player = new AmbientPlayer({
         createContext: () => new (window.AudioContext || window.webkitAudioContext)(),
         onState: ({state, message, id}) => {
             const sound = AMBIENT_SOUNDS.find(s => s.id === id);
+            if (state === 'loading' || state === 'playing') session?.active('阅读器 · ' + sound.title);
+            else session?.release();
             const active = ['loading', 'playing'].includes(state);
             const st = byId('reader-noise-state');
             if (st) st.textContent = state === 'playing' ? '开' : state === 'loading' ? '载入' : '关';
@@ -28,6 +32,15 @@ if (panel) {
             status.textContent = message || (state === 'playing' ? `${sound.title} · ${sound.desc}` : state === 'loading' ? '正在加载声音…' : '已暂停 · 选择喜欢的声音，低音量开始');
         },
     });
+    const remoteBox = byId('reader-remote');
+    if (typeof BroadcastChannel === 'function') {
+        session = connectAmbientSession(() => { player.dispose();  }, peer => {
+            remoteBox.hidden = !peer;
+            toggle.textContent = peer ? '在阅读器播放所选声音' : player.state === 'playing' ? '暂停声音' : player.state === 'loading' ? '取消加载' : '播放声音';
+            remoteBox.querySelector('span').textContent = peer ? peer.label + ' 正在另一页播放' : '';
+        });
+        remoteBox.querySelector('button').addEventListener('click', () => session.pauseRemote());
+    }
     for (const sound of AMBIENT_SOUNDS) {
         const option = document.createElement('option');
         option.value = sound.id;
@@ -122,7 +135,7 @@ if (panel) {
         saveAmbientVolume(volume);
     });
     window.addEventListener('pageshow', event => {
-        if (event.persisted) restorePreferences();
+        if (event.persisted) { restorePreferences(); session?.refresh(); }
     });
     window.addEventListener('pagehide', () => player.dispose());
     restorePreferences();

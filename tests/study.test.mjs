@@ -25,17 +25,17 @@ async function fixture(user, storage, at = now) {
         append(item) { this.children.push(item); },
     };
     await vm.runInNewContext(source, {
-        dayAt, readerAccountKey, READER_PROGRESS_KEY, Date: {now: () => clock},
+        crypto: globalThis.crypto, dayAt, readerAccountKey, READER_PROGRESS_KEY, Date: {now: () => clock},
         document: {getElementById: node, createElement: () => ({})},
         window: {addEventListener(type, handler) { listeners[type] = handler; }}, navigator: {},
         localStorage: {getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value),
-            get length() { return storage.size; }, key: index => [...storage.keys()][index] ?? null},
+            removeItem: key => storage.delete(key), get length() { return storage.size; }, key: index => [...storage.keys()][index] ?? null},
         getSupabase: async () => ({auth: {
             getSession: async () => ({data: {session: user ? {user: {id: user}} : null}}),
             onAuthStateChange(callback) { authChanged = callback; },
         }}),
     });
-    return {fields, status, elements, node, save: () => listeners.submit({preventDefault() {}}),
+    return {click: id => listeners[id + "click"](), fields, status, elements, node, save: () => listeners.submit({preventDefault() {}}),
         setClock: time => { clock = time; },
         changeStorage: key => listeners.storage({key}),
         input(name, value, hasBeforeInput = true) {
@@ -155,4 +155,21 @@ test('不同标签页的独立字段合并，同一字段冲突保留本机已�
     await second.save();
     assert.equal(JSON.parse(storage.get(key)).next, '看附录');
     assert.equal(JSON.parse(storage.get(key)).goal, '新的阅读计划');
+});
+
+test('前一日草稿刷新后可恢复或丢弃，另一个账号看不到', async () => {
+    const storage = new Map();
+    const first = await fixture('a', storage);
+    first.input('review','待复习');
+    assert.equal((await fixture('b',storage)).node('study-draft').hidden,true);
+    const next = await fixture('a',storage,now+86400000);
+    assert.equal(next.elements.review.value,'');
+    next.click('study-restore');
+    assert.equal(next.elements.review.value,'待复习');
+    await next.save();
+    assert.equal(JSON.parse(storage.get('lanmao_study_notes_v1_a_'+dayAt(now))).review,'待复习');
+    first.input('next','明天');
+    const last = await fixture('a',storage);
+    last.click('study-discard');
+    assert.equal(last.node('study-draft').hidden,true);
 });

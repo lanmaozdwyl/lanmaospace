@@ -132,6 +132,7 @@
                         <button class="focus-btn focus-btn-primary" type="submit">保存今日记录</button>
                     </fieldset>
                 </form>
+                <div id="study-draft" hidden><span id="study-draft-date"></span> <button type="button" id="study-restore" class="focus-btn focus-btn-secondary">恢复草稿</button> <button type="button" id="study-discard" class="focus-btn focus-btn-secondary">丢弃草稿</button></div>
                 <p role="status" id="study-status">正在读取今日记录…</p>
                 <p id="study-conflict" role="status" hidden></p>
                 <button id="study-use-saved" class="focus-btn focus-btn-secondary" type="button" hidden>采用冲突项的已保存内容</button>
@@ -156,6 +157,7 @@
 
             <div class="ambient-card">
                 <!-- 顶部主控台 -->
+                <div id="ambient-remote" hidden><span></span> <button type="button" class="focus-btn focus-btn-secondary">暂停另一页声音</button></div>
                 <div class="ambient-master-bar">
                     <div class="ambient-now-playing">
                         <span class="ambient-playing-wave" id="ambient-wave" aria-hidden="true">
@@ -163,6 +165,7 @@
                         </span>
                         <div class="ambient-now-text">
                             <span class="ambient-now-title" id="ambient-current-title">山间溪流</span>
+
                             <span class="ambient-now-status" id="ambient-current-status" role="status" aria-live="polite">就绪 · 选择一种声音，低音量开始</span>
                         </div>
                     </div>
@@ -196,7 +199,7 @@
                         <button type="button" data-scene="rain-heavy"><strong>大雨围炉</strong><small>大雨 · 篝火 · 粉噪</small></button>
                         <button type="button" data-scene="pink-noise"><strong>静读时分</strong><small>粉噪 · 小雨 · 风扇</small></button>
                     </div>
-                    <div class="mix-favorites" data-favorites></div>
+                                        <div class="mix-favorites" data-favorites></div>
                     <details class="mix-fine"><summary>微调声景</summary>
                     <div class="mix-track"><label>背景声 1<select><option value="">不叠加</option></select></label><label><span>相对音量 <b data-level>55%</b></span><input type="range" min="0" max="100" value="55"></label></div>
                     <div class="mix-track"><label>背景声 2<select><option value="">不叠加</option></select></label><label><span>相对音量 <b data-level>30%</b></span><input type="range" min="0" max="100" value="30"></label></div>
@@ -334,8 +337,8 @@
     <script src="/memo-config.js" defer></script>
     <script type="module" src="/auth-guard.js"></script>
     <script type="module" src="/mobile-nav.js"></script>
-    <script type="module" src="/ambient.js?v=20261201"></script>
+    <script type="module" src="/ambient.js?v=20261201b"></script>
     <script type="module" src="/focus.js?v=20261201"></script>
-    <script type="module" src="/study/study.js?v=20261201"></script>
+    <script type="module" src="/study/study.js?v=20261201b"></script>
 </body>
 </html>
