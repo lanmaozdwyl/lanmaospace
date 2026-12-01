@@ -54,3 +54,11 @@ body[data-theme="dark"] .study-plan textarea, body[data-theme="dark"] .study-the
 }
 
 .study-resume-actions a[hidden] { display:none; }
+
+.study-helper { margin-block: 16px; border-block: 1px solid var(--gray-200); padding-block: 4px; }
+.study-helper summary { padding-block: 12px; cursor: pointer; font-weight: 600; }
+.study-helper select { min-height: 44px; max-width: 100%; font: inherit; }
+.study-helper legend { padding: 8px 0; }
+.study-helper ol { padding-inline-start: 1.6em; }
+.study-helper li, #helper-summary { overflow-wrap: anywhere; }
+.study-helper li + li { margin-top: .5em; }

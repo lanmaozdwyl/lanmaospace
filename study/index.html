@@ -11,7 +11,7 @@
     <link rel="icon" href="/images/icon-192.png">
     <link rel="stylesheet" href="/style.css">
     <link rel="stylesheet" href="/mobile.css">
-    <link rel="stylesheet" href="/study/study.css?v=20261201">
+    <link rel="stylesheet" href="/study/study.css?v=20261201c">
 </head>
 <body class="study-page">
     <a href="#study-main" class="skip-link">跳到学习空间</a>
@@ -132,6 +132,24 @@
                         <button class="focus-btn focus-btn-primary" type="submit">保存今日记录</button>
                     </fieldset>
                 </form>
+                <details class="study-helper" id="study-helper">
+                    <summary>学习助手 · 安排我的时间</summary>
+                    <form id="helper-form">
+                        <fieldset id="helper-fields" disabled>
+                            <legend>按上方的今日目标安排一次学习</legend>
+                            <label for="helper-mode">这次想做什么？</label>
+                            <select id="helper-mode"><option value="read">读懂材料</option><option value="practice">练题或动手实践</option><option value="review">复习备考</option></select>
+                            <label for="helper-minutes">可用时间（分钟，含休息）</label>
+                            <input id="helper-minutes" type="number" min="5" max="180" step="1" value="30" required>
+                            <button class="focus-btn focus-btn-primary">生成学习安排</button>
+                        </fieldset>
+                    </form>
+                    <p id="helper-summary" role="status"></p>
+                    <ol id="helper-steps"></ol>
+                    <details><summary>读了几页就忘，怎么办？</summary><p>先合上书，用一句话回答「作者想说明什么」。再举一个书里没用过的例子。说不出来的地方，就是下一次回看的起点。</p></details>
+                    <details><summary>一道题卡住了，该继续还是看答案？</summary><p>先写下已知条件、要求的结果，以及卡住的那一步。只看提示或答案的下一步，然后盖住答案自己做完。最后换一道相似题，检查能否独立起步。</p></details>
+                    <details><summary>计划没做完，怎么接着学？</summary><p>把未完成的部分缩成一个能马上开始的动作，例如「重画图 2 的横纵轴」。写进上方的「下次从哪里开始」，下次先做这一件事。</p></details>
+                </details>
                 <div id="study-draft" hidden><span id="study-draft-date"></span> <button type="button" id="study-restore" class="focus-btn focus-btn-secondary">恢复草稿</button> <button type="button" id="study-discard" class="focus-btn focus-btn-secondary">丢弃草稿</button></div>
                 <p role="status" id="study-status">正在读取今日记录…</p>
                 <p id="study-conflict" role="status" hidden></p>
@@ -339,6 +357,6 @@
     <script type="module" src="/mobile-nav.js"></script>
     <script type="module" src="/ambient.js?v=20261201b"></script>
     <script type="module" src="/focus.js?v=20261201"></script>
-    <script type="module" src="/study/study.js?v=20261201b"></script>
+    <script type="module" src="/study/study.js?v=20261201c"></script>
 </body>
 </html>

@@ -1,4 +1,5 @@
 import {getSupabase} from '../lib/supabase-client.js';
+import {attachStudyHelper} from './helper.mjs';
 import {dayAt} from '../lib/focus.mjs';
 import {readerAccountKey, READER_PROGRESS_KEY} from '../lib/reader-account.mjs';
 
@@ -159,6 +160,7 @@ async function initStudyNotes() {
     }
     load();
     fields.disabled = false;
+    const clearHelper = attachStudyHelper(form.elements.goal);
     updateReadingLink();
     historyDay.addEventListener('change', showHistory);
     useSaved.addEventListener('click', () => {
@@ -240,6 +242,7 @@ async function initStudyNotes() {
     client.auth.onAuthStateChange((event, session) => {
         if (event === 'SIGNED_OUT' || (session?.user?.id && session.user.id !== userId)) {
             fields.disabled = true;
+            clearHelper();
             draftBox.hidden = true;
             candidate = null;
             updateReadingLink();

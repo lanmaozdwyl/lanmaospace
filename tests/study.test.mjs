@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
+import {planStudy} from '../study/helper.mjs';
 import {dayAt} from '../lib/focus.mjs';
 import {readerAccountKey, READER_PROGRESS_KEY} from '../lib/reader-account.mjs';
 
@@ -25,7 +26,7 @@ async function fixture(user, storage, at = now) {
         append(item) { this.children.push(item); },
     };
     await vm.runInNewContext(source, {
-        crypto: globalThis.crypto, dayAt, readerAccountKey, READER_PROGRESS_KEY, Date: {now: () => clock},
+        attachStudyHelper: () => () => {}, crypto: globalThis.crypto, dayAt, readerAccountKey, READER_PROGRESS_KEY, Date: {now: () => clock},
         document: {getElementById: node, createElement: () => ({})},
         window: {addEventListener(type, handler) { listeners[type] = handler; }}, navigator: {},
         localStorage: {getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value),
@@ -172,4 +173,16 @@ test('前一日草稿刷新后可恢复或丢弃，另一个账号看不到', as
     const last = await fixture('a',storage);
     last.click('study-discard');
     assert.equal(last.node('study-draft').hidden,true);
+});
+
+test('学习安排含休息且总时长精确，拒绝无效输入', () => {
+    for (const mode of ['read','practice','review']) {
+        for (let minutes = 5; minutes <= 180; minutes++) {
+            const plan = planStudy(mode, minutes);
+            assert.equal(plan.reduce((total, step) => total + step.minutes, 0), minutes);
+            assert.ok(plan.every(step => step.minutes > 0 && step.minutes <= 30));
+        }
+    }
+    for (const invalid of [0,4,181,NaN,20.5]) assert.deepEqual(planStudy('read',invalid),[]);
+    assert.deepEqual(planStudy('other',30),[]);
 });
