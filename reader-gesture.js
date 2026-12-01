@@ -24,7 +24,7 @@
     zoneRatio: 0.25,       // 左右各 25% 为翻页区，中间 50% 为菜单区
     selectSettleMs: 120,   // 选区变化稳定多久后，认为可以弹出气泡菜单
     selectGiveUpMs: 700,   // 长按抬手后，原生选区迟迟不出现，放弃 SELECTING
-    rockerSelector: 'input[type=range], .reader-slider, .floating-companion-fab',
+    rockerSelector: 'input[type=range], .reader-slider',
     menuSelector: '.reader-highlight-fab, .reader-selection-menu',
     ignoreSelector: 'button, a, input, select, textarea, dialog, .reader-topbar, .reader-bottombar, .reader-drawer'
   };

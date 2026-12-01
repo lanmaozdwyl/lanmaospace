@@ -10,9 +10,11 @@
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="lib/openpageflip/openpageflip.css">
     <link rel="stylesheet" href="lib/pageflipopen/pageflipopen.css">
-    <link rel="stylesheet" href="reader.css?v=20261127-account">
+    <link rel="stylesheet" href="reader.css?v=20261201d">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📖</text></svg>">
     <link rel="manifest" href="manifest.json">
+    <link rel="modulepreload" href="/lib/supabase-client.js">
+    <link rel="modulepreload" href="/lib/vendor/supabase-js-2.39.0.mjs">
 </head>
 <body class="reader-body">
     <p id="reader-session-status" role="status">正在打开当前账号的书架…</p>
@@ -22,7 +24,7 @@
         <!-- 书架顶部导航栏 -->
         <header class="shelf-header">
             <div class="shelf-header-left">
-                <a href="index.html" class="shelf-back-home" title="返回蓝昴空间首页" aria-label="返回首页">
+                <a href="/" class="shelf-back-home" title="返回蓝昴空间首页" aria-label="返回首页">
                     <span aria-hidden="true">‹</span>
                     <span>蓝昴空间</span>
                 </a>
@@ -665,30 +667,10 @@
     <!-- 抽屉暗色遮罩背景 -->
     <div class="reader-backdrop" id="reader-backdrop" hidden></div>
 
-    <!-- ==================== 全局自由拖拽伴读悬浮窗 (番茄钟 · 白噪音 · 主题) ==================== -->
-    <aside class="floating-companion-fab" id="floating-companion-fab" aria-label="伴读专注悬浮工具">
-        <div class="fab-drag-handle" id="fab-drag-handle" title="按住可随意拖拽">
-            <span class="fab-drag-grip" aria-hidden="true">⋮⋮</span>
-        </div>
-        <div class="fab-buttons-wrap">
-            <button type="button" class="fab-btn" id="fab-toggle-pomodoro" title="学术番茄专注钟 (点击启停)">
-                <span class="fab-icon" aria-hidden="true">🍅</span>
-                <span class="fab-badge" id="fab-pomodoro-badge">25:00</span>
-            </button>
-            <button type="button" class="fab-btn" id="fab-toggle-noise" title="选择伴读声音" aria-haspopup="dialog" aria-expanded="false" aria-controls="reader-audio-panel">
-                <span class="fab-icon" aria-hidden="true">🎧</span>
-                <span class="fab-badge" id="fab-noise-badge">声音</span>
-            </button>
-            <button type="button" class="fab-btn" id="fab-theme-btn" title="快速切换主题">
-                <span class="fab-icon" aria-hidden="true">🎨</span>
-            </button>
-        </div>
-    </aside>
-
     <dialog id="reader-audio-panel" class="reader-audio-panel" aria-labelledby="reader-audio-title">
         <div class="reader-audio-heading"><h2 id="reader-audio-title">伴读声音</h2><button type="button" id="reader-audio-close" aria-label="收起声音面板">✕</button></div>
-        <p>自然实录与柔和木鱼 · 选择后才加载，每段约 0.55 MB</p>
-        <label for="reader-audio-select">声音</label>
+        <p>每组声景融合三种声音，点击播放后加载。</p>
+        <label for="reader-audio-select">伴读声景</label>
         <select id="reader-audio-select"></select>
         <label for="reader-audio-volume">音量 <span id="reader-audio-volume-value">40%</span></label>
         <input id="reader-audio-volume" type="range" min="0" max="100" value="40">
@@ -733,8 +715,8 @@
     <!-- pageflipopen.js 约 1.9 MB，只有 PDF 3D 翻页用得到，由 reader.js 按需注入。 -->
     <script src="reader-highlight.js" defer></script>
     <script src="reader-gesture.js" defer></script>
-    <script src="reader.js?v=20261201" defer></script>
+    <script src="reader.js?v=20261201d" defer></script>
     <script type="module" src="/focus.js?v=20261201"></script>
-    <script type="module" src="reader-audio.js?v=20261201b"></script>
+    <script type="module" src="reader-audio.js?v=20261201d"></script>
 </body>
 </html>

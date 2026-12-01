@@ -112,7 +112,7 @@ function toggleAmbientSync(){
 }
 function paint(allowStart=false){
  const sec=state.remainingSeconds,str=String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');
- for(const id of ['pomodoro-timer','pomodoro-mini-time','focus-main-timer','reader-pomodoro-time','shelf-pomodoro-badge','fab-pomodoro-badge'])text(id,str);
+ for(const id of ['pomodoro-timer','pomodoro-mini-time','focus-main-timer','reader-pomodoro-time','shelf-pomodoro-badge'])text(id,str);
  const label=state.isRunning?'暂停':sec>0&&sec<MODES[state.mode]?'继续':'开始';
  text('pomodoro-start',label);text('focus-start-label',label);text('focus-start-icon',state.isRunning?'⏸':'▶');
  const msg=state.isRunning?(state.mode==='focus'?'深度专注中':'正在休息'):sec===0?'本轮已完成':sec<MODES[state.mode]?'已暂停':'准备开始';
@@ -126,7 +126,7 @@ function paint(allowStart=false){
   readLink.hidden=!key||ended;
   readLink.textContent=state.isRunning?'带着当前计时阅读 ↗':state.mode==='focus'&&sec>0&&sec<MODES.focus?'继续专注阅读 ↗':'专注读 25 分钟 ↗';
  }
- for(const id of ['reader-toggle-pomodoro','shelf-toggle-pomodoro','fab-toggle-pomodoro']){
+ for(const id of ['reader-toggle-pomodoro','shelf-toggle-pomodoro']){
   const button=$(id);
   if(button){button.disabled=!key||ended;button.setAttribute('aria-label',msg+' '+str+'，'+(state.isRunning?'暂停':'启动计时'));}
  }

@@ -309,18 +309,9 @@ test('我的书架移动端底栏下移与单手拇指热区适配', () => {
     assert(htmlSource.includes('shelf-header-left'), '书架导航包含返回首页与书架标题');
 });
 
-test('全局自由拖拽伴读悬浮窗 (FAB) 与本地位置持久化', () => {
-    // 1. HTML 组件与按钮
-    assert(htmlSource.includes('id="floating-companion-fab"'), 'DOM 中必须挂载全局伴读悬浮窗');
-    assert(htmlSource.includes('id="fab-toggle-pomodoro"'), '悬浮窗中必须包含番茄钟按钮');
-    assert(htmlSource.includes('id="fab-toggle-noise"'), '悬浮窗中必须包含伴读白噪音按钮');
-    assert(htmlSource.includes('id="fab-theme-btn"'), '悬浮窗中必须包含主题切换按钮');
-
-    // 2. 自由拖拽与持久化逻辑
-    assert(jsSource.includes('initFloatingCompanionFAB'), 'JS 必须包含悬浮窗拖拽初始化函数');
-    assert(jsSource.includes('STORAGE_KEY_FAB'), '悬浮窗位置必须持久化存储在 localStorage 中');
-    assert(jsSource.includes("fab.addEventListener('touchstart'"), '需支持触控拖拽');
-    assert(jsSource.includes("fab.addEventListener('mousedown'"), '需支持桌面鼠标拖拽');
+test('书架与阅读工具栏各保留声音入口，正文移除重复悬浮窗', () => {
+    assert(!htmlSource.includes('floating-companion-fab'));
+    for (const id of ['shelf-toggle-noise','reader-toggle-noise','reader-toggle-pomodoro','reader-btn-settings']) assert(htmlSource.includes('id="'+id+'"'));
 });
 
 test('移除冗余侧边虚拟微动翻页条（遵从用户精简意图，彻底删除相关 DOM 与设置逻辑）', () => {
@@ -545,9 +536,9 @@ test('第二梯队修复：仿真纸张覆盖滑页 (Cover 模式) 动效独立�
 
 test('第二梯队修复：伴读声音弹窗多入口直接绑定与关闭精准归位焦点', () => {
     const audioSource = readFileSync(new URL('../reader-audio.js', import.meta.url), 'utf8');
+    assert(!jsSource.includes('readerToggleNoise.click()'), '书架入口应仅打开一次弹窗');
     assert(audioSource.includes('lastActiveTrigger'), 'reader-audio 必须追踪触发按钮');
     assert(audioSource.includes('shelf-toggle-noise'), '需支持从书架底栏按钮直接打开声音面板');
-    assert(audioSource.includes('fab-toggle-noise'), '需支持从悬浮窗按钮直接打开声音面板');
     assert(audioSource.includes('lastActiveTrigger.focus()'), '弹窗关闭时需精准把焦点归还给原触发按钮');
 });
 

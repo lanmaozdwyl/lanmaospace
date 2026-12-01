@@ -4220,8 +4220,7 @@ body[data-theme="dark"] .ambient-card-title { color: #f5f5f7; }
 /* 弹窗边界按 visualViewport 更新，避免键盘、横屏及居中动画冲突。 */
 html:has(dialog[open]) { overflow: hidden; }
 body.mobile-dialog-open { overflow: hidden; }
-body.mobile-dialog-open .mobile-dock, body.mobile-dialog-open .pomodoro-widget,
-body.mobile-dialog-open #floating-companion-fab { opacity: 0; pointer-events: none; }
+body.mobile-dialog-open .mobile-dock, body.mobile-dialog-open .pomodoro-widget { opacity: 0; pointer-events: none; }
 dialog.spotlight-modal[open] {
     top: calc(var(--ui-top) + min(10vh, 64px));
     left: calc(var(--ui-left) + var(--ui-width) / 2);

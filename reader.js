@@ -6438,15 +6438,6 @@
             });
         }
 
-        // 书架白噪声联动
-        const shelfToggleNoise = document.getElementById('shelf-toggle-noise');
-        if (shelfToggleNoise) {
-            shelfToggleNoise.addEventListener('click', () => {
-                const readerToggleNoise = document.getElementById('reader-toggle-noise');
-                if (readerToggleNoise) readerToggleNoise.click();
-            });
-        }
-
         // 书架主题轮换按钮
         const shelfThemeBtn = document.getElementById('shelf-theme-btn');
         if (shelfThemeBtn) {
@@ -6762,136 +6753,6 @@
     });
 
 
-    // ===== 11.5 全局自由拖拽伴读悬浮窗 (番茄钟 · 白噪音 · 主题切换) =====
-    function initFloatingCompanionFAB() {
-        const fab = document.getElementById('floating-companion-fab');
-        if (!fab) return;
-
-        const STORAGE_KEY_FAB = 'lanmao_reader_fab_pos_v1';
-        try {
-            const saved = JSON.parse(readerStorage.getItem(STORAGE_KEY_FAB));
-            if (saved && typeof saved.x === 'number' && typeof saved.y === 'number') {
-                const maxX = Math.max(0, window.innerWidth - fab.offsetWidth - 8);
-                const maxY = Math.max(0, window.innerHeight - fab.offsetHeight - 8);
-                const x = Math.min(maxX, Math.max(8, saved.x));
-                const y = Math.min(maxY, Math.max(8, saved.y));
-                fab.style.left = x + 'px';
-                fab.style.top = y + 'px';
-                fab.style.right = 'auto';
-                fab.style.bottom = 'auto';
-            }
-        } catch (_) {}
-
-        let isDragging = false;
-        let startX = 0, startY = 0;
-        let origX = 0, origY = 0;
-        let hasMoved = false;
-
-        function onDragStart(clientX, clientY) {
-            isDragging = true;
-            hasMoved = false;
-            startX = clientX;
-            startY = clientY;
-            const rect = fab.getBoundingClientRect();
-            origX = rect.left;
-            origY = rect.top;
-            fab.style.left = origX + 'px';
-            fab.style.top = origY + 'px';
-            fab.style.right = 'auto';
-            fab.style.bottom = 'auto';
-            fab.style.transition = 'none';
-        }
-
-        function onDragMove(clientX, clientY, e) {
-            if (!isDragging) return;
-            const dx = clientX - startX;
-            const dy = clientY - startY;
-            if (Math.hypot(dx, dy) > 5) {
-                hasMoved = true;
-                if (e && e.cancelable) e.preventDefault();
-            }
-            if (hasMoved) {
-                const maxX = Math.max(0, window.innerWidth - fab.offsetWidth - 8);
-                const maxY = Math.max(0, window.innerHeight - fab.offsetHeight - 8);
-                const newX = Math.min(maxX, Math.max(8, origX + dx));
-                const newY = Math.min(maxY, Math.max(8, origY + dy));
-                fab.style.left = newX + 'px';
-                fab.style.top = newY + 'px';
-            }
-        }
-
-        function onDragEnd() {
-            if (!isDragging) return;
-            isDragging = false;
-            fab.style.transition = 'transform 0.15s ease, box-shadow 0.15s ease';
-            if (hasMoved) {
-                try {
-                    const rect = fab.getBoundingClientRect();
-                    readerStorage.setItem(STORAGE_KEY_FAB, JSON.stringify({ x: rect.left, y: rect.top }));
-                } catch (_) {}
-            }
-        }
-
-        // 触控拖拽监听
-        fab.addEventListener('touchstart', (e) => {
-            if (e.touches.length !== 1) return;
-            onDragStart(e.touches[0].clientX, e.touches[0].clientY);
-        }, { passive: true });
-
-        window.addEventListener('touchmove', (e) => {
-            if (e.touches.length !== 1) return;
-            onDragMove(e.touches[0].clientX, e.touches[0].clientY, e);
-        }, { passive: false });
-
-        window.addEventListener('touchend', onDragEnd, { passive: true });
-        window.addEventListener('touchcancel', onDragEnd, { passive: true });
-
-        // 桌面端鼠标拖拽
-        fab.addEventListener('mousedown', (e) => {
-            if (e.button !== 0) return;
-            onDragStart(e.clientX, e.clientY);
-            const onMouseMove = (ev) => onDragMove(ev.clientX, ev.clientY, ev);
-            const onMouseUp = () => {
-                onDragEnd();
-                window.removeEventListener('mousemove', onMouseMove);
-                window.removeEventListener('mouseup', onMouseUp);
-            };
-            window.addEventListener('mousemove', onMouseMove);
-            window.addEventListener('mouseup', onMouseUp);
-        });
-
-        // 悬浮窗内部按钮
-        const fabPomo = document.getElementById('fab-toggle-pomodoro');
-        if (fabPomo) {
-            fabPomo.addEventListener('click', () => {
-                if (hasMoved) return;
-                document.getElementById('reader-toggle-pomodoro')?.click();
-            });
-        }
-
-        const fabNoise = document.getElementById('fab-toggle-noise');
-        if (fabNoise) {
-            fabNoise.addEventListener('click', () => {
-                if (hasMoved) return;
-                const readerToggleNoise = document.getElementById('reader-toggle-noise');
-                if (readerToggleNoise) readerToggleNoise.click();
-            });
-        }
-
-        const fabTheme = document.getElementById('fab-theme-btn');
-        if (fabTheme) {
-            fabTheme.addEventListener('click', () => {
-                if (hasMoved) return;
-                const themes = ['parchment', 'green', 'white', 'dark'];
-                const currentIdx = themes.indexOf(state.settings.theme);
-                const nextIdx = (currentIdx + 1) % themes.length;
-                setTheme(themes[nextIdx]);
-                const nameMap = { parchment: '羊皮纸', green: '护眼绿', white: '雅致白', dark: '暗夜黑' };
-                showToast(`🎨 已切换主题：${nameMap[themes[nextIdx]] || themes[nextIdx]}`);
-            });
-        }
-    }
-
     // ===== 14. 初始化流程 =====
     function init() {
         loadSavedSettings();
@@ -6899,7 +6760,6 @@
         loadHighlights();
         applySettings();
         bindEvents();
-        initFloatingCompanionFAB();
 
         // 1. 捕获初始地址栏目标，避免在 IndexedDB 异步读取完成前被初始书架路由改写抹除
         const initialParams = new URLSearchParams(window.location.search);
