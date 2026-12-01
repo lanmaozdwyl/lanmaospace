@@ -1,5 +1,5 @@
 import {getSupabase} from './lib/supabase-client.js';
-import {MODES,freshFocus,readFocus,reconcileFocus,changeFocus} from './lib/focus.mjs?v=20261126-next';
+import {MODES,freshFocus,readFocus,reconcileFocus,changeFocus} from './lib/focus.mjs?v=20261201';
 const $=id=>document.getElementById(id);
 const originalTitle=typeof document!=='undefined'?document.title:'';
 let state=freshFocus(Date.now()),key=null,ended=false,working=false,audio=null,timer=null,lastSignal=null;
@@ -112,10 +112,24 @@ function toggleAmbientSync(){
 }
 function paint(allowStart=false){
  const sec=state.remainingSeconds,str=String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');
- for(const id of ['pomodoro-timer','pomodoro-mini-time','focus-main-timer'])text(id,str);
+ for(const id of ['pomodoro-timer','pomodoro-mini-time','focus-main-timer','reader-pomodoro-time','shelf-pomodoro-badge','fab-pomodoro-badge'])text(id,str);
  const label=state.isRunning?'暂停':sec>0&&sec<MODES[state.mode]?'继续':'开始';
  text('pomodoro-start',label);text('focus-start-label',label);text('focus-start-icon',state.isRunning?'⏸':'▶');
  const msg=state.isRunning?(state.mode==='focus'?'深度专注中':'正在休息'):sec===0?'本轮已完成':sec<MODES[state.mode]?'已暂停':'准备开始';
+ const readingClock=$('reader-focus-clock');
+ if(readingClock){
+  readingClock.hidden=!key||ended||(!state.isRunning&&sec===MODES[state.mode]);
+  readingClock.textContent=(state.isRunning?(state.mode==='focus'?'专注':'休息'):msg)+' '+str;
+ }
+ const readLink=$('study-focus-read');
+ if(readLink){
+  readLink.hidden=!key||ended;
+  readLink.textContent=state.isRunning?'带着当前计时阅读 ↗':state.mode==='focus'&&sec>0&&sec<MODES.focus?'继续专注阅读 ↗':'专注读 25 分钟 ↗';
+ }
+ for(const id of ['reader-toggle-pomodoro','shelf-toggle-pomodoro','fab-toggle-pomodoro']){
+  const button=$(id);
+  if(button){button.disabled=!key||ended;button.setAttribute('aria-label',msg+' '+str+'，'+(state.isRunning?'暂停':'启动计时'));}
+ }
  text('pomodoro-status',msg);text('focus-main-status',msg);text('focus-sound-icon',state.sound?'🔔':'🔕');
  $('focus-sound-toggle')?.setAttribute('aria-pressed',String(state.sound));
  $('focus-sound-toggle')?.setAttribute('aria-label',state.sound?'关闭提示音':'开启提示音');
@@ -184,10 +198,18 @@ function load(){try{return readFocus(localStorage.getItem(key),Date.now());}catc
 function persist(){try{localStorage.setItem(key,JSON.stringify(state));}catch{notify('保存失败；离开页面后可能丢失本次计时。');}}
 async function mutate(action){
  if(!key||ended||working)return;working=true;
- const work=()=>{if(ended)return;const previous=load();const result=changeFocus(previous,action,Date.now());state=result.state;persist();paint(action==='toggle'||(action==='next'&&state.mode!==previous.mode));if(action==='sound'&&state.sound)previewChime();if(result.completed)sound(previous.mode);};
+ const work=()=>{if(ended)return;const previous=load();const result=changeFocus(previous,action,Date.now());state=result.state;persist();paint(action==='read'||action==='toggle'||(action==='next'&&state.mode!==previous.mode));if(action==='sound'&&state.sound)previewChime();if(result.completed)sound(previous.mode);};
  try{if(navigator.locks)await navigator.locks.request(key,work);else work();}finally{working=false;}
 }
 function pulse(){if(!key||ended)return;const result=reconcileFocus(state,Date.now());if(result.completed||state.date!==result.state.date)mutate('tick');else{state=result.state;paint();}}
+$('study-focus-read')?.addEventListener('click',event=>{
+ if(!key||ended){event.preventDefault();return;}
+ unlockAudio();
+ mutate('read');
+});
+for(const id of ['reader-toggle-pomodoro','shelf-toggle-pomodoro'])$(id)?.addEventListener('click',()=>{
+ unlockAudio();mutate(!state.isRunning&&state.remainingSeconds===0?'next':'toggle');
+});
 for(const id of ['pomodoro-start','focus-main-start'])$(id)?.addEventListener('click',()=>{unlockAudio();requestNotificationPermission();mutate('toggle');});
 for(const id of ['pomodoro-reset','focus-main-reset'])$(id)?.addEventListener('click',()=>mutate('reset'));
 $('focus-sound-toggle')?.addEventListener('click',()=>{unlockAudio();requestNotificationPermission();mutate('sound');});
@@ -231,9 +253,10 @@ function isInputActive(target){
 }
 
 window.addEventListener('storage',e=>{if(key&&e.key===key){state=reconcileFocus(load(),Date.now()).state;paint();}});
+window.addEventListener('pageshow',()=>{if(key&&!ended){state=load();pulse();}});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&key){state=load();pulse();}});
 document.addEventListener('keydown',e=>{
- if(e.defaultPrevented||e.isComposing)return;
+ if($('view-reader')||e.defaultPrevented||e.isComposing)return;
  if(e.key==='Escape'){
   if(document.body?.classList.contains('focus-zen-active')){setZenMode(false);e.preventDefault();return;}
   panel(false);
@@ -258,7 +281,7 @@ document.addEventListener('keydown',e=>{
 });
 async function init(){try{
  const client=await getSupabase(),{data,error}=await client.auth.getSession();if(error||!data.session)return;
- const uid=data.session.user.id;key='lanmao_focus_v3_'+uid;state=reconcileFocus(load(),Date.now()).state;persist();
+ const uid=data.session.user.id;key='lanmao_focus_v3_'+uid;await mutate('tick');
  client.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||(session?.user?.id&&session.user.id!==uid)){ended=true;clearInterval(timer);setZenMode(false);state=freshFocus(Date.now());document.title=originalTitle||'Lanmao Space | 蓝昴空间';paint();panel(false);audio?.close().catch(()=>{});}});
  notify('仅保存于此账号的当前浏览器；手机 App 与其他设备分别计时。锁屏提示受系统限制。');
  paint();timer=setInterval(pulse,1000);

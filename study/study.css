@@ -52,3 +52,5 @@ body[data-theme="dark"] .study-plan textarea, body[data-theme="dark"] .study-the
 @media (prefers-reduced-motion: reduce) {
     .study-page *, .study-page *::before, .study-page *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+.study-resume-actions a[hidden] { display:none; }

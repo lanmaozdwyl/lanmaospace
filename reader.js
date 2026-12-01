@@ -5396,102 +5396,6 @@
 
     // 伴读声音由 reader-audio.js 与全站共用音源管理。
 
-    // ===== 11. 25分钟学术番茄专注钟 (精确到真实经过时间，锁屏防漂移) =====
-    let pomodoroSeconds = 25 * 60;
-    let pomodoroTargetEndTime = null;
-    let pomodoroInterval = null;
-    let isPomodoroActive = false;
-
-    function togglePomodoro() {
-        if (isPomodoroActive) {
-            pausePomodoro();
-        } else {
-            startPomodoro();
-        }
-    }
-
-    function tickPomodoro() {
-        if (!isPomodoroActive || !pomodoroTargetEndTime) return;
-        const remaining = Math.max(0, Math.round((pomodoroTargetEndTime - Date.now()) / 1000));
-        pomodoroSeconds = remaining;
-        updatePomodoroBadge();
-        if (pomodoroSeconds <= 0) {
-            finishPomodoro();
-        }
-    }
-
-    function startPomodoro() {
-        if (pomodoroSeconds <= 0) pomodoroSeconds = 25 * 60;
-        pomodoroTargetEndTime = Date.now() + pomodoroSeconds * 1000;
-        isPomodoroActive = true;
-        updatePomodoroBadge();
-        showToast('🍅 25分钟深度伴读专注开始');
-        if (pomodoroInterval) clearInterval(pomodoroInterval);
-        pomodoroInterval = setInterval(tickPomodoro, 500);
-    }
-
-    function pausePomodoro() {
-        if (isPomodoroActive && pomodoroTargetEndTime) {
-            pomodoroSeconds = Math.max(0, Math.round((pomodoroTargetEndTime - Date.now()) / 1000));
-        }
-        if (pomodoroInterval) {
-            clearInterval(pomodoroInterval);
-            pomodoroInterval = null;
-        }
-        pomodoroTargetEndTime = null;
-        isPomodoroActive = false;
-        updatePomodoroBadge();
-        showToast('专注钟已暂停');
-    }
-
-    function finishPomodoro() {
-        pausePomodoro();
-        pomodoroSeconds = 25 * 60;
-        updatePomodoroBadge();
-        playPomodoroChime();
-        showToast('🎉 本轮专注已圆满完成！小憩一下吧');
-    }
-
-    function updatePomodoroBadge() {
-        const m = String(Math.floor(pomodoroSeconds / 60)).padStart(2, '0');
-        const s = String(pomodoroSeconds % 60).padStart(2, '0');
-        const badge = document.getElementById('reader-pomodoro-time');
-        if (badge) {
-            badge.textContent = `${m}:${s}`;
-            badge.style.color = isPomodoroActive ? '#ff3b30' : '';
-        }
-        const shelfBadge = document.getElementById('shelf-pomodoro-badge');
-        if (shelfBadge) {
-            shelfBadge.textContent = `${m}:${s}`;
-            shelfBadge.style.color = isPomodoroActive ? '#ff3b30' : '';
-        }
-        const fabBadge = document.getElementById('fab-pomodoro-badge');
-        if (fabBadge) {
-            fabBadge.textContent = `${m}:${s}`;
-            fabBadge.style.color = isPomodoroActive ? '#ff3b30' : '';
-        }
-    }
-
-    function playPomodoroChime() {
-        try {
-            const AudioCtx = window.AudioContext || window.webkitAudioContext;
-            if (!AudioCtx) return;
-            const ctx = new AudioCtx();
-            const now = ctx.currentTime;
-            [587.33, 880].forEach((freq, idx) => {
-                const osc = ctx.createOscillator();
-                const g = ctx.createGain();
-                osc.frequency.value = freq;
-                g.gain.setValueAtTime(0.18, now + idx * 0.22);
-                g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.22 + 0.6);
-                osc.connect(g);
-                g.connect(ctx.destination);
-                osc.start(now + idx * 0.22);
-                osc.stop(now + idx * 0.22 + 0.6);
-            });
-        } catch (_) {}
-    }
-
     // ===== 12. 全屏沉浸切换 =====
     function toggleFullscreen() {
         const doc = document;
@@ -6381,8 +6285,6 @@
 
         // 顶部工具栏快捷按钮
 
-        const pomodoroBtn = document.getElementById('reader-toggle-pomodoro');
-        if (pomodoroBtn) pomodoroBtn.addEventListener('click', togglePomodoro);
 
         const bookmarkTopBtn = document.getElementById('reader-btn-bookmark');
         if (bookmarkTopBtn) {
@@ -6543,12 +6445,6 @@
                 const readerToggleNoise = document.getElementById('reader-toggle-noise');
                 if (readerToggleNoise) readerToggleNoise.click();
             });
-        }
-
-        // 书架专注番茄钟联动
-        const shelfTogglePomodoro = document.getElementById('shelf-toggle-pomodoro');
-        if (shelfTogglePomodoro) {
-            shelfTogglePomodoro.addEventListener('click', togglePomodoro);
         }
 
         // 书架主题轮换按钮
@@ -6834,17 +6730,7 @@
             window.screen.orientation.addEventListener('change', handleViewportResize);
         }
 
-        // 页面从后台恢复或解锁时，同步准确的专注倒计时
-        document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'visible' && isPomodoroActive) {
-                tickPomodoro();
-            }
-        });
-        window.addEventListener('focus', () => {
-            if (isPomodoroActive) {
-                tickPomodoro();
-            }
-        });
+
     }
 
     // ===== 13.5 浏览器历史与手机侧滑返回手势监听 (SPA 核心路由回退支持) =====
@@ -6979,7 +6865,7 @@
         if (fabPomo) {
             fabPomo.addEventListener('click', () => {
                 if (hasMoved) return;
-                togglePomodoro();
+                document.getElementById('reader-toggle-pomodoro')?.click();
             });
         }
 

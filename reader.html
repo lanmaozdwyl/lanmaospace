@@ -281,6 +281,7 @@
             <!-- 页面页脚（页码与电量/时间风格的进度） -->
             <div class="reader-page-footer">
                 <span id="reader-footer-info">第 1 / 1 页</span>
+                <span id="reader-focus-clock" hidden></span>
                 <span id="reader-footer-percent">0%</span>
             </div>
 
@@ -731,7 +732,8 @@
     <!-- pageflipopen.js 约 1.9 MB，只有 PDF 3D 翻页用得到，由 reader.js 按需注入。 -->
     <script src="reader-highlight.js" defer></script>
     <script src="reader-gesture.js" defer></script>
-    <script src="reader.js?v=20261127-account" defer></script>
+    <script src="reader.js?v=20261201" defer></script>
+    <script type="module" src="/focus.js?v=20261201"></script>
     <script type="module" src="reader-audio.js"></script>
 </body>
 </html>

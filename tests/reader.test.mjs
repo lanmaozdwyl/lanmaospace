@@ -366,13 +366,9 @@ test('未读状态展示真实 0% 与开始阅读状态', () => {
 });
 
 test('番茄钟按真实经过时间 Date.now() 倒计时与后台恢复防漂移', () => {
-    // 1. 记录截止时间戳 targetEndTime
-    assert(jsSource.includes('pomodoroTargetEndTime = Date.now() + pomodoroSeconds * 1000'), '必须按当前时间戳与剩余秒数计算截止时间');
-    assert(jsSource.includes('Math.round((pomodoroTargetEndTime - Date.now()) / 1000)'), '计时器 tick 需基于 Date.now() 真实经过时间计算');
-
-    // 2. 后台唤醒与锁屏恢复
-    assert(jsSource.includes("document.addEventListener('visibilitychange'"), '必须监听 visibilitychange 唤醒时校准');
-    assert(jsSource.includes("window.addEventListener('focus'"), '必须监听 focus 窗口恢复时校准');
+    assert.match(htmlSource, /src="\/focus\.js/);
+    assert(htmlSource.includes('id="reader-focus-clock"'));
+    assert(!jsSource.includes('pomodoroTargetEndTime'));
 });
 
 test('本地导入书籍持久化与管理移除能力', () => {

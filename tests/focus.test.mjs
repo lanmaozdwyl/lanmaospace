@@ -3,6 +3,15 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import {MODES,freshFocus,readFocus,reconcileFocus,changeFocus} from '../lib/focus.mjs';
 const now=new Date(2026,10,3,12,0,0).getTime();
+test('专注阅读接续已有截止时间和暂停进度，空闲时才开新一轮',()=>{
+    const first=changeFocus(freshFocus(now),'read',now).state;
+    assert.equal(first.endTime,now+1500000);
+    assert.equal(changeFocus(first,'read',now+3000).state.endTime,first.endTime);
+    const paused=changeFocus(first,'toggle',now+60000).state;
+    const resumed=changeFocus(paused,'read',now+120000).state;
+    assert.equal(resumed.remainingSeconds,1440);
+    assert.equal(resumed.endTime,now+120000+1440000);
+});
 test('倒计时按真实经过时间恢复，暂停不丢失后台经过时间',()=>{const s=changeFocus(freshFocus(now),'toggle',now).state;const paused=changeFocus(s,'toggle',now+12500).state;assert.equal(paused.remainingSeconds,1488);assert.equal(paused.isRunning,false);assert.equal(paused.endTime,0);});
 test('同一轮完成只累计一次',()=>{const s=changeFocus(freshFocus(now),'toggle',now).state;const first=reconcileFocus(s,now+1500000);assert(first.completed);assert.equal(first.state.completedCount,1);assert.equal(first.state.totalMinutes,25);const again=reconcileFocus(first.state,now+1600000);assert.equal(again.completed,false);assert.equal(again.state.completedCount,1);});
 test('跨午夜重置今日次数，保留累计时长',()=>{const before=new Date(2026,10,3,23,59,59).getTime();const s={...freshFocus(before),completedCount:2,totalMinutes:50,isRunning:true,endTime:before+2000};const {state}=reconcileFocus(s,before+3000);assert.equal(state.date,'2026-11-04');assert.equal(state.completedCount,1);assert.equal(state.totalMinutes,75);});

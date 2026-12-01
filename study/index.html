@@ -11,7 +11,7 @@
     <link rel="icon" href="/images/icon-192.png">
     <link rel="stylesheet" href="/style.css">
     <link rel="stylesheet" href="/mobile.css">
-    <link rel="stylesheet" href="/study/study.css?v=20261127-account">
+    <link rel="stylesheet" href="/study/study.css?v=20261201">
 </head>
 <body class="study-page">
     <a href="#study-main" class="skip-link">跳到学习空间</a>
@@ -34,7 +34,7 @@
             <p id="study-previous-next" hidden></p>
             <div class="study-resume-actions">
                 <a id="study-continue-reading" href="/reader.html" target="_blank" rel="noopener">打开书架 ↗</a>
-                <a href="#focus">前往专注钟 ↓</a>
+                <a id="study-focus-read" href="/reader.html" target="_blank" rel="noopener" hidden>专注读 25 分钟 ↗</a>
             </div>
         </section>
         <div class="study-grid">
@@ -185,7 +185,7 @@
                 <!-- 声音卡片网格 -->
                 <details class="ambient-mix" id="ambient-mix" open>
                     <summary>调配我的声景<span aria-hidden="true">⌄</span></summary>
-                    <div class="mix-landscape"><span>当前主声</span><strong data-main-title>山间溪流</strong><button type="button" data-mix-play aria-label="播放声景">播放</button></div>
+                    <div class="mix-landscape"><span>当前声景</span><strong data-main-title>山间溪流</strong><button type="button" data-mix-play aria-label="播放声景">播放</button></div>
                     <div class="mix-scenes" role="group" aria-label="一键播放声景">
                         <button type="button" data-scene="campfire"><strong>林边营火</strong><small>篝火 · 鸟鸣 · 溪流</small></button>
                         <button type="button" data-scene="night-train"><strong>雨夜车窗</strong><small>列车 · 小雨 · 粉噪</small></button>
@@ -196,10 +196,14 @@
                         <button type="button" data-scene="rain-heavy"><strong>大雨围炉</strong><small>大雨 · 篝火 · 粉噪</small></button>
                         <button type="button" data-scene="pink-noise"><strong>静读时分</strong><small>粉噪 · 小雨 · 风扇</small></button>
                     </div>
+                    <div class="mix-favorites" data-favorites></div>
+                    <details class="mix-fine"><summary>微调声景</summary>
                     <div class="mix-track"><label>背景声 1<select><option value="">不叠加</option></select></label><label><span>相对音量 <b data-level>55%</b></span><input type="range" min="0" max="100" value="55"></label></div>
                     <div class="mix-track"><label>背景声 2<select><option value="">不叠加</option></select></label><label><span>相对音量 <b data-level>30%</b></span><input type="range" min="0" max="100" value="30"></label></div>
                     <div class="mix-options"><label><input type="checkbox" data-drift checked><span>自然起伏<small>各层声音缓慢靠近、退远</small></span></label><label><input type="checkbox" data-alpha><span>α 双耳节拍 · 10 Hz<small>戴立体声耳机，在播放中开关对比</small></span></label></div>
-                    <details class="mix-research"><summary>关于 α 试听</summary><p>左耳 220 Hz，右耳 230 Hz，频率差为 10 Hz。对专注的研究结果有限，可按自己的听感选择。<a href="https://pubmed.ncbi.nlm.nih.gov/35655482/" target="_blank" rel="noopener">查看实验研究 ↗</a></p></details><span role="status"></span>
+                    <details class="mix-research"><summary>关于 α 试听</summary><p>左耳 220 Hz，右耳 230 Hz，频率差为 10 Hz。对专注的研究结果有限，可按自己的听感选择。<a href="https://pubmed.ncbi.nlm.nih.gov/35655482/" target="_blank" rel="noopener">查看实验研究 ↗</a></p></details>
+                    <div class="mix-save"><input data-mix-name maxlength="32" aria-label="收藏名称" placeholder="给这组声景起个名字"><button type="button" data-save-mix>收藏声景</button></div>
+                    </details><span role="status"></span>
                 </details>
                 <details class="ambient-library">
                     <summary>基础白噪声 <span>12 种声音</span></summary>
@@ -330,8 +334,8 @@
     <script src="/memo-config.js" defer></script>
     <script type="module" src="/auth-guard.js"></script>
     <script type="module" src="/mobile-nav.js"></script>
-    <script type="module" src="/ambient.js?v=presets2"></script>
-    <script type="module" src="/focus.js"></script>
-    <script type="module" src="/study/study.js?v=20261127-account"></script>
+    <script type="module" src="/ambient.js?v=20261201"></script>
+    <script type="module" src="/focus.js?v=20261201"></script>
+    <script type="module" src="/study/study.js?v=20261201"></script>
 </body>
 </html>

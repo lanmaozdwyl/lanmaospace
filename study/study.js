@@ -42,6 +42,7 @@ async function initStudyNotes() {
         } catch (_) {}
         const canResume = !fields.disabled && typeof bookId === 'string' && bookId.length > 0;
         continueReading.href = canResume ? '/reader.html?book=' + encodeURIComponent(bookId) : '/reader.html';
+        document.getElementById('study-focus-read').href = continueReading.href;
         continueReading.textContent = canResume ? '继续阅读 ↗' : '打开书架 ↗';
     }
     function read(date) {

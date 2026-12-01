@@ -1,4 +1,4 @@
-import {attachMixer} from './lib/ambient-mixer.mjs?v=presets2';
+import {attachMixer} from './lib/ambient-mixer.mjs?v=20261201';
 import {AMBIENT_SOUNDS, AmbientPlayer, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261130';
 
 const play = document.getElementById('ambient-master-play');
@@ -210,7 +210,7 @@ if (play) {
             }
         }
     });
-    ['pomodoro-start', 'focus-main-start', 'focus-next-pill-btn', 'pomodoro-next-btn', 'focus-ambient-toggle', 'pomodoro-ambient-toggle'].forEach(btnId => {
+    ['pomodoro-start', 'focus-main-start', 'study-focus-read', 'focus-next-pill-btn', 'pomodoro-next-btn', 'focus-ambient-toggle', 'pomodoro-ambient-toggle'].forEach(btnId => {
         byId(btnId)?.addEventListener('click', () => {
             if (getAmbientSyncState()) player.unlock?.();
         });
