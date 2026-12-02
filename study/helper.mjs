@@ -1,3 +1,4 @@
+import {attachReviews} from './reviews.mjs';
 import {studyPlan} from '../lib/study-plan.mjs';
 import {readerAccountKey} from '../lib/reader-account.mjs';
 export {planStudy} from '../lib/study-plan.mjs';
@@ -46,7 +47,7 @@ export function attachStudyHelper(goal, uid) {
         const since = clock.reviewWindow?.start || clock.plan?.start;
         const until = clock.reviewWindow?.end ?? Date.now();
         const selected = marks[quote.selectedIndex]?.id;
-        marks = since ? Object.values(read(marksKey) || {}).filter(Array.isArray).flat()
+        marks = since ? Object.entries(read(marksKey) || {}).flatMap(([bookId,rows]) => Array.isArray(rows) ? rows.map(h => ({...h, bookId})) : [])
             .filter(h => typeof h?.exact === 'string' && Date.parse(h.createdAt) >= since && Date.parse(h.createdAt) <= until)
             .sort((a,b) => Date.parse(a.createdAt)-Date.parse(b.createdAt)) : [];
         quote.replaceChildren();
@@ -94,7 +95,9 @@ export function attachStudyHelper(goal, uid) {
     window.addEventListener('focus',refresh);
     window.addEventListener('storage',onStorage);
     refresh();
+    const clearReviews = attachReviews(uid, () => ({mark:marks[quote.selectedIndex],plan:studyPlan(read(clockKey)?.plan)||draft}));
     return () => {
+        clearReviews();
         fields.disabled = true;
         for (const [event,fn] of [['lanmao-plan-updated',refresh],['focus',refresh],['storage',onStorage]]) window.removeEventListener(event,fn);
         marks=[];draft=null;list.replaceChildren();quote.replaceChildren();selectQuote();

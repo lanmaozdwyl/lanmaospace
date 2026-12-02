@@ -11,7 +11,7 @@
     <link rel="icon" href="/images/icon-192.png">
     <link rel="stylesheet" href="/style.css">
     <link rel="stylesheet" href="/mobile.css">
-    <link rel="stylesheet" href="/study/study.css?v=20261202">
+    <link rel="stylesheet" href="/study/study.css?v=20261202c">
     <link rel="modulepreload" href="/lib/supabase-client.js">
     <link rel="modulepreload" href="/lib/vendor/supabase-js-2.39.0.mjs">
 </head>
@@ -34,11 +34,25 @@
         <section class="study-resume" aria-labelledby="study-resume-title">
             <h2 id="study-resume-title">继续上次学习</h2>
             <p id="study-previous-next" hidden></p>
-            <div class="study-resume-actions">
+            <div class="study-resume-actions" id="study-actions">
+                <button id="review-today" type="button" hidden></button>
                 <a id="study-continue-reading" href="/reader.html" target="_blank" rel="noopener">打开书架 ↗</a>
                 <a id="study-focus-read" href="/reader.html" target="_blank" rel="noopener" hidden>专注读 25 分钟 ↗</a>
             </div>
         </section>
+        <section id="review-session" class="study-resume" hidden aria-label="今日待复习">
+            <h2 id="review-question" tabindex="-1"></h2>
+            <label for="review-answer">先试着回想，也可以写下你的答案</label>
+            <textarea id="review-answer" rows="2" maxlength="2000"></textarea>
+            <button id="review-reveal" type="button">对照原文</button>
+            <div id="review-result" hidden><blockquote id="review-excerpt"></blockquote>
+                <a id="review-source" target="_blank" rel="noopener">回到原段落 ↗</a>
+                <div><button type="button" id="review-again">还模糊 · 明天再练</button>
+                <button type="button" id="review-good">记住了</button></div>
+            </div>
+            <button id="review-close" type="button">收起复习</button>
+        </section>
+        <p id="review-message" role="status"></p>
         <div class="study-grid">
             <section class="section section-light" id="focus" aria-labelledby="focus-title">
         <div class="container">
@@ -155,6 +169,7 @@
                     <section id="helper-recall" hidden>
                         <label for="helper-quote">挑一句本次划线，先用自己的话解释</label>
                         <select id="helper-quote"></select>
+                        <button type="button" id="helper-card">以后再考我</button>
                         <button type="button" id="helper-write">去写我的解释</button>
                         <details id="helper-reveal"><summary>对照原文</summary><p id="helper-original"></p></details>
                     </section>
@@ -163,6 +178,7 @@
                     <details><summary>计划没做完，怎么接着学？</summary><p>把未完成的部分缩成一个能马上开始的动作，例如「重画图 2 的横纵轴」。写进上方的「下次从哪里开始」，下次先做这一件事。</p></details>
                 </details>
                 <div id="study-draft" hidden><span id="study-draft-date"></span> <button type="button" id="study-restore" class="focus-btn focus-btn-secondary">恢复草稿</button> <button type="button" id="study-discard" class="focus-btn focus-btn-secondary">丢弃草稿</button></div>
+                <button type="button" id="study-export" class="focus-btn focus-btn-secondary" disabled>导出本次学习 Markdown</button>
                 <p role="status" id="study-status">正在读取今日记录…</p>
                 <p id="study-conflict" role="status" hidden></p>
                 <button id="study-use-saved" class="focus-btn focus-btn-secondary" type="button" hidden>采用冲突项的已保存内容</button>
@@ -369,6 +385,6 @@
     <script type="module" src="/mobile-nav.js"></script>
     <script type="module" src="/ambient.js?v=20261201b"></script>
     <script type="module" src="/focus.js?v=20261202b"></script>
-    <script type="module" src="/study/study.js?v=20261202"></script>
+    <script type="module" src="/study/study.js?v=20261202c"></script>
 </body>
 </html>

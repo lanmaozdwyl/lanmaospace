@@ -186,3 +186,14 @@ test('学习安排含休息且总时长精确，拒绝无效输入', () => {
     for (const invalid of [0,4,181,NaN,20.5]) assert.deepEqual(planStudy('read',invalid),[]);
     assert.deepEqual(planStudy('other',30),[]);
 });
+
+test('复习卡按账号和本地日期排序，只取到期的题目', async () => {
+    const {dueAfter,dueCards,cardPrefix}=await import('../lib/review-cards.mjs');
+    assert.equal(dueAfter(1,new Date(2026,11,31,23,55)),'2027-01-01');
+    const map=new Map();
+    for(const [user,id,due] of [['a','1','2026-12-03'],['a','2','2026-12-01'],['b','3','2026-11-01'],['a','4','2026-12-02']]){
+        map.set(cardPrefix(user)+id,JSON.stringify({question:id,quote:'摘录',due}));
+    }
+    const storage={length:map.size,key:i=>[...map.keys()][i],getItem:k=>map.get(k)};
+    assert.deepEqual(dueCards(storage,'a','2026-12-02').map(r=>r.card.question),['2','4']);
+});

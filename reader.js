@@ -1663,6 +1663,18 @@
                 removeHighlight(h.id);
             });
 
+            const ask = createHlEl('button', 'bookmark-copy-btn', '提问');
+            ask.type = 'button';
+            ask.addEventListener('click', async event => {
+                event.stopPropagation();
+                const uid = readerUserId;
+                try {
+                    const {openCardEditor} = await import('./lib/review-cards.mjs');
+                    openCardEditor(uid, {...h,bookId:state.currentBookId}, state.currentBook?.title,
+                        () => readerSessionActive && readerUserId === uid, showToast);
+                } catch { showToast('复习卡暂时未能打开，请重试'); }
+            });
+            actionsGroup.appendChild(ask);
             actionsGroup.appendChild(copyBtn);
             actionsGroup.appendChild(del);
 
@@ -6763,6 +6775,17 @@
         // 1. 捕获初始地址栏目标，避免在 IndexedDB 异步读取完成前被初始书架路由改写抹除
         const initialParams = new URLSearchParams(window.location.search);
         const initialBook = initialParams.get('book');
+        let wantedMark = initialParams.get('highlight');
+        function locateInitialMark() {
+            if (!wantedMark || state.currentBookId !== initialBook) return;
+            const mark = getBookHighlights(initialBook).find(item => item.id === wantedMark);
+            wantedMark = null;
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+                if (state.currentBookId !== initialBook || state.activeView !== 'reader') return;
+                if (mark) jumpToHighlight(mark);
+                else showToast('这条划线已移除，可在本章查阅原文。');
+            }));
+        }
         const initialView = initialParams.get('view');
         const initialChapter = initialParams.get('chapter');
         const initialPage = initialParams.get('page');
@@ -6791,6 +6814,7 @@
                     if (!isNaN(parsedP)) targetPg = Math.max(1, parsedP);
                 }
                 switchView('reader', targetBookId, targetChap, targetPg, true);
+                locateInitialMark();
             }
         });
 
@@ -6815,6 +6839,7 @@
                 if (!isNaN(parsedP)) targetPg = Math.max(1, parsedP);
             }
             switchView('reader', bookParam, targetChap, targetPg, true);
+                locateInitialMark();
         } else if (initialView === 'read') {
             try {
                 const shelfUrl = new URL(window.location.href);
@@ -6859,6 +6884,7 @@
             const showReader = visible => document.body.toggleAttribute('data-reader-ready', visible);
             function endSession(signOut) {
                 readerSessionActive = false;
+                document.querySelector('dialog.review-editor')?.close();
                 showReader(false);
                 if (signOut) window.location.replace('/login.html');
                 else window.location.reload();

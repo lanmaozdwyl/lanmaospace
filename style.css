@@ -4334,3 +4334,9 @@ dialog.spotlight-modal[open] {
 .mix-save,.mix-favorites > div { display:flex; flex-wrap:wrap;gap:6px;margin-top:8px; }
 .mix-save input {flex:1;min-width:8em;font:inherit;}
 .mix-save input,.mix-save button,.mix-favorites button { min-height:44px;border:1px solid #65766a;border-radius:10px;background:#30433e;color:#fff2df;padding:0 10px;}
+
+dialog.review-editor { width: min(28rem, calc(100% - 2rem)); max-height: 80dvh; overflow: auto; box-sizing: border-box; margin: auto; padding: 1.25rem; border: 0; border-radius: 18px; color: CanvasText; background: Canvas; }
+.review-editor label, .review-editor textarea, .review-editor input { display: block; margin-block: .6rem; width:100%; box-sizing:border-box; font:inherit; }
+.review-editor blockquote, #review-excerpt { margin: .8rem 0; max-height: 7rem; overflow:auto; overflow-wrap:anywhere; }
+.review-editor button, #review-session button, #review-today { min-height:44px; padding-inline:.8rem; font:inherit; cursor:pointer; }
+.review-editor::backdrop { background: rgb(0 0 0 / .4); }

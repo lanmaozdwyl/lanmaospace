@@ -64,3 +64,9 @@ body[data-theme="dark"] .study-plan textarea, body[data-theme="dark"] .study-the
 .study-helper li + li { margin-top: .5em; }
 
 #helper-steps [aria-current="step"] { font-weight: 700; }
+
+#review-session textarea { width:100%; box-sizing:border-box; margin-block:.6rem; padding:.65rem; font:inherit; }
+#review-question { overflow-wrap:anywhere; }
+#review-session label, #review-source { display:block; margin-block:.6rem; }
+#review-message:not(:empty) {width:min(1120px,calc(100% - 32px)); margin:0 auto 1rem;}
+#study-actions[data-primary=review] a, #study-actions[data-primary=clock] #study-continue-reading, #study-actions[data-primary=clock] #review-today, #study-actions[data-primary=reader] #study-focus-read {display:none;}
