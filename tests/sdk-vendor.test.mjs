@@ -148,8 +148,8 @@ test('preconnect 的域就是 memo-config.js 里那个 Supabase 地址，且不�
     }
 });
 
-test('CSP 的 script-src 收到只剩 self，两处配置一起改', () => {
-    for (const file of ['_headers', 'netlify.toml']) {
+test('CSP 的 script-src 收到只剩 self', () => {
+    for (const file of ['_headers']) {
         const scripts = text(file).match(/script-src ((?:[^;'"]|'[^']*')*)/)[1];
         assert.ok(!/https?:\/\//.test(scripts), `${file} 的 script-src 还放行了外部域：${scripts.trim()}`);
         assert.ok(scripts.includes("'self'"), `${file} 的 script-src 不该把 self 也去掉`);

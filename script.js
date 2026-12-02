@@ -55,20 +55,6 @@ backToTop.addEventListener('click', () => {
 const hour = new Date().getHours();
 document.getElementById('greeting').textContent = hour < 6 ? '夜深了' : hour < 12 ? '早上好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好';
 
-function animateCounters() {
-    const counters = [...document.querySelectorAll('.stat-number')];
-    const start = performance.now();
-    function frame(now) {
-        const progress = reducedMotion.matches ? 1 : Math.min((now - start) / 1200, 1);
-        const eased = 1 - Math.pow(1 - progress, 3);
-        counters.forEach(counter => {
-            counter.textContent = Math.round(Number(counter.dataset.target) * eased);
-        });
-        if (progress < 1) requestAnimationFrame(frame);
-    }
-    requestAnimationFrame(frame);
-}
-
 // 默认内容可见；所有 fade-up 元素统一注册，避免父容器永久透明。
 if ('IntersectionObserver' in window) {
     const revealObserver = new IntersectionObserver(entries => {
@@ -94,59 +80,7 @@ if ('IntersectionObserver' in window) {
             document.querySelectorAll('.reveal-pending').forEach(el => el.classList.add('visible'));
         }
     });
-    const statsObserver = new IntersectionObserver(entries => {
-        if (entries.some(entry => entry.isIntersecting)) {
-            animateCounters();
-            statsObserver.disconnect();
-        }
-    });
-    const stats = document.querySelector('.hero-stats');
-    if (stats && !stats.hidden) statsObserver.observe(stats);
-} else {
-    animateCounters();
 }
-
-// ===== 书单筛选 =====
-const filterBtns = [...document.querySelectorAll('.filter-btn')];
-const bookCards = [...document.querySelectorAll('.book-card')];
-filterBtns.forEach(btn => {
-    btn.setAttribute('aria-pressed', String(btn.classList.contains('active')));
-    btn.addEventListener('click', () => {
-        filterBtns.forEach(b => {
-            b.classList.toggle('active', b === btn);
-            b.setAttribute('aria-pressed', String(b === btn));
-        });
-        bookCards.forEach(card => {
-            card.classList.toggle('hidden', btn.dataset.filter !== 'all' && card.dataset.category !== btn.dataset.filter);
-        });
-    });
-});
-
-// ===== 音乐影视标签：点击、方向键、Home/End =====
-const mediaTabs = [...document.querySelectorAll('.media-tab')];
-const mediaContents = [...document.querySelectorAll('.media-content')];
-function selectMedia(tab) {
-    mediaTabs.forEach(item => {
-        item.classList.toggle('active', item === tab);
-        item.setAttribute('aria-selected', String(item === tab));
-        item.tabIndex = item === tab ? 0 : -1;
-    });
-    mediaContents.forEach(content => content.classList.toggle('active', content.id === tab.dataset.tab));
-}
-mediaTabs.forEach((tab, index) => {
-    tab.addEventListener('click', () => selectMedia(tab));
-    tab.addEventListener('keydown', event => {
-        let next;
-        if (event.key === 'ArrowRight') next = (index + 1) % mediaTabs.length;
-        else if (event.key === 'ArrowLeft') next = (index - 1 + mediaTabs.length) % mediaTabs.length;
-        else if (event.key === 'Home') next = 0;
-        else if (event.key === 'End') next = mediaTabs.length - 1;
-        else return;
-        event.preventDefault();
-        selectMedia(mediaTabs[next]);
-        mediaTabs[next].focus();
-    });
-});
 
 // 明暗主题由 mobile-nav.js 使用 lib/theme.mjs 统一管理。
 
