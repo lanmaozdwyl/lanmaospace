@@ -4332,6 +4332,7 @@
         }
     }
 
+    const loadLearningBackup = () => import('./lib/study-backup.mjs');
     // ===== 9.6 在线开源书库搜索与一键导入 =====
     function initOnlineBookSearch() {
         const drawer = document.getElementById('drawer-online-search');
@@ -5021,6 +5022,11 @@
             settings: settings
         };
 
+        if (!legacy) {
+            const {exportLearning} = await loadLearningBackup();
+            if (!readerSessionActive) throw Error('Reader session ended');
+            payload.learning = exportLearning(window.localStorage,readerUserId);
+        }
         const jsonStr = JSON.stringify(payload, null, 2);
         if (!readerSessionActive) throw Error('Reader session ended');
         const blob = new Blob([jsonStr], { type: 'application/json' });
@@ -5196,6 +5202,15 @@
                 }
 
                 await customBooksReady;
+                if (!readerSessionActive) return;
+                const learning = data.learning ?? [];
+                if (!Array.isArray(learning)) throw Error('Invalid learning backup');
+                const count = map => Object.values(map || {}).reduce((n,v)=>n+(Array.isArray(v)?v.length:0),0);
+                const cards = learning.filter(row=>row?.type==='card').length;
+                const preview = '备份内有 '+data.customBooks.length+' 本自定义书、'+count(data.highlights)+' 条划线、'+count(data.bookmarks)+' 个书签、'+cards+' 张复习卡及 '+(learning.length-cards)+' 项学习记录。重复卡片和同日复盘保留本机版本；阅读进度取较新记录，排版采用备份设置。恢复到当前账号？';
+                if (!window.confirm(preview)) return;
+                const backupModule = learning.length ? await loadLearningBackup() : null;
+                if (!readerSessionActive) return;
                 let restoredCount = 0;
                 let failedCount = 0;
                 for (const book of data.customBooks) {
@@ -5230,7 +5245,10 @@
                     else failedCount++;
                 }
 
+                if (!readerSessionActive) return;
                 const unsaved = [];
+                const learningResult = backupModule?.restoreLearning(window.localStorage,readerUserId,learning);
+                if(learningResult?.failed)unsaved.push(learningResult.failed+' 项学习资料');
                 if (isBackupRecord(data.bookProgress) || isBackupRecord(data.lastProgress)) {
                     try { mergeBackupProgress(data); }
                     catch (_) { unsaved.push('阅读进度'); }
@@ -5270,6 +5288,7 @@
                 renderBookshelfGrid();
                 updateBookshelfHero();
                 const summary = [`已保存 ${restoredCount} 本书。`];
+                if(learningResult)summary.push('学习资料新增 '+learningResult.added+' 项，保留本机 '+learningResult.kept+' 项。');
                 if (failedCount) summary.push(`${failedCount} 本未能保存。`);
                 if (unsaved.length) summary.push(`${unsaved.join('、')}未能写入本机。`);
                 if (failedCount || unsaved.length) summary.push('请保留原备份，检查存储后重试。');
@@ -6860,6 +6879,40 @@
             switchView('bookshelf', null, null, null, false);
         }
 
+        if (initialParams.get('sample')==='1' && state.currentBookId==='prince') {
+            requestAnimationFrame(()=>requestAnimationFrame(()=>{
+                const content=document.getElementById('reader-content'), paragraph=content?.querySelector('p');
+                if(!paragraph || !readerSessionActive || state.currentBookId!=='prince')return;
+                const dialog=document.createElement('dialog');
+                dialog.className='review-editor';dialog.setAttribute('aria-label','试读一段');
+                dialog.innerHTML='<h2>试读一段</h2><blockquote></blockquote><p>读完后，把想记住的一点写成明天的问题。</p><button type="button">划下这段，出一道题</button> <button type="button">继续阅读</button>';
+                dialog.querySelector('blockquote').textContent=paragraph.textContent;
+                const [make,skip]=dialog.querySelectorAll('button');
+                skip.onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();
+                make.onclick=async()=>{
+                    make.disabled=true;
+                    try{
+                        const {openCardEditor}=await import('./lib/review-cards.mjs');
+                        if(!readerSessionActive||!dialog.open || !paragraph.isConnected)return;
+                        const range=document.createRange();range.selectNodeContents(paragraph);
+                        let mark=ReaderHighlight.createHighlightAnchor(range,content,{bookId:'prince',chapterIndex:state.currentChapterIndex});
+                        if(!mark)throw Error();
+                        const rows=getBookHighlights('prince');
+                        const prior=rows.find(h=>h.exact===mark.exact && h.chapterIndex===mark.chapterIndex);
+                        if(prior)mark=prior;
+                        else{
+                            if(rows.length>=MAX_HIGHLIGHTS_PER_BOOK)throw Error();
+                            rows.unshift(mark);
+                            if(!saveHighlights()){rows.shift();throw Error();}
+                            applyChapterHighlights();renderHighlightsList();
+                        }
+                        dialog.close();
+                        openCardEditor(readerUserId,mark,state.currentBook.title,()=>readerSessionActive,showToast);
+                    }catch{showToast('暂时无法保存试读划线，请重试。');make.disabled=false;}
+                };
+                document.body.append(dialog);dialog.showModal();
+            }));
+        }
         // 默认将控制栏隐藏，营造微信读书纯净沉浸感
         hideMenu();
     }

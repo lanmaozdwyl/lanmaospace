@@ -1,4 +1,5 @@
-import {cardPrefix,dueCards,dueAfter,openCardEditor} from '../lib/review-cards.mjs';
+import {attachCardManager} from './card-manager.mjs';
+import {cardPrefix,dueCards,dueAfter,openCardEditor} from '../lib/review-cards.mjs?v=20261202d';
 
 export function attachReviews(uid, getContext) {
     const el = id => document.getElementById(id);
@@ -6,18 +7,24 @@ export function attachReviews(uid, getContext) {
     const result = el('review-result'), message = el('review-message');
     let live = true, current = null, pending = false, midnight;
     const notice = text => { if (live) message.textContent = text; };
+    const manager=attachCardManager(uid,notice,refresh);
     function due() {
         try { return dueCards(localStorage,uid); } catch { notice('本机复习卡暂时无法读取。'); return []; }
     }
     function refresh() {
         if (!live) return;
+        manager.render();
         const cards = due();
         let clock;
         try { clock=JSON.parse(localStorage.getItem('lanmao_focus_v3_'+uid)); } catch {}
         el('study-actions').dataset.primary = clock?.isRunning || (clock?.plan && !clock.reviewWindow) ? 'clock' : cards.length ? 'review' : 'reader';
         entry.hidden = !cards.length;
         entry.textContent = '复习今天的 ' + cards.length + ' 个问题';
-        if (current && !cards.some(row => row.key === current.key && row.card.due === current.card.due)) show(cards[0]);
+        if (current) {
+            const latest=cards.find(row=>row.key===current.key);
+            if (!latest) show(cards[0]);
+            else if(latest.card.question!==current.card.question || latest.card.due!==current.card.due) show(latest);
+        }
     }
     function show(row) {
         current = row || null;
@@ -48,11 +55,13 @@ export function attachReviews(uid, getContext) {
         try {
             const save=()=>{
                 if (!live || row!==current) return;
-                const c=JSON.parse(localStorage.getItem(row.key));
-                if (!c || c.due!==row.card.due) return;
+                const before=localStorage.getItem(row.key);
+                const c=JSON.parse(before);
+                if (!c || c.archived || c.question!==row.card.question || c.due!==row.card.due) return;
                 c.interval=good ? Math.min(60,Math.max(3,(c.interval||0)*2)) : 1;
                 c.due=dueAfter(c.interval); c.response=response;
-                localStorage.setItem(row.key,JSON.stringify(c));
+                const after=JSON.stringify(c);localStorage.setItem(row.key,after);
+                manager.remember(row.key,before,after);
                 notice('下次复习：'+c.due);
             };
             if(navigator.locks)await navigator.locks.request(row.key,save);else save();
@@ -88,8 +97,9 @@ export function attachReviews(uid, getContext) {
     const handlers=[['storage',onStorage],['focus',refresh],['pageshow',refresh],['lanmao-plan-updated',refresh],['lanmao-cards-changed',refresh]];
     for(const [name,fn] of handlers)window.addEventListener(name,fn);
     refresh();schedule();
+    if(location.hash==='#review')show(due()[0]);
     return ()=>{
-        live=false;clearTimeout(midnight);for(const [name,fn] of handlers)window.removeEventListener(name,fn);
+        live=false;manager.clear();clearTimeout(midnight);for(const [name,fn] of handlers)window.removeEventListener(name,fn);
         document.querySelector('dialog.review-editor')?.close();show(null);entry.hidden=true;entry.textContent='';
         delete el('study-actions').dataset.primary;message.textContent='';exportBtn.disabled=true;
     };

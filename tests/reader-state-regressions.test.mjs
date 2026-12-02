@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 import {readerAccountKey, readerAccountStorage} from '../lib/reader-account.mjs';
+import * as learningBackup from '../lib/study-backup.mjs';
 const source=readFileSync(new URL('../reader.js',import.meta.url),'utf8');
 
 function backupFixture(database = null) {
@@ -14,7 +15,7 @@ function backupFixture(database = null) {
         readerStorage: {getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value)},
         STORAGE_KEY_BOOK_PROGRESS: 'positions', STORAGE_KEY_PROGRESS: 'recent', STORAGE_KEY_CUSTOM_BOOKS: 'books',
         STORAGE_KEY_BOOKMARKS: 'bookmarks',
-        dbInstance: database, window: {}, console: {warn() {}}, atob,
+        readerSessionActive:true, readerUserId:"fixture", loadLearningBackup:async()=>learningBackup, dbInstance: database, window: {confirm:()=>true,localStorage:{length:0}}, console: {warn() {}}, atob,
         FileReader: class {
             readAsText(data) { fileTask = this.onload({target: {result: JSON.stringify(data)}}); }
         },

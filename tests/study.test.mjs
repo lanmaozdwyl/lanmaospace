@@ -197,3 +197,19 @@ test('复习卡按账号和本地日期排序，只取到期的题目', async ()
     const storage={length:map.size,key:i=>[...map.keys()][i],getItem:k=>map.get(k)};
     assert.deepEqual(dueCards(storage,'a','2026-12-02').map(r=>r.card.question),['2','4']);
 });
+
+test('学习备份只含当前账号，恢复保留本机修改且重复导入不会增加卡片',async()=>{
+    const {exportLearning,restoreLearning}=await import('../lib/study-backup.mjs');
+    const memory=()=>{const m=new Map();return {get length(){return m.size;},key:i=>[...m.keys()][i],getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v)};};
+    const a=memory(),b=memory(),id=crypto.randomUUID();
+    a.setItem('lanmao_review_card:a:'+id,JSON.stringify({question:'问题',quote:'原句',book:'prince',due:'2026-12-04',archived:true}));
+    a.setItem('lanmao_study_notes_v1_a_2026-12-02',JSON.stringify({goal:'旧',review:'复盘',next:'读完'}));
+    a.setItem('lanmao_study_notes_v1_b_2026-12-02',JSON.stringify({goal:'他人',review:'',next:''}));
+    const rows=exportLearning(a,'a');
+    assert.equal(rows.length,2);
+    b.setItem('lanmao_study_notes_v1_new_2026-12-02',JSON.stringify({goal:'本机',review:'',next:''}));
+    assert.deepEqual(restoreLearning(b,'new',rows),{added:1,kept:1,failed:0});
+    assert.deepEqual(restoreLearning(b,'new',rows),{added:0,kept:2,failed:0});
+    assert.equal(JSON.parse(b.getItem('lanmao_review_card:new:'+id)).archived,true);
+    assert.equal(JSON.parse(b.getItem('lanmao_study_notes_v1_new_2026-12-02')).goal,'本机');
+});

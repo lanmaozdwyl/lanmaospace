@@ -11,7 +11,7 @@
     <link rel="icon" href="/images/icon-192.png">
     <link rel="stylesheet" href="/style.css">
     <link rel="stylesheet" href="/mobile.css">
-    <link rel="stylesheet" href="/study/study.css?v=20261202c">
+    <link rel="stylesheet" href="/study/study.css?v=20261202d">
     <link rel="modulepreload" href="/lib/supabase-client.js">
     <link rel="modulepreload" href="/lib/vendor/supabase-js-2.39.0.mjs">
 </head>
@@ -52,6 +52,19 @@
             </div>
             <button id="review-close" type="button">收起复习</button>
         </section>
+        <details id="card-manager" class="study-resume" hidden>
+            <summary>我的复习卡</summary>
+            <label>搜索问题或书名<input id="card-search" type="search"></label>
+            <label><input id="card-archived" type="checkbox"> 显示已归档</label>
+            <label>匹配的卡片<select id="card-list"></select></label>
+            <form id="card-edit" hidden>
+                <label>问题<textarea id="card-question" required maxlength="350"></textarea></label>
+                <label>下次复习<input id="card-date" type="date" required></label>
+                <button>保存修改</button> <button id="card-archive" type="button">归档</button>
+            </form>
+            <p id="card-count" role="status"></p>
+        </details>
+        <div class="study-resume" id="card-undo-wrap" hidden><button id="card-undo" type="button">撤销上一次卡片操作</button></div>
         <p id="review-message" role="status"></p>
         <div class="study-grid">
             <section class="section section-light" id="focus" aria-labelledby="focus-title">
@@ -385,6 +398,6 @@
     <script type="module" src="/mobile-nav.js"></script>
     <script type="module" src="/ambient.js?v=20261201b"></script>
     <script type="module" src="/focus.js?v=20261202b"></script>
-    <script type="module" src="/study/study.js?v=20261202c"></script>
+    <script type="module" src="/study/study.js?v=20261202d"></script>
 </body>
 </html>

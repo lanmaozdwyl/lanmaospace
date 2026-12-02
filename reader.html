@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="reader.css?v=20261201d">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📖</text></svg>">
     <link rel="manifest" href="manifest.json">
-    <link rel="preload" as="script" href="reader.js?v=20261202c">
+    <link rel="preload" as="script" href="reader.js?v=20261202d">
     <link rel="modulepreload" href="/lib/reader-account.mjs">
     <link rel="modulepreload" href="/lib/supabase-client.js">
     <link rel="modulepreload" href="/lib/vendor/supabase-js-2.39.0.mjs">
@@ -180,7 +180,7 @@
                         </label>
                         <div class="shelf-backup-actions">
                             <button type="button" class="shelf-backup-btn" id="shelf-btn-export-backup" title="导出书架书籍与阅读记录备份">
-                                <span aria-hidden="true">📤</span> 导出书架备份
+                                <span aria-hidden="true">📤</span> 导出学习备份
                             </button>
                             <label class="shelf-backup-btn shelf-backup-import-label" for="shelf-backup-file-input" title="从备份文件恢复书架">
                                 <span aria-hidden="true">📥</span> 恢复书架备份
@@ -701,9 +701,9 @@
             </section>
             <section aria-label="书架备份操作">
                 <h3>定期备份，保护阅读记录</h3>
-                <p>换设备、清理网站数据或卸载应用前，请导出备份并妥善保存。备份包含书籍与阅读记录，请勿随意分享。</p>
+                <p>换设备、清理网站数据或卸载应用前，请导出备份并妥善保存。备份包含书籍、划线、复习卡、计划、计时进度和复盘草稿，请妥善保管。</p>
                 <div class="storage-backup-actions">
-                    <button type="button" id="storage-dialog-btn-export">导出完整书架备份</button>
+                    <button type="button" id="storage-dialog-btn-export">导出完整学习备份</button>
                     <label class="storage-backup-import">从备份恢复<input type="file" id="storage-backup-file-input" class="reader-file-picker" accept=".json,application/json" aria-label="选择书架备份文件"></label>
                 </div>
                 <p id="storage-panel-feedback" role="status"></p>
@@ -717,7 +717,7 @@
     <!-- pageflipopen.js 约 1.9 MB，只有 PDF 3D 翻页用得到，由 reader.js 按需注入。 -->
     <script src="reader-highlight.js" defer></script>
     <script src="reader-gesture.js" defer></script>
-    <script src="reader.js?v=20261202c" defer></script>
+    <script src="reader.js?v=20261202d" defer></script>
     <script type="module" src="/focus.js?v=20261202b"></script>
     <script type="module" src="reader-audio.js?v=20261201d"></script>
 </body>

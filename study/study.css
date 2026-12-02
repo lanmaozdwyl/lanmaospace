@@ -70,3 +70,8 @@ body[data-theme="dark"] .study-plan textarea, body[data-theme="dark"] .study-the
 #review-session label, #review-source { display:block; margin-block:.6rem; }
 #review-message:not(:empty) {width:min(1120px,calc(100% - 32px)); margin:0 auto 1rem;}
 #study-actions[data-primary=review] a, #study-actions[data-primary=clock] #study-continue-reading, #study-actions[data-primary=clock] #review-today, #study-actions[data-primary=reader] #study-focus-read {display:none;}
+
+#card-manager summary {cursor:pointer;min-height:44px;line-height:44px;font-weight:650;}
+#card-manager label {display:block;margin-block:.6rem;}
+#card-manager :is(textarea, select, input:not([type=checkbox])) {display:block;width:100%;box-sizing:border-box;font:inherit;min-height:44px;}
+#card-manager button,#card-undo {min-height:44px;padding-inline:1em;cursor:pointer;}
