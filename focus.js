@@ -1,5 +1,6 @@
 import {getSupabase} from './lib/supabase-client.js';
-import {MODES,freshFocus,readFocus,reconcileFocus,changeFocus} from './lib/focus.mjs?v=20261201';
+import {MODES,freshFocus,readFocus,reconcileFocus,changeFocus} from './lib/focus.mjs?v=20261202';
+import {phaseAt} from './lib/study-plan.mjs';
 const $=id=>document.getElementById(id);
 const originalTitle=typeof document!=='undefined'?document.title:'';
 let state=freshFocus(Date.now()),key=null,ended=false,working=false,audio=null,timer=null,lastSignal=null;
@@ -113,18 +114,20 @@ function toggleAmbientSync(){
 function paint(allowStart=false){
  const sec=state.remainingSeconds,str=String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');
  for(const id of ['pomodoro-timer','pomodoro-mini-time','focus-main-timer','reader-pomodoro-time','shelf-pomodoro-badge'])text(id,str);
- const label=state.isRunning?'暂停':sec>0&&sec<MODES[state.mode]?'继续':'开始';
+ const phase=state.plan && phaseAt(state.plan);
+ const done=Boolean(phase && state.reviewWindow);
+ const label=phase?(done?'已完成':state.isRunning?'暂停':sec===0?'开始下一步':'继续'):state.isRunning?'暂停':sec>0&&sec<MODES[state.mode]?'继续':'开始';
  text('pomodoro-start',label);text('focus-start-label',label);text('focus-start-icon',state.isRunning?'⏸':'▶');
- const msg=state.isRunning?(state.mode==='focus'?'深度专注中':'正在休息'):sec===0?'本轮已完成':sec<MODES[state.mode]?'已暂停':'准备开始';
+ const msg=phase?(done?'计划已完成':phase.label+(state.isRunning?'中':sec?' · 已暂停':' · 已完成')):state.isRunning?(state.mode==='focus'?'深度专注中':'正在休息'):sec===0?'本轮已完成':sec<MODES[state.mode]?'已暂停':'准备开始';
  const readingClock=$('reader-focus-clock');
  if(readingClock){
-  readingClock.hidden=!key||ended||(!state.isRunning&&sec===MODES[state.mode]);
-  readingClock.textContent=(state.isRunning?(state.mode==='focus'?'专注':'休息'):msg)+' '+str;
+  readingClock.hidden=!key||ended||(!phase&&!state.isRunning&&sec===MODES[state.mode]);
+  readingClock.textContent=(phase?msg:state.isRunning?(state.mode==='focus'?'专注':'休息'):msg)+' '+str;
  }
  const readLink=$('study-focus-read');
  if(readLink){
   readLink.hidden=!key||ended;
-  readLink.textContent=state.isRunning?'带着当前计时阅读 ↗':state.mode==='focus'&&sec>0&&sec<MODES.focus?'继续专注阅读 ↗':'专注读 25 分钟 ↗';
+  readLink.textContent=phase?(done?'打开阅读器 ↗':'带着学习计划阅读 ↗'):state.isRunning?'带着当前计时阅读 ↗':state.mode==='focus'&&sec>0&&sec<MODES.focus?'继续专注阅读 ↗':'专注读 25 分钟 ↗';
  }
  for(const id of ['reader-toggle-pomodoro','shelf-toggle-pomodoro']){
   const button=$(id);
@@ -143,7 +146,7 @@ function paint(allowStart=false){
  for(const [id,value,unit] of [['focus-completed-count',state.completedCount,'个番茄'],['focus-total-minutes',state.totalMinutes,'分钟']]){const el=$(id);if(el){const small=document.createElement('small');small.textContent=unit;el.replaceChildren(document.createTextNode(value+' '),small);}}
  for(const btn of document.querySelectorAll('.pomodoro-mode-btn,.focus-mode-btn')){const active=Number(btn.dataset.time)===MODES[state.mode];btn.classList.toggle('active',active);btn.setAttribute('aria-pressed',String(active));}
  syncAmbientButton();
- const circle=$('focus-progress-circle');if(circle){circle.style.strokeDashoffset=String(653.45*(1-sec/MODES[state.mode]));circle.style.stroke=state.mode==='focus'?'#0071e3':state.mode==='short-break'?'#34c759':'#af52de';}
+ const circle=$('focus-progress-circle');if(circle){circle.style.strokeDashoffset=String(653.45*(1-sec/(phase?.seconds ?? MODES[state.mode])));circle.style.stroke=state.mode==='focus'?'#0071e3':state.mode==='short-break'?'#34c759':'#af52de';}
  const signal=state.isRunning+':'+state.mode;if(signal!==lastSignal){lastSignal=signal;window.dispatchEvent(new CustomEvent('lanmao-focus-state',{detail:{running:state.isRunning,mode:state.mode,allowStart}}));}
  const isDone=sec===0&&!state.isRunning;
  if(isDone){
@@ -160,7 +163,7 @@ function paint(allowStart=false){
   const mainText=$('focus-next-pill-text');
   const mainIcon=$('focus-next-pill-icon');
   const miniBtn=$('pomodoro-next-btn');
-  const isFinished=sec===0&&!state.isRunning;
+  const isFinished=sec===0&&!state.isRunning&&!done;
 
   if(!isFinished){
    if(mainWrap)mainWrap.hidden=true;
@@ -179,6 +182,7 @@ function paint(allowStart=false){
     labelMain='小憩结束，精力充沛！开启新一轮深度专注 ↗';
     labelMini='🍅 开始 25m 专注 ↗';
    }
+   if(phase){labelMain=labelMini='开始下一步 · '+phaseAt({...state.plan,index:state.plan.index+1}).label;}
    if(mainWrap&&mainText){
     mainWrap.hidden=false;
     mainText.textContent=labelMain;
@@ -198,9 +202,15 @@ function load(){try{return readFocus(localStorage.getItem(key),Date.now());}catc
 function persist(){try{localStorage.setItem(key,JSON.stringify(state));}catch{notify('保存失败；离开页面后可能丢失本次计时。');}}
 async function mutate(action){
  if(!key||ended||working)return;working=true;
- const work=()=>{if(ended)return;const previous=load();const result=changeFocus(previous,action,Date.now());state=result.state;persist();paint(action==='read'||action==='toggle'||(action==='next'&&state.mode!==previous.mode));if(action==='sound'&&state.sound)previewChime();if(result.completed)sound(previous.mode);};
+ const work=()=>{if(ended)return;const previous=load();const result=changeFocus(previous,action,Date.now());state=result.state;persist();if(action!=='tick' || result.completed)window.dispatchEvent(new CustomEvent('lanmao-plan-updated'));paint(action?.type==='start-plan'||action==='read'||action==='toggle'||(action==='next'&&state.mode!==previous.mode));if(action==='sound'&&state.sound)previewChime();if(result.completed)sound(previous.mode);};
  try{if(navigator.locks)await navigator.locks.request(key,work);else work();}finally{working=false;}
 }
+window.addEventListener('lanmao-start-study', async event=>{
+ if(key!=='lanmao_focus_v3_'+event.detail.uid || ended)return;
+ await mutate({type:'start-plan',plan:event.detail.plan});
+ window.dispatchEvent(new CustomEvent('lanmao-plan-updated'));
+});
+$('helper-end')?.addEventListener('click',async()=>{await mutate('cancel-plan');window.dispatchEvent(new CustomEvent('lanmao-plan-updated'));});
 function pulse(){if(!key||ended)return;const result=reconcileFocus(state,Date.now());if(result.completed||state.date!==result.state.date)mutate('tick');else{state=result.state;paint();}}
 $('study-focus-read')?.addEventListener('click',event=>{
  if(!key||ended){event.preventDefault();return;}

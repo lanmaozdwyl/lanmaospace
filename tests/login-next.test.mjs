@@ -23,5 +23,6 @@ test('阅读器页加载登录守卫与配置，且守卫在阅读器脚本之�
   const html=readFileSync(new URL('../reader.html',import.meta.url),'utf8');
   assert.ok(html.includes('memo-config.js'),'reader.html 必须加载 memo-config.js，否则守卫拿不到 Supabase 配置');
   assert.ok(html.includes('auth-guard.js'),'reader.html 必须加载 auth-guard.js');
-  assert.ok(html.indexOf('auth-guard.js')<html.indexOf('reader.js'),'登录守卫需在 reader.js 之前执行');
+  const sources = [...html.matchAll(/<script\b[^>]*\bsrc="([^"?]+)(?:\?[^"]*)?"/g)].map(match => match[1]);
+  assert.ok(sources.includes('reader.js') && sources.includes('auth-guard.js') && sources.indexOf('auth-guard.js')<sources.indexOf('reader.js'),'登录守卫需在 reader.js 之前执行');
 });

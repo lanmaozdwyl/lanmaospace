@@ -61,7 +61,7 @@ window.visualViewport?.addEventListener('resize',keyboard);document.addEventList
 // Warm public assets when the visitor points at a destination.
 const navigationAssets = {
  '/reader': ['/reader.css?v=20261201d', '/reader.js?v=20261201d'],
- '/study': ['/study/study.css?v=20261201c', '/study/study.js?v=20261201c'],
+ '/study': ['/study/study.css?v=20261202', '/study/study.js?v=20261202'],
  '/space': ['/space.css', '/space.js'],
 };
 const warmed = new Set();

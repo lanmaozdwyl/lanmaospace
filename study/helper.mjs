@@ -1,58 +1,104 @@
-const activities = {
-    read: ['把阅读目标改写成一个想回答的问题', '带着问题精读，标出能支持答案的句子', '合上材料，用自己的话回答，并找一个例子'],
-    practice: ['选一道有代表性的题，列出已知条件', '独立尝试，遇到卡点时记下已经试过的方法', '回看关键步骤，换个条件检查方法是否仍适用'],
-    review: ['合上笔记，列出本次需要掌握的要点', '先凭记忆解释，再对照资料补全遗漏', '挑一个刚才没想起来的要点，再独立讲一遍']
-};
+import {studyPlan} from '../lib/study-plan.mjs';
+import {readerAccountKey} from '../lib/reader-account.mjs';
+export {planStudy} from '../lib/study-plan.mjs';
 
-export function planStudy(mode, minutes) {
-    if (!Object.hasOwn(activities, mode) || !Number.isInteger(minutes) || minutes < 5 || minutes > 180) return [];
-    const [prepare, work, recall] = activities[mode];
-    const start = Math.min(5, Math.max(1, Math.round(minutes / 10)));
-    const end = Math.min(10, Math.max(1, Math.round(minutes / 6)));
-    const available = minutes - start - end;
-    const blocks = Math.ceil(available / 30);
-    const focused = available - 5 * (blocks - 1);
-    const steps = [{minutes: start, text: prepare}];
-    for (let i = 0; i < blocks; i++) {
-        if (i) steps.push({minutes: 5, text: '起身休息，回来从上一个标记处继续'});
-        steps.push({minutes: Math.floor(focused / blocks) + Number(i < focused % blocks), text: work});
-    }
-    steps.push({minutes: end, text: recall});
-    return steps;
-}
-
-export function attachStudyHelper(goal) {
+export function attachStudyHelper(goal, uid) {
     const byId = id => document.getElementById(id);
-    const form = byId('helper-form');
-    const fields = byId('helper-fields');
-    const summary = byId('helper-summary');
-    const list = byId('helper-steps');
+    const form = byId('helper-form'), fields = byId('helper-fields');
+    const summary = byId('helper-summary'), list = byId('helper-steps');
+    const start = byId('helper-start'), end = byId('helper-end');
+    const quote = byId('helper-quote'), recall = byId('helper-recall');
+    const draftKey = 'lanmao_study_schedule:' + uid;
+    const clockKey = 'lanmao_focus_v3_' + uid;
+    const marksKey = readerAccountKey('lanmao_reader_highlights_v1', uid);
+    let draft, marks = [], previousList = '';
+    function read(key) {
+        try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
+    }
+    function selectQuote() {
+        byId('helper-reveal').open = false;
+        byId('helper-original').textContent = marks[quote.selectedIndex]?.exact || '';
+    }
+    function refresh() {
+        if (fields.disabled) return;
+        const clock = read(clockKey) || {};
+        const active = studyPlan(clock.plan);
+        const plan = active || draft;
+        start.hidden = !draft || Boolean(active);
+        start.disabled = Boolean(clock.isRunning || (!active && clock.remainingSeconds > 0 &&
+            clock.remainingSeconds < ({focus:1500,'short-break':300,'long-break':900}[clock.mode] || 0)));
+        end.hidden = !active;
+        end.textContent = clock.reviewWindow ? '收起已完成计划' : '结束计划';
+        const status = active ? (clock.reviewWindow ? '已完成' : '第 ' + (clock.plan.index+1) + ' 步') : start.disabled ? '请先结束或重置当前计时' : '待开始';
+        summary.textContent = plan ? plan.topic + ' · ' + plan.minutes + ' 分钟 · ' + status : '';
+        const signature = JSON.stringify([plan,clock.plan?.index,Boolean(clock.reviewWindow)]);
+        if (signature !== previousList) {
+            previousList = signature;
+            list.replaceChildren();
+            plan?.steps.forEach((step,index) => {
+                const item = document.createElement('li');
+                item.textContent = step.minutes + ' 分钟 · ' + step.text +
+                    (index === plan.steps.length-1 && plan.outcome ? '。自测：' + plan.outcome : '');
+                if (active && index === clock.plan.index && !clock.reviewWindow) item.setAttribute('aria-current','step');
+                list.append(item);
+            });
+        }
+        const since = clock.reviewWindow?.start || clock.plan?.start;
+        const until = clock.reviewWindow?.end ?? Date.now();
+        const selected = marks[quote.selectedIndex]?.id;
+        marks = since ? Object.values(read(marksKey) || {}).filter(Array.isArray).flat()
+            .filter(h => typeof h?.exact === 'string' && Date.parse(h.createdAt) >= since && Date.parse(h.createdAt) <= until)
+            .sort((a,b) => Date.parse(a.createdAt)-Date.parse(b.createdAt)) : [];
+        quote.replaceChildren();
+        marks.forEach((mark,i) => {
+            const option = document.createElement('option');
+            option.textContent = '划线 ' + (i+1) + ' · ' + mark.exact.slice(0,10) + '…';
+            option.value = mark.id;
+            quote.append(option);
+        });
+        if (marks.some(mark => mark.id === selected)) quote.value = selected;
+        recall.hidden = !marks.length;
+        if (selected !== marks[quote.selectedIndex]?.id) selectQuote();
+        form.hidden = Boolean(active);
+    }
     fields.disabled = false;
+    draft = studyPlan(read(draftKey));
+    if (draft) {
+        byId('helper-outcome').value = draft.outcome;
+        byId('helper-minutes').value = draft.minutes;
+        byId('helper-mode').value = draft.mode;
+    }
     form.addEventListener('submit', event => {
         event.preventDefault();
         if (fields.disabled) return;
-        list.replaceChildren();
-        const topic = goal.value.trim();
-        if (!topic) {
-            summary.textContent = '先在上方写下今日目标，再生成安排。';
-            goal.focus();
-            return;
+        if (!goal.value.trim()) {
+            summary.textContent = '先在上方写下今日目标，再生成安排。'; goal.focus(); return;
         }
-        const minutes = byId('helper-minutes').valueAsNumber;
-        const steps = planStudy(byId('helper-mode').value, minutes);
-        if (!steps.length) { summary.textContent = '请选择 5 到 180 之间的整分钟数。'; return; }
-        summary.textContent = '「' + topic + '」 · 共 ' + minutes + ' 分钟';
-        for (const step of steps) {
-            const item = document.createElement('li');
-            item.textContent = step.minutes + ' 分钟 · ' + step.text;
-            list.append(item);
-        }
+        draft = studyPlan({topic:goal.value, outcome:byId('helper-outcome').value,
+            mode:byId('helper-mode').value, minutes:byId('helper-minutes').valueAsNumber});
+        if (!draft) return;
+        refresh();
+        try { localStorage.setItem(draftKey,JSON.stringify(draft)); }
+        catch { summary.textContent += ' · 本机未能保存计划'; }
     });
+    start.addEventListener('click', () => {
+        if (!fields.disabled && draft) window.dispatchEvent(new CustomEvent('lanmao-start-study',{detail:{uid,plan:draft}}));
+    });
+    quote.addEventListener('change',selectQuote);
+    byId('helper-write').addEventListener('click', () => byId('study-review').focus());
+    const onStorage = event => {
+        if (event.key === clockKey || event.key === marksKey) refresh();
+        if (event.key === draftKey) { draft=studyPlan(read(draftKey)); refresh(); }
+    };
+    window.addEventListener('lanmao-plan-updated',refresh);
+    window.addEventListener('focus',refresh);
+    window.addEventListener('storage',onStorage);
+    refresh();
     return () => {
         fields.disabled = true;
-        list.replaceChildren();
-        summary.textContent = '';
-        form.reset();
-        byId('study-helper').open = false;
+        for (const [event,fn] of [['lanmao-plan-updated',refresh],['focus',refresh],['storage',onStorage]]) window.removeEventListener(event,fn);
+        marks=[];draft=null;list.replaceChildren();quote.replaceChildren();selectQuote();
+        start.hidden=end.hidden=recall.hidden=true;summary.textContent='';
+        form.reset();byId('study-helper').open=false;
     };
 }

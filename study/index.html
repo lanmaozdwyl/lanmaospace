@@ -11,7 +11,7 @@
     <link rel="icon" href="/images/icon-192.png">
     <link rel="stylesheet" href="/style.css">
     <link rel="stylesheet" href="/mobile.css">
-    <link rel="stylesheet" href="/study/study.css?v=20261201c">
+    <link rel="stylesheet" href="/study/study.css?v=20261202">
     <link rel="modulepreload" href="/lib/supabase-client.js">
     <link rel="modulepreload" href="/lib/vendor/supabase-js-2.39.0.mjs">
 </head>
@@ -139,6 +139,8 @@
                     <form id="helper-form">
                         <fieldset id="helper-fields" disabled>
                             <legend>按上方的今日目标安排一次学习</legend>
+                            <label for="helper-outcome">结束时，希望自己能做到什么？（选填）</label>
+                            <input id="helper-outcome" maxlength="160" placeholder="例如：合上论文，解释图 2 中两组结果的差别">
                             <label for="helper-mode">这次想做什么？</label>
                             <select id="helper-mode"><option value="read">读懂材料</option><option value="practice">练题或动手实践</option><option value="review">复习备考</option></select>
                             <label for="helper-minutes">可用时间（分钟，含休息）</label>
@@ -148,6 +150,14 @@
                     </form>
                     <p id="helper-summary" role="status"></p>
                     <ol id="helper-steps"></ol>
+                    <button type="button" id="helper-start" class="focus-btn focus-btn-primary" hidden>开始这次学习</button>
+                    <button type="button" id="helper-end" class="focus-btn focus-btn-secondary" hidden>结束计划</button>
+                    <section id="helper-recall" hidden>
+                        <label for="helper-quote">挑一句本次划线，先用自己的话解释</label>
+                        <select id="helper-quote"></select>
+                        <button type="button" id="helper-write">去写我的解释</button>
+                        <details id="helper-reveal"><summary>对照原文</summary><p id="helper-original"></p></details>
+                    </section>
                     <details><summary>读了几页就忘，怎么办？</summary><p>先合上书，用一句话回答「作者想说明什么」。再举一个书里没用过的例子。说不出来的地方，就是下一次回看的起点。</p></details>
                     <details><summary>一道题卡住了，该继续还是看答案？</summary><p>先写下已知条件、要求的结果，以及卡住的那一步。只看提示或答案的下一步，然后盖住答案自己做完。最后换一道相似题，检查能否独立起步。</p></details>
                     <details><summary>计划没做完，怎么接着学？</summary><p>把未完成的部分缩成一个能马上开始的动作，例如「重画图 2 的横纵轴」。写进上方的「下次从哪里开始」，下次先做这一件事。</p></details>
@@ -358,7 +368,7 @@
     <script type="module" src="/auth-guard.js"></script>
     <script type="module" src="/mobile-nav.js"></script>
     <script type="module" src="/ambient.js?v=20261201b"></script>
-    <script type="module" src="/focus.js?v=20261201"></script>
-    <script type="module" src="/study/study.js?v=20261201c"></script>
+    <script type="module" src="/focus.js?v=20261202"></script>
+    <script type="module" src="/study/study.js?v=20261202"></script>
 </body>
 </html>

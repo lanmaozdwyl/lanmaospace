@@ -1,5 +1,5 @@
 import {getSupabase} from '../lib/supabase-client.js';
-import {attachStudyHelper} from './helper.mjs';
+import {attachStudyHelper} from './helper.mjs?v=20261202';
 import {dayAt} from '../lib/focus.mjs';
 import {readerAccountKey, READER_PROGRESS_KEY} from '../lib/reader-account.mjs';
 
@@ -160,7 +160,7 @@ async function initStudyNotes() {
     }
     load();
     fields.disabled = false;
-    const clearHelper = attachStudyHelper(form.elements.goal);
+    const clearHelper = attachStudyHelper(form.elements.goal, userId);
     updateReadingLink();
     historyDay.addEventListener('change', showHistory);
     useSaved.addEventListener('click', () => {

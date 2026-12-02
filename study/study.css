@@ -62,3 +62,5 @@ body[data-theme="dark"] .study-plan textarea, body[data-theme="dark"] .study-the
 .study-helper ol { padding-inline-start: 1.6em; }
 .study-helper li, #helper-summary { overflow-wrap: anywhere; }
 .study-helper li + li { margin-top: .5em; }
+
+#helper-steps [aria-current="step"] { font-weight: 700; }

@@ -185,3 +185,25 @@ test('学术专注钟：专注与休息双场景提示音（Web Audio双振荡�
     assert(focusJs.includes('requestNotificationPermission'), '需在用户交互时申请桌面通知权限');
     assert(focusJs.includes('🔔 【专注达成！】') && focusJs.includes('☕ 【休息结束！】'), '计时结束时需更新 document.title 给予标签页明确通知');
 });
+
+test('学习计划可跨页暂停与恢复，只在确认下一步后开始，最终保留本次复盘区间',()=>{
+ const plan={topic:'图 2',outcome:'解释组间差异',minutes:30,mode:'read'};
+ let s=changeFocus(freshFocus(now),{type:'start-plan',plan},now).state;
+ assert.equal(s.remainingSeconds,180);
+ s=readFocus(JSON.stringify(s),now+10000);
+ s=changeFocus(s,'toggle',now+10000).state;
+ assert.equal(s.remainingSeconds,170);
+ s=changeFocus(s,'read',now+20000).state;
+ const firstEnd=s.endTime;
+ s=changeFocus(s,'next',firstEnd).state;
+ assert.equal(s.remainingSeconds,1320);
+ assert.equal(s.plan.index,1);
+ s=changeFocus(s,'next',s.endTime).state;
+ assert.equal(s.remainingSeconds,300);
+ const end=s.endTime;
+ s=changeFocus(s,'tick',end).state;
+ assert.deepEqual(s.reviewWindow,{start:now,end});
+ assert.equal(s.totalMinutes,30);assert.equal(s.completedCount,1);
+ s=changeFocus(s,'cancel-plan',end).state;
+ assert.equal(s.plan,undefined);assert.equal(s.reviewWindow.end,end);
+});
