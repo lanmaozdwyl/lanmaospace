@@ -90,9 +90,13 @@ test('移动端点击与长按蓝块遮罩彻底消除（WebKit Tap-Highlight & 
     assert(jsSource.includes("contextmenu"), '需阻止长按 contextmenu 事件以彻底消除蓝块');
 });
 
-test('reader.js 内置伴读名著完整且无任何外部网络依赖', () => {
+test('reader-books.js 内置伴读名著完整且无任何外部网络依赖', () => {
+    const booksSource = readFileSync(new URL('../reader-books.js', import.meta.url), 'utf8');
+    const booksPos = htmlSource.indexOf('src="reader-books.js"');
+    const rdPos = htmlSource.indexOf('src="reader.js');
+    assert(booksPos > 0 && rdPos > booksPos, 'reader-books.js 必须在 reader.js 之前引入');
     // 提取 BUILTIN_BOOKS 对象验证
-    const match = jsSource.match(/const BUILTIN_BOOKS = (\{[\s\S]*?\n    \};)/);
+    const match = booksSource.match(/const BUILTIN_BOOKS = (\{[\s\S]*?\n    \};)/);
     assert(match, '未找到 BUILTIN_BOOKS 定义');
     const sandbox = {};
     vm.runInNewContext('var books = ' + match[1], sandbox);
@@ -856,8 +860,9 @@ test('在线开源书库：精选公版典藏、古登堡7万+书库、开源小
     assert(headersSource.includes('https://www.gutenberg.org'), 'CSP connect-src 需授权 gutenberg.org');
 
     // 3. JS 内置公版典藏与搜索总装
-    assert(jsSource.includes('CURATED_OPEN_BOOKS'), '需内置高质量公版典藏书目');
-    assert(jsSource.includes('curated_nahan') && jsSource.includes('curated_liaozhai'), '公版典藏需扩充鲁迅、聊斋等名作');
+    const booksSource = readFileSync(new URL('../reader-books.js', import.meta.url), 'utf8');
+    assert(jsSource.includes('CURATED_OPEN_BOOKS') && booksSource.includes('CURATED_OPEN_BOOKS'), '需内置高质量公版典藏书目');
+    assert(booksSource.includes('curated_nahan') && booksSource.includes('curated_liaozhai'), '公版典藏需扩充鲁迅、聊斋等名作');
     assert(jsSource.includes('function performGutenbergSearch('), '需支持古登堡 REST API 免翻墙检索');
     assert(jsSource.includes('function renderSourcesGuide()'), '需支持开源找书导航平台');
     assert(jsSource.includes('function initOnlineBookSearch()'), '需包含在线书库搜索与导入引擎');
