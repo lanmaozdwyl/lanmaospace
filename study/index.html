@@ -44,8 +44,10 @@
             <h2 id="review-question" tabindex="-1"></h2>
             <label for="review-answer">先试着回想，也可以写下你的答案</label>
             <textarea id="review-answer" rows="2" maxlength="2000"></textarea>
+            <small id="answer-draft-status" role="status"></small>
             <button id="review-reveal" type="button">对照原文</button>
             <div id="review-result" hidden><blockquote id="review-excerpt"></blockquote>
+                <p id="review-previous" hidden></p>
                 <a id="review-source" target="_blank" rel="noopener">回到原段落 ↗</a>
                 <div><button type="button" id="review-again">还模糊 · 明天再练</button>
                 <button type="button" id="review-good">记住了</button></div>
@@ -67,7 +69,7 @@
             <p id="card-count" role="status"></p>
         </details>
         <div class="study-resume" id="card-undo-wrap" hidden><button id="card-undo" type="button">撤销上一次卡片操作</button></div>
-        <p id="review-message" role="status"></p>
+        <p id="review-message" tabindex="-1" role="status"></p>
         <div class="study-grid">
             <section class="section section-light" id="focus" aria-labelledby="focus-title">
         <div class="container">
@@ -400,6 +402,6 @@
     <script type="module" src="/mobile-nav.js"></script>
     <script type="module" src="/ambient.js?v=20261201b"></script>
     <script type="module" src="/focus.js?v=20261202b"></script>
-    <script type="module" src="/study/study.js?v=20261202e"></script>
+    <script type="module" src="/study/study.js?v=20261202f"></script>
 </body>
 </html>

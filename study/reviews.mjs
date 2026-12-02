@@ -8,6 +8,34 @@ export function attachReviews(uid, getContext) {
     let live = true, current = null, pending = false, midnight;
     const notice = text => { if (live) message.textContent = text; };
     const manager=attachCardManager(uid,notice,refresh);
+    const drafts=new Map();
+    const draftStatus=el('answer-draft-status');
+    function draftKey(row){return 'lanmao_answer_draft:'+row.key;}
+    function restoreAnswer(row){
+        if(!row)return '';
+        let draft=drafts.get(row.key);
+        if(!draft){
+            try{draft=JSON.parse(sessionStorage.getItem(draftKey(row)));}catch{}
+        }
+        return draft?.question===row.card.question && draft.due===row.card.due && typeof draft.text==='string' ? draft.text : '';
+    }
+    function forgetAnswer(row){
+        drafts.delete(row.key);
+        try{sessionStorage.removeItem(draftKey(row));}catch{}
+    }
+    answer.oninput=()=>{
+        if(!current || !live)return;
+        let hint='';
+        if(answer.value){
+            const draft={question:current.card.question,due:current.card.due,text:answer.value};
+            drafts.set(current.key,draft);
+            try{
+                sessionStorage.setItem(draftKey(current),JSON.stringify(draft));
+                hint='本标签页已暂存答案。';
+            }catch{hint='本页暂存中，刷新前请先完成复习。';}
+        }else{forgetAnswer(current);}
+        if(draftStatus.textContent!==hint)draftStatus.textContent=hint;
+    };
     function due() {
         try { return dueCards(localStorage,uid); } catch { notice('本机复习卡暂时无法读取。'); return []; }
     }
@@ -28,7 +56,10 @@ export function attachReviews(uid, getContext) {
     }
     function show(row) {
         current = row || null;
-        answer.value = '';
+        answer.value = restoreAnswer(current);
+        draftStatus.textContent=answer.value?'已找回这道题未提交的答案。':'';
+        el('review-previous').hidden=true;
+        el('review-previous').textContent='';
         panel.hidden = !current;
         result.hidden = true;
         el('review-reveal').hidden = false;
@@ -43,6 +74,11 @@ export function attachReviews(uid, getContext) {
         if (!live || !current) return;
         const c = current.card;
         el('review-excerpt').textContent = c.quote;
+        const previous=el('review-previous');
+        if(typeof c.response==='string' && c.response.trim()){
+            previous.textContent='上次写下的答案：'+c.response;
+            previous.hidden=false;
+        }
         el('review-source').href = '/reader.html?' + new URLSearchParams({book:c.book,chapter:c.chapter||0,highlight:c.mark});
         result.hidden = false;
         el('review-reveal').hidden = true;
@@ -59,13 +95,15 @@ export function attachReviews(uid, getContext) {
                 const c=JSON.parse(before);
                 if (!c || c.archived || c.question!==row.card.question || c.due!==row.card.due) return;
                 c.interval=good ? Math.min(60,Math.max(3,(c.interval||0)*2)) : 1;
-                c.due=dueAfter(c.interval); c.response=response;
+                c.due=dueAfter(c.interval);
+                if(response)c.response=response;
                 const after=JSON.stringify(c);localStorage.setItem(row.key,after);
+                forgetAnswer(row);
                 manager.remember(row.key,before,after);
                 notice('下次复习：'+c.due);
             };
             if(navigator.locks)await navigator.locks.request(row.key,save);else save();
-            if(live){show(due()[0]);refresh();}
+            if(live){show(due()[0]);refresh();if(!current)message.focus();}
         } catch {notice('未能保存复习结果，当前答案仍在。');}
         finally {pending=false;}
     }
@@ -99,7 +137,7 @@ export function attachReviews(uid, getContext) {
     refresh();schedule();
     if(location.hash==='#review')show(due()[0]);
     return ()=>{
-        live=false;manager.clear();clearTimeout(midnight);for(const [name,fn] of handlers)window.removeEventListener(name,fn);
+        live=false;drafts.clear();manager.clear();clearTimeout(midnight);for(const [name,fn] of handlers)window.removeEventListener(name,fn);
         document.querySelector('dialog.review-editor')?.close();show(null);entry.hidden=true;entry.textContent='';
         delete el('study-actions').dataset.primary;message.textContent='';exportBtn.disabled=true;
     };

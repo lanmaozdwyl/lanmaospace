@@ -1,5 +1,5 @@
 import {getSupabase} from '../lib/supabase-client.js';
-import {attachStudyHelper} from './helper.mjs?v=20261202e';
+import {attachStudyHelper} from './helper.mjs?v=20261202f';
 import {dayAt} from '../lib/focus.mjs';
 import {readerAccountKey, READER_PROGRESS_KEY} from '../lib/reader-account.mjs';
 
