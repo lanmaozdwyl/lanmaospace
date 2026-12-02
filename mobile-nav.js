@@ -60,7 +60,7 @@ function keyboard(){const focused=document.activeElement,editing=focused?.matche
 window.visualViewport?.addEventListener('resize',keyboard);document.addEventListener('focusin',keyboard);document.addEventListener('focusout',()=>setTimeout(keyboard,100));
 // Warm public assets when the visitor points at a destination.
 const navigationAssets = {
- '/reader': ['/reader.css?v=20261201d', '/reader.js?v=20261201d'],
+ '/reader': ['/reader.css?v=20261201d', '/reader.js?v=20261202b'],
  '/study': ['/study/study.css?v=20261202', '/study/study.js?v=20261202'],
  '/space': ['/space.css', '/space.js'],
 };

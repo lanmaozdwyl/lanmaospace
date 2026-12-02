@@ -1241,8 +1241,9 @@
         if (!btn) return;
         const bookmarked = isCurrentPageBookmarked();
         btn.classList.toggle('bookmarked', bookmarked);
-        btn.setAttribute('aria-pressed', String(bookmarked));
-        btn.title = bookmarked ? '当前页已添加书签 (点击移除)' : '收藏当前页书签';
+        if (btn.getAttribute('aria-pressed') !== String(bookmarked)) btn.setAttribute('aria-pressed', String(bookmarked));
+        const title = bookmarked ? '当前页已添加书签 (点击移除)' : '收藏当前页书签';
+        if (btn.title !== title) btn.title = title;
     }
 
     function updateBookmarkCountBadge() {
@@ -3790,14 +3791,12 @@
 
         if (state.settings.mode === 'scroll') {
             const viewport = document.getElementById('reader-viewport');
-            const totalScroll = viewport ? viewport.scrollHeight - viewport.clientHeight : 1;
-            const currentScroll = viewport ? viewport.scrollTop : 0;
             const scrollRatio = getChapterScrollAnchor(viewport).scrollRatio;
             const totalChapters = state.currentBook ? state.currentBook.chapters.length : 1;
             const chapterWeight = 100 / totalChapters;
             const pct = Math.min(100, Math.round(state.currentChapterIndex * chapterWeight + scrollRatio * chapterWeight));
-            footerInfo.textContent = '连续滚动模式';
-            footerPercent.textContent = pct + '%';
+            if (footerInfo.textContent !== '连续滚动模式') footerInfo.textContent = '连续滚动模式';
+            if (footerPercent.textContent !== pct + '%') footerPercent.textContent = pct + '%';
         } else {
             footerInfo.textContent = `第 ${state.currentPage} / ${state.totalPages} 页`;
             const pct = calculateReadingProgress(state.currentBook, state.currentChapterIndex, state.currentPage, state.totalPages);
@@ -3809,13 +3808,13 @@
         const slider = document.getElementById('reader-page-slider');
         if (!slider) return;
         if (state.settings.mode === 'scroll') {
-            slider.min = '0';
-            slider.max = '100';
+            if (slider.min !== '0') slider.min = '0';
+            if (slider.max !== '100') slider.max = '100';
             const vp = document.getElementById('reader-viewport');
             const totalScroll = vp ? (vp.scrollHeight - vp.clientHeight) : 0;
             const currentScroll = vp ? vp.scrollTop : 0;
             const pct = totalScroll > 0 ? Math.round((currentScroll / totalScroll) * 100) : 0;
-            slider.value = String(pct);
+            if (slider.value !== String(pct)) slider.value = String(pct);
             return;
         }
         slider.min = '1';

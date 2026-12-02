@@ -75,7 +75,7 @@ function previewChime(){
  }catch(_){}
 }
 function unlockAudio(){try{audio??=new(window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume().catch(()=>{});}catch{}}
-function text(id,value){if($(id))$(id).textContent=value;}
+function text(id,value){const el=$(id);if(el && el.textContent!==value)el.textContent=value;}
 function syncAmbientButton(){
  let enabled=true;
  try{
@@ -111,27 +111,38 @@ function toggleAmbientSync(){
  syncAmbientButton();
  window.dispatchEvent(new CustomEvent('lanmao-ambient-sync-changed',{detail:{enabled}}));
 }
-function paint(allowStart=false){
+function paint(allowStart=false,clockOnly=false){
  const sec=state.remainingSeconds,str=String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');
  for(const id of ['pomodoro-timer','pomodoro-mini-time','focus-main-timer','reader-pomodoro-time','shelf-pomodoro-badge'])text(id,str);
  const phase=state.plan && phaseAt(state.plan);
  const done=Boolean(phase && state.reviewWindow);
- const label=phase?(done?'已完成':state.isRunning?'暂停':sec===0?'开始下一步':'继续'):state.isRunning?'暂停':sec>0&&sec<MODES[state.mode]?'继续':'开始';
- text('pomodoro-start',label);text('focus-start-label',label);text('focus-start-icon',state.isRunning?'⏸':'▶');
  const msg=phase?(done?'计划已完成':phase.label+(state.isRunning?'中':sec?' · 已暂停':' · 已完成')):state.isRunning?(state.mode==='focus'?'深度专注中':'正在休息'):sec===0?'本轮已完成':sec<MODES[state.mode]?'已暂停':'准备开始';
  const readingClock=$('reader-focus-clock');
  if(readingClock){
-  readingClock.hidden=!key||ended||(!phase&&!state.isRunning&&sec===MODES[state.mode]);
+  if(!clockOnly)readingClock.hidden=!key||ended||(!phase&&!state.isRunning&&sec===MODES[state.mode]);
   readingClock.textContent=(phase?msg:state.isRunning?(state.mode==='focus'?'专注':'休息'):msg)+' '+str;
  }
+ for(const id of ['reader-toggle-pomodoro','shelf-toggle-pomodoro']){
+  const button=$(id);
+  if(button){if(!clockOnly)button.disabled=!key||ended;button.setAttribute('aria-label',msg+' '+str+'，'+(state.isRunning?'暂停':'启动计时'));}
+ }
+ const circle=$('focus-progress-circle');if(circle){circle.style.strokeDashoffset=String(653.45*(1-sec/(phase?.seconds ?? MODES[state.mode])));circle.style.stroke=state.mode==='focus'?'#0071e3':state.mode==='short-break'?'#34c759':'#af52de';}
+ const isDone=sec===0&&!state.isRunning;
+ if(isDone){
+  document.title=(state.mode==='focus'?'🔔 【专注达成！】':'☕ 【休息结束！】')+(originalTitle||'Lanmao Space | 蓝昴空间');
+ }else if(state.isRunning){
+  document.title='('+str+') 蓝昴空间 · '+(state.mode==='focus'?'专注中':'休息中');
+ }else{
+  document.title=originalTitle||'Lanmao Space | 蓝昴空间';
+ }
+
+ if(clockOnly)return;
+ const label=phase?(done?'已完成':state.isRunning?'暂停':sec===0?'开始下一步':'继续'):state.isRunning?'暂停':sec>0&&sec<MODES[state.mode]?'继续':'开始';
+ text('pomodoro-start',label);text('focus-start-label',label);text('focus-start-icon',state.isRunning?'⏸':'▶');
  const readLink=$('study-focus-read');
  if(readLink){
   readLink.hidden=!key||ended;
   readLink.textContent=phase?(done?'打开阅读器 ↗':'带着学习计划阅读 ↗'):state.isRunning?'带着当前计时阅读 ↗':state.mode==='focus'&&sec>0&&sec<MODES.focus?'继续专注阅读 ↗':'专注读 25 分钟 ↗';
- }
- for(const id of ['reader-toggle-pomodoro','shelf-toggle-pomodoro']){
-  const button=$(id);
-  if(button){button.disabled=!key||ended;button.setAttribute('aria-label',msg+' '+str+'，'+(state.isRunning?'暂停':'启动计时'));}
  }
  text('pomodoro-status',msg);text('focus-main-status',msg);text('focus-sound-icon',state.sound?'🔔':'🔕');
  $('focus-sound-toggle')?.setAttribute('aria-pressed',String(state.sound));
@@ -146,17 +157,7 @@ function paint(allowStart=false){
  for(const [id,value,unit] of [['focus-completed-count',state.completedCount,'个番茄'],['focus-total-minutes',state.totalMinutes,'分钟']]){const el=$(id);if(el){const small=document.createElement('small');small.textContent=unit;el.replaceChildren(document.createTextNode(value+' '),small);}}
  for(const btn of document.querySelectorAll('.pomodoro-mode-btn,.focus-mode-btn')){const active=Number(btn.dataset.time)===MODES[state.mode];btn.classList.toggle('active',active);btn.setAttribute('aria-pressed',String(active));}
  syncAmbientButton();
- const circle=$('focus-progress-circle');if(circle){circle.style.strokeDashoffset=String(653.45*(1-sec/(phase?.seconds ?? MODES[state.mode])));circle.style.stroke=state.mode==='focus'?'#0071e3':state.mode==='short-break'?'#34c759':'#af52de';}
  const signal=state.isRunning+':'+state.mode;if(signal!==lastSignal){lastSignal=signal;window.dispatchEvent(new CustomEvent('lanmao-focus-state',{detail:{running:state.isRunning,mode:state.mode,allowStart}}));}
- const isDone=sec===0&&!state.isRunning;
- if(isDone){
-  document.title=(state.mode==='focus'?'🔔 【专注达成！】':'☕ 【休息结束！】')+(originalTitle||'Lanmao Space | 蓝昴空间');
- }else if(state.isRunning){
-  document.title='('+str+') 蓝昴空间 · '+(state.mode==='focus'?'专注中':'休息中');
- }else{
-  document.title=originalTitle||'Lanmao Space | 蓝昴空间';
- }
-
  function updateNextActionPills(){
   const mainWrap=$('focus-next-action-wrap');
   const miniWrap=$('pomodoro-next-wrap');
@@ -211,7 +212,14 @@ window.addEventListener('lanmao-start-study', async event=>{
  window.dispatchEvent(new CustomEvent('lanmao-plan-updated'));
 });
 $('helper-end')?.addEventListener('click',async()=>{await mutate('cancel-plan');window.dispatchEvent(new CustomEvent('lanmao-plan-updated'));});
-function pulse(){if(!key||ended)return;const result=reconcileFocus(state,Date.now());if(result.completed||state.date!==result.state.date)mutate('tick');else{state=result.state;paint();}}
+function pulse(forcePaint=false){
+ if(!key||ended)return;
+ const result=reconcileFocus(state,Date.now());
+ if(result.completed||state.date!==result.state.date){mutate('tick');return;}
+ const secondsChanged=state.remainingSeconds!==result.state.remainingSeconds;
+ state=result.state;
+ if(forcePaint || secondsChanged)paint(false,!forcePaint);
+}
 $('study-focus-read')?.addEventListener('click',event=>{
  if(!key||ended){event.preventDefault();return;}
  unlockAudio();
@@ -263,8 +271,8 @@ function isInputActive(target){
 }
 
 window.addEventListener('storage',e=>{if(key&&e.key===key){state=reconcileFocus(load(),Date.now()).state;paint();}});
-window.addEventListener('pageshow',()=>{if(key&&!ended){state=load();pulse();}});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&key){state=load();pulse();}});
+window.addEventListener('pageshow',()=>{if(key&&!ended){state=load();pulse(true);}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&key){state=load();pulse(true);}});
 document.addEventListener('keydown',e=>{
  if($('view-reader')||e.defaultPrevented||e.isComposing)return;
  if(e.key==='Escape'){
