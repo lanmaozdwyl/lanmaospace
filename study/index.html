@@ -60,6 +60,8 @@
             <form id="card-edit" hidden>
                 <label>问题<textarea id="card-question" required maxlength="350"></textarea></label>
                 <label>下次复习<input id="card-date" type="date" required></label>
+                <p id="card-draft-status" role="status"></p>
+                <button id="card-discard" type="button" hidden>放弃本页修改</button>
                 <button>保存修改</button> <button id="card-archive" type="button">归档</button>
             </form>
             <p id="card-count" role="status"></p>
@@ -398,6 +400,6 @@
     <script type="module" src="/mobile-nav.js"></script>
     <script type="module" src="/ambient.js?v=20261201b"></script>
     <script type="module" src="/focus.js?v=20261202b"></script>
-    <script type="module" src="/study/study.js?v=20261202d"></script>
+    <script type="module" src="/study/study.js?v=20261202e"></script>
 </body>
 </html>

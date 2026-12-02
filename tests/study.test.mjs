@@ -213,3 +213,12 @@ test('学习备份只含当前账号，恢复保留本机修改且重复导入�
     assert.equal(JSON.parse(b.getItem('lanmao_review_card:new:'+id)).archived,true);
     assert.equal(JSON.parse(b.getItem('lanmao_study_notes_v1_new_2026-12-02')).goal,'本机');
 });
+
+test('学习备份只扫描本机键一次，仍能导出跨分组资料',async()=>{
+    const {exportLearning}=await import('../lib/study-backup.mjs');
+    const keys=['other','lanmao_study_schedule:u','lanmao_study_notes_v1_u_2026-12-02'];
+    let scans=0;
+    const storage={length:keys.length,key:i=>{scans++;return keys[i];},getItem:()=>'{}'};
+    assert.deepEqual(exportLearning(storage,'u').map(row=>row.type),['schedule','note']);
+    assert.equal(scans,keys.length);
+});

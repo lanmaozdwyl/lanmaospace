@@ -1,4 +1,4 @@
-import {attachCardManager} from './card-manager.mjs';
+import {attachCardManager} from './card-manager.mjs?v=20261202e';
 import {cardPrefix,dueCards,dueAfter,openCardEditor} from '../lib/review-cards.mjs?v=20261202d';
 
 export function attachReviews(uid, getContext) {

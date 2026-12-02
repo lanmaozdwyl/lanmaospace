@@ -1,4 +1,4 @@
-import {attachReviews} from './reviews.mjs?v=20261202d';
+import {attachReviews} from './reviews.mjs?v=20261202e';
 import {studyPlan} from '../lib/study-plan.mjs';
 import {readerAccountKey} from '../lib/reader-account.mjs';
 export {planStudy} from '../lib/study-plan.mjs';
