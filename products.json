@@ -51,15 +51,14 @@
     "delivery": "QQ 人工确认"
   },
   {
-    "name": "Muse 邀请助力 · 三次装",
+    "name": "Muse 邀请助力 · 单次",
     "category": "Muse",
-    "period": "3 次 · 合计 30 亿 Token",
-    "note": "每份含三次助力，每次十亿 Token。一个邀请码累计最多三十次，接单前请确认剩余额度至少三次。",
-    "price": 5,
+    "period": "1 次 · 10 亿 Token",
+    "note": "每份为一个 Muse 邀请码助力一次，增加十亿 Token。每个邀请码累计最多三十次，请先确认剩余额度。",
+    "price": 1.73,
     "availability": "consult",
     "priceUpdatedAt": "2026-12-03",
-    "delivery": "QQ 人工确认",
-    "units": 3
+    "delivery": "QQ 人工确认"
   },
   {
     "name": "GPT Pro 10X CDK",
