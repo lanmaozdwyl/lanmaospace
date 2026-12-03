@@ -1,112 +1,470 @@
 [
   {
-    "name": "ChatGPT Plus",
+    "name": "GPT Plus CDK",
     "category": "ChatGPT",
-    "period": "1 个月",
-    "note": "需先核对账号现有订阅状态。",
-    "price": 124,
-    "image": "images/products/chatgpt-plus.webp",
-    "warranty": "质保 1 个月",
-    "requirements": "当前账号无任何订阅（到期的老号也可以）",
-    "delivery": "人工发货"
+    "period": "1个月",
+    "note": "一个月个人 Plus 订阅，适用于当前没有付费订阅的账号。售前核对现有计划，订阅中断的处理以剩余天数计算，账号封禁除外。",
+    "price": 123.66,
+    "availability": "consult",
+    "priceUpdatedAt": "2026-12-03",
+    "delivery": "QQ 人工确认",
+    "image": "images/products/chatgpt-plus.webp"
   },
   {
-    "name": "ChatGPT Pro 5x",
-    "category": "ChatGPT",
-    "period": "1 个月",
-    "note": "需先核对账号订阅状态及升级资格。",
-    "price": 680,
-    "image": "images/products/chatgpt-pro-5x.webp",
-    "warranty": "质保 1 个月",
-    "requirements": "当前账号无任何订阅，或已有 Plus 订阅",
-    "delivery": "人工发货"
+    "name": "Telegram Premium 3 个月",
+    "category": "Telegram",
+    "period": "3 个月",
+    "note": "以赠送会员方式开通。请先检查用户名；已有 Premium 需等到期后再使用。无需向店主提供登录信息。",
+    "price": 114.13,
+    "availability": "consult",
+    "priceUpdatedAt": "2026-12-03",
+    "delivery": "QQ 人工确认"
   },
   {
-    "name": "ChatGPT Pro 20x",
-    "category": "ChatGPT",
-    "period": "1 个月",
-    "note": "需先核对账号订阅状态及升级资格。",
-    "price": 1075,
-    "image": "images/products/chatgpt-pro-20x.webp",
-    "warranty": "质保 1 个月",
-    "requirements": "当前账号无任何订阅，或已有 Plus / 5x 订阅",
-    "delivery": "人工发货"
+    "name": "Telegram Premium 6 个月",
+    "category": "Telegram",
+    "period": "6 个月",
+    "note": "以赠送会员方式开通。请先检查用户名；已有 Premium 需等到期后再使用。无需向店主提供登录信息。",
+    "price": 163.04,
+    "availability": "consult",
+    "priceUpdatedAt": "2026-12-03",
+    "delivery": "QQ 人工确认"
   },
   {
-    "name": "ChatGPT Pro 500",
-    "category": "ChatGPT",
-    "period": "1 个月",
-    "note": "需人工确认供货和账号资格。",
-    "price": 3205,
-    "image": "images/products/chatgpt-pro-500.webp",
-    "warranty": "质保 1 个月",
-    "requirements": "仅限无订阅账号，需提前与店主确认",
-    "delivery": "客服人工发货"
+    "name": "Telegram Premium 12 个月",
+    "category": "Telegram",
+    "period": "12 个月",
+    "note": "以赠送会员方式开通。请先检查用户名；已有 Premium 需等到期后再使用。无需向店主提供登录信息。",
+    "price": 260.87,
+    "availability": "consult",
+    "priceUpdatedAt": "2026-12-03",
+    "delivery": "QQ 人工确认"
   },
   {
-    "name": "Claude Pro",
+    "name": "Gemini Ultra 20x · 1 个月",
+    "category": "Gemini",
+    "period": "1个月",
+    "note": "通过家庭组邀请开通美区 Google 账号，附 YouTube Premium。购买后三天内邀请失效或权益消失可申请重邀，自行退组、改区或账号被封除外。",
+    "price": 236.56,
+    "availability": "consult",
+    "priceUpdatedAt": "2026-12-03",
+    "delivery": "QQ 人工确认"
+  },
+  {
+    "name": "Muse 邀请助力 · 单次 10 亿 Token",
+    "category": "Muse",
+    "period": "单次 10 亿 Token",
+    "note": "单次为一个 Muse 邀请码增加十亿 Token。每个邀请码累计最多三十单，请在咨询前核对剩余次数。",
+    "price": 1.73,
+    "availability": "consult",
+    "priceUpdatedAt": "2026-12-03",
+    "delivery": "QQ 人工确认"
+  },
+  {
+    "name": "GPT Pro 10X CDK",
+    "category": "ChatGPT",
+    "period": "1个月",
+    "note": "可为免费账号开通，或从指定菲律宾渠道的 Plus 升级；其他渠道需先确认。",
+    "price": 687.83,
+    "availability": "consult",
+    "priceUpdatedAt": "2026-12-03",
+    "delivery": "QQ 人工确认"
+  },
+  {
+    "name": "GPT Pro 20X CDK",
+    "category": "ChatGPT",
+    "period": "1个月",
+    "note": "适用于免费账号，以及满足菲律宾渠道条件的 Plus 或 Pro 10x 账号。请确认原订阅渠道。",
+    "price": 1107.59,
+    "availability": "consult",
+    "priceUpdatedAt": "2026-12-03",
+    "delivery": "QQ 人工确认",
+    "image": "images/products/chatgpt-pro-20x.webp"
+  },
+  {
+    "name": "Adobe Express Premium",
+    "category": "创作",
+    "period": "1 年",
+    "note": "一年个人版 Adobe Express Premium。兑换前核对 Adobe ID 地区与链接适用地区。",
+    "price": 7.95,
+    "availability": "consult",
+    "priceUpdatedAt": "2026-12-03",
+    "delivery": "QQ 人工确认"
+  },
+  {
+    "name": "多邻国 Super 个人版月卡",
+    "category": "学习",
+    "period": "1 个月",
+    "note": "一个月个人 Super 会员。适用于免费账号或会员已到期的账号，当前仍有 Super 或 Max 的账号无法叠加。",
+    "price": 6.67,
+    "availability": "consult",
+    "priceUpdatedAt": "2026-12-03",
+    "delivery": "QQ 人工确认",
+    "image": "images/products/duolingo-super.webp"
+  },
+  {
+    "name": "Cursor Pro 1-Year + $100 Codex Credit",
+    "category": "Cursor",
+    "period": "1年",
+    "note": "教育版年包，组合内含一年 Cursor Pro 和 100 美元 Codex 额度。 本店暂未开放此项接单。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "Codex $100 Credits Account",
+    "category": "Codex",
+    "period": "免费版账号",
+    "note": "提供 100 美元 Codex 积分，属于免费账号的预置额度，不含 Plus、Pro 订阅。 本店暂未开放此项接单。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "HeyGen Pro Promo code",
+    "category": "创作",
+    "period": "3个月",
+    "note": "兑换 HeyGen Pro 三个月优惠。领取时需自行完成结算。优惠码有效性与后续订阅的保障范围不同。",
+    "price": 33.33,
+    "availability": "unavailable",
+    "priceUpdatedAt": "2026-12-03",
+    "delivery": "QQ 人工确认"
+  },
+  {
+    "name": "Telegram成品号美区(+1)",
+    "category": "Telegram",
+    "period": "美区 +1",
+    "note": "以美国 +1 号码注册的独立账号，与给本人账号赠送 Premium 的商品不同。 本店暂未开放此项接单。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "Claude Max 20x 成品号",
     "category": "Claude",
-    "period": "1 个月",
-    "note": "供应商要求购买后 6 小时内激活，请先确认使用时间。",
-    "price": 165,
-    "image": "images/products/claude-pro.webp",
-    "warranty": "质保 1 个月",
-    "requirements": "当前账号无任何订阅",
-    "delivery": "人工发货"
+    "period": "Max 20x",
+    "note": "Max 20x 账号，仅核对首次登录时是否有权益，后续使用时长无保障。 本店暂未开放此项接单。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "Claude 订阅 KYC",
+    "category": "Claude",
+    "period": "订阅 KYC",
+    "note": "上游目录中的验证服务，本店仅展示品类信息。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "Cursor Pro 1-Year",
+    "category": "Cursor",
+    "period": "1年",
+    "note": "一年 Cursor Pro 教育版，单独的年包未列入 Codex 积分。 本店暂未开放此项接单。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "Muse AI 成品号 · 10 亿 Token",
+    "category": "Muse",
+    "period": "10 亿 Token",
+    "note": "已有十亿 Token 的 Muse 账号，区别于给本人邀请码增加额度。 本店暂未开放此项接单。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "ChatGPT Plus 成品号 · 1 个月",
+    "category": "ChatGPT",
+    "period": "1个月",
+    "note": "账号预置一个月 Plus，不能用于给本人已有账号续期。 本店暂未开放此项接单。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "ElevenLabs Creator · 3 个月",
+    "category": "创作",
+    "period": "3个月",
+    "note": "三个月 Creator 套餐，每月 13.1 万积分。供应商注明登录或订阅异常的处理窗口为交付后一天。 本店暂未开放此项接单。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "Notion Plus 教育版 · 12 个月",
+    "category": "学习",
+    "period": "12个月",
+    "note": "十二个月教育版 Plus；上游说明不支持修改绑定邮箱。 本店暂未开放此项接单。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "CapCut Pro · 1 个月",
+    "category": "创作",
+    "period": "1个月",
+    "note": "一个月团队版，可在手机与电脑客户端使用，最多两台设备。 本店暂未开放此项接单。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "CapCut Pro · 6 个月",
+    "category": "创作",
+    "period": "6个月",
+    "note": "六个月个人版，最多两台设备，与一个月团队版的使用条件不同。 本店暂未开放此项接单。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "Canva Pro · 1 个月",
+    "category": "创作",
+    "period": "1个月",
+    "note": "使用自己的 Canva 国际版账号接受团队邀请。权益随团队席位提供，下单前请核对席位有效期。",
+    "price": 7.78,
+    "availability": "unavailable",
+    "priceUpdatedAt": "2026-12-03",
+    "delivery": "QQ 人工确认"
+  },
+  {
+    "name": "Figma Pro 教育版 · 2 年",
+    "category": "创作",
+    "period": "24个月",
+    "note": "两年教育版，每月 3000 AI 积分，包含 Figma Make。 本店暂未开放此项接单。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "Codex 接码",
+    "category": "验证服务",
+    "period": "OpenAI 短信验证",
+    "note": "上游目录中的验证服务，本店仅展示品类信息。",
+    "price": null,
+    "availability": "unavailable"
   },
   {
     "name": "Grok Plus",
     "category": "Grok",
     "period": "1 个月",
-    "note": "需核对账号是否已有 Grok 订阅。",
-    "price": 70,
-    "image": "images/products/grok-plus.webp",
-    "warranty": "质保 1 个月",
-    "requirements": "当前账号无任何订阅",
-    "delivery": "人工发货"
+    "note": "适用于当前没有 Grok 订阅的个人账号。确认当期套餐和账号资格后再安排兑换。",
+    "price": 138.3,
+    "availability": "unavailable",
+    "priceUpdatedAt": "2026-12-03",
+    "delivery": "QQ 人工确认",
+    "image": "images/products/grok-plus.webp"
   },
   {
     "name": "Grok Premium",
     "category": "Grok",
-    "period": "首月",
-    "note": "需核对账号是否具备官方首月优惠资格。",
-    "price": 120,
-    "image": "images/products/grok-premium.webp",
-    "warranty": "质保 1 个月",
-    "requirements": "账号需拥有首月优惠资格；无首月优惠也可订阅，按页面标价 ×2 计费",
-    "delivery": "人工发货"
+    "period": "1 个月",
+    "note": "适用于当前没有 Grok 订阅的个人账号。确认当期套餐和账号资格后再安排兑换。",
+    "price": 244.68,
+    "availability": "unavailable",
+    "priceUpdatedAt": "2026-12-03",
+    "delivery": "QQ 人工确认",
+    "image": "images/products/grok-premium.webp"
   },
   {
     "name": "Grok Super",
     "category": "Grok",
-    "period": "首月",
-    "note": "需核对账号是否具备官方首月优惠资格。",
-    "price": 365,
-    "image": "images/products/grok-super.webp",
-    "warranty": "质保 1 个月",
-    "requirements": "账号需拥有首月优惠资格；无首月优惠也可订阅，按页面标价 ×2 计费",
-    "delivery": "人工发货"
+    "period": "1 个月",
+    "note": "适用于当前没有 Grok 订阅的个人账号。确认当期套餐和账号资格后再安排兑换。",
+    "price": 765.96,
+    "availability": "unavailable",
+    "priceUpdatedAt": "2026-12-03",
+    "delivery": "QQ 人工确认",
+    "image": "images/products/grok-super.webp"
   },
   {
     "name": "Grok Ultra",
     "category": "Grok",
-    "period": "首月",
-    "note": "需核对账号是否具备官方首月优惠资格。",
-    "price": 705,
-    "image": "images/products/grok-ultra.webp",
-    "warranty": "质保 1 个月",
-    "requirements": "账号需拥有首月优惠资格；无首月优惠也可订阅，按页面标价 ×2 计费",
-    "delivery": "人工发货"
+    "period": "1 个月",
+    "note": "适用于当前没有 Grok 订阅的个人账号。确认当期套餐和账号资格后再安排兑换。",
+    "price": 1489.36,
+    "availability": "unavailable",
+    "priceUpdatedAt": "2026-12-03",
+    "delivery": "QQ 人工确认",
+    "image": "images/products/grok-ultra.webp"
   },
   {
-    "name": "Super Duolingo",
-    "category": "学习",
-    "period": "激活链接",
-    "note": "供应商不保证实际使用时长，掉订阅不补发、不退款；咨询时请先确认是否接受。",
-    "price": 12,
-    "image": "images/products/duolingo-super.webp",
-    "warranty": "无质保",
-    "requirements": "提供激活链接，自行激活",
-    "delivery": "发送激活链接"
+    "name": "GPT Pro 50X CDK",
+    "category": "ChatGPT",
+    "period": "1个月",
+    "note": "仅供当前无订阅的免费账号开通，已有付费套餐不能补差升级。供货需单独确认。",
+    "price": 3319.28,
+    "availability": "unavailable",
+    "priceUpdatedAt": "2026-12-03",
+    "delivery": "QQ 人工确认"
+  },
+  {
+    "name": "X Premium CDK",
+    "category": "社交",
+    "period": "3个月",
+    "note": "适用于无订阅且近三天未修改资料的 X 账号。服务范围为会员开通，平台对账号的审核由平台决定。",
+    "price": 48.91,
+    "availability": "unavailable",
+    "priceUpdatedAt": "2026-12-03",
+    "delivery": "QQ 人工确认"
+  },
+  {
+    "name": "Kiro Pro 【谷歌成品】",
+    "category": "开发",
+    "period": "Pro 1000积分",
+    "note": "以预设 Google 账号交付，规格为 Pro 及 1000 积分。 本店暂未开放此项接单。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "Claude Max 5x CDK",
+    "category": "Claude",
+    "period": "1个月",
+    "note": "一个月 Claude Max 5x 订阅。账号需自行满足平台要求，套餐不包含身份认证服务。",
+    "price": 718.52,
+    "availability": "unavailable",
+    "priceUpdatedAt": "2026-12-03",
+    "delivery": "QQ 人工确认"
+  },
+  {
+    "name": "SuperGrok CDK",
+    "category": "Grok",
+    "period": "1个月",
+    "note": "一个月 SuperGrok 兑换套餐。请先核对版本和现有权益，避免与其他 Grok 档位混淆。",
+    "price": 83.7,
+    "availability": "unavailable",
+    "priceUpdatedAt": "2026-12-03",
+    "delivery": "QQ 人工确认"
+  },
+  {
+    "name": "Gemini Pro 12 个月成品号",
+    "category": "Gemini",
+    "period": "12个月 Pro",
+    "note": "年度 Pro 权益位于预设账号内，不能转作本人账号的续订。 本店暂未开放此项接单。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "Gemini 学生认证成品号",
+    "category": "Gemini",
+    "period": "美区 Gmail · 已过学生认证",
+    "note": "已带学生认证状态的 Google 账号，与本人在校资格验证为不同交付形式。 本店暂未开放此项接单。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "Gemini Pro 3个月 CDK",
+    "category": "Gemini",
+    "period": "3个月",
+    "note": "三个月兑换套餐。账号须无有效订阅、未加入家庭组，付款资料及过往订阅失效情况也会影响资格。上游提示有账号受限及提前失效风险。",
+    "price": 11.17,
+    "availability": "unavailable",
+    "priceUpdatedAt": "2026-12-03",
+    "delivery": "QQ 人工确认",
+    "deliveryNote": "上游首页显示维护，恢复供货后再开放咨询。"
+  },
+  {
+    "name": "Outlook_长效_网页号",
+    "category": "邮箱",
+    "period": "长效网页号",
+    "note": "网页版 Outlook 邮箱，目录标为长期使用，具体可用时间未核实。 本店暂未开放此项接单。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "Gmail US accounts over 3 years old",
+    "category": "邮箱",
+    "period": "2021-2024 美区 Gmail",
+    "note": "标注为美国地区的历史注册邮箱，供货方列出的注册年份为 2021 至 2024。 本店暂未开放此项接单。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "2021-2024年Gmail邮箱【随机】",
+    "category": "邮箱",
+    "period": "2021-2024 随机 Gmail",
+    "note": "注册时间在 2021 至 2024 年之间，邮箱地区随机。 本店暂未开放此项接单。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "美区 Gmail 2026 新号 · 2FA",
+    "category": "邮箱",
+    "period": "2026 美区 Gmail · 2FA",
+    "note": "美国地区、2026 年注册的 Gmail 邮箱。 本店暂未开放此项接单。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "美区 Apple ID · 带小火箭",
+    "category": "Apple",
+    "period": "美区 · 半年老号 · 带密保 · 未开 iCloud · 已购小火箭",
+    "note": "美国区 Apple ID，目录标注已购 Shadowrocket。 本店暂未开放此项接单。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "日本 Apple ID · 半年老号",
+    "category": "Apple",
+    "period": "日本区 · 半年老号 · 带密保 · 已开 iCloud",
+    "note": "日本 Apple ID，上游标记为注册约半年的地区账号。 本店暂未开放此项接单。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "美区 Apple ID · 半年老号",
+    "category": "Apple",
+    "period": "美区 · 半年老号 · 带密保 · 微软邮箱后缀 · 未开 iCloud",
+    "note": "美区 Apple ID，上游标记为注册约半年的地区账号。 本店暂未开放此项接单。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "香港 Apple ID · 半年老号",
+    "category": "Apple",
+    "period": "香港区 · 半年老号 · 带密保 · 微软邮箱后缀 · 未开 iCloud",
+    "note": "香港 Apple ID，上游标记为注册约半年的地区账号。 本店暂未开放此项接单。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "韩国 Apple ID · 半年老号",
+    "category": "Apple",
+    "period": "韩国区 · 半年老号 · 带密保 · 已开 iCloud",
+    "note": "韩国 Apple ID，上游标记为注册约半年的地区账号。 本店暂未开放此项接单。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "Instagram Random IP Account",
+    "category": "社交",
+    "period": "2FA · 随机头像 · 随机IP",
+    "note": "上游将此 Instagram 账号列为随机地区规格。 本店暂未开放此项接单。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "Linkedin Random IP Account",
+    "category": "社交",
+    "period": "2FA · 随机邮箱 · 随机IP",
+    "note": "上游将此 LinkedIn 账号列为随机地区规格。 本店暂未开放此项接单。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "Gemini Pro 18mon link",
+    "category": "Gemini",
+    "period": "18 个月",
+    "note": "通过短时有效的链接领取。仅限当前无订阅账号，链接领取期限为六小时，激活后无持续时长保障。",
+    "price": 11.36,
+    "availability": "unavailable",
+    "priceUpdatedAt": "2026-12-03",
+    "delivery": "QQ 人工确认"
+  },
+  {
+    "name": "Card",
+    "category": "支付服务",
+    "period": "按库存选择",
+    "note": "虚拟卡目录项，费用与支持范围取决于具体卡种。",
+    "price": null,
+    "availability": "unavailable"
+  },
+  {
+    "name": "苏哲AI代理（永久）",
+    "category": "代理服务",
+    "period": "永久",
+    "note": "上游平台的代理资格，仅由上游授予。",
+    "price": null,
+    "availability": "unavailable"
   }
 ]

@@ -61,6 +61,9 @@ function getProductMark(product) {
     return product.category.slice(0, 1);
 }
 
+function priceLabel(product) {
+    return product.price === null ? '仅展示' : '¥' + product.price;
+}
 function createProductCard(product) {
     const card = document.createElement("article");
     card.className = "product";
@@ -86,11 +89,11 @@ function createProductCard(product) {
     title.textContent = product.name;
 
     const info = document.createElement("p");
-    info.textContent = `${product.period} · ¥${product.price}`;
+    info.textContent = `${product.period} · ${priceLabel(product)}`;
 
     const button = document.createElement("button");
-    button.textContent = "了解与咨询 ↗";
-    button.setAttribute("aria-label", `了解与咨询 ${product.name}`);
+    button.textContent = product.availability === "unavailable" ? "查看规格" : "了解与咨询 ↗";
+    button.setAttribute("aria-label", `查看 ${product.name} 商品详情`);
     button.onclick = () => openDetail(product, button);
 
     const state = document.createElement("span");
@@ -115,9 +118,11 @@ function openDetail(product, button) {
     opener = button;
     document.getElementById("detail-title").textContent = product.name;
     document.getElementById("detail-category").textContent = product.category;
-    document.getElementById("detail-period").textContent = `${product.period} · ¥${product.price}`;
+    document.getElementById("detail-period").textContent = `${product.period} · ${priceLabel(product)}`;
     document.getElementById("detail-note").textContent = product.note;
-    document.getElementById("detail-requirements").textContent = product.requirements || "请联系店主确认账号条件。";
+    const steps=document.querySelector(".detail-purchase");
+    if(steps) steps.hidden=product.availability==="unavailable";
+    document.getElementById("detail-requirements").textContent = product.requirements || (product.availability === "unavailable" ? "本项暂未开放接单。" : "请在下单前核对商品说明及账号资格。");
     const warrantyText = document.getElementById("detail-warranty-text");
     if (!product.warranty) {
         warrantyText.textContent = "质保与售后范围请在付款前联系店主确认。";
@@ -136,6 +141,8 @@ function openDetail(product, button) {
         term.textContent = label; description.textContent = value; metadata.append(term, description);
     }
     document.getElementById("inquiry").href = "https://wpa.qq.com/msgrd?v=3&uin=3126477562&site=qq&menu=yes";
+    const ordering = product.availability !== 'unavailable';
+    for (const id of ['inquiry','copy-qq-btn','copy-qq-feedback']) document.getElementById(id).hidden = !ordering;
     detail.showModal();
 }
 
@@ -145,7 +152,7 @@ function render() {
     const visible = loadFailed ? [] : getFilteredProducts();
     grid.replaceChildren(...visible.map(createProductCard));
     if (loadFailed) return;
-    document.getElementById("result-count").textContent = `${visible.length} 款可咨询商品`;
+    document.getElementById("result-count").textContent = `${visible.length} 款商品`;
     document.getElementById("empty").hidden = visible.length > 0;
 }
 
@@ -183,6 +190,10 @@ async function copyQQNumber() {
     }
     const btn = document.getElementById("copy-qq-btn");
     const feedback = document.getElementById("copy-qq-feedback");
+    if (!ok) {
+        if(feedback) feedback.textContent="请手动复制 QQ 号 3126477562。";
+        return false;
+    }
     if (btn) {
         if (btn.classList?.add) {
             btn.classList.add("copied");
@@ -215,6 +226,11 @@ async function copyQQNumber() {
 async function init() {
     document.getElementById("catalog-retry").onclick = refreshCatalog;
     await refreshCatalog();
+    const featured=document.getElementById("featured-product");
+    if(featured) featured.onclick=event=>{
+        const item=catalog.find(p=>p.name==="GPT Plus CDK");
+        if(item){event.preventDefault();openDetail(item,featured);}
+    };
     search.addEventListener("input", render);
     document.getElementById("close").onclick = () => detail.close();
     detail.addEventListener("close", () => opener?.focus());

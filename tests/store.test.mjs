@@ -115,7 +115,7 @@ test('重试期间按钮禁用并显示读取中，成功后恢复', async () =>
     resolveFetch();
     await done; await flush();
     assert.equal(get('catalog-retry').disabled, false);
-    assert.equal(countText(get), '3 款可咨询商品');
+    assert.equal(countText(get), '3 款商品');
     assert.equal(get('products').children.length, 3);
 });
 
@@ -125,7 +125,7 @@ test('搜索与分类组合筛选一致', async () => {
     const search = get('search');
     search.value = 'claude'; search.fire('input');
     assert.deepEqual(titles(get('products')), ['Claude Pro']);
-    assert.equal(countText(get), '1 款可咨询商品');
+    assert.equal(countText(get), '1 款商品');
     search.value = ''; search.fire('input');
     assert.equal(get('products').children.length, 3);
     const grok = filters.children.find(b => b.textContent === 'Grok');
@@ -162,7 +162,7 @@ test('无匹配时显示空提示并计数为零', async () => {
     get('search').fire('input');
     assert.equal(get('products').children.length, 0);
     assert.equal(get('empty').hidden, false);
-    assert.equal(countText(get), '0 款可咨询商品');
+    assert.equal(countText(get), '0 款商品');
 });
 
 test('未填写质保时不生成 undefined 或退款承诺',async()=>{
@@ -235,4 +235,15 @@ test('商店商品详情弹窗移动端窄屏人机工程：内边距瘦身、�
     assert(/@media\s*\([^)]*max-width:\s*600px[^)]*\)[\s\S]*?\.detail-header\s*\{[^}]*padding-right:\s*48px/i.test(storeCss), '弹窗题头右侧必须为绝对定位的关闭按钮预留避让空间');
     assert(storeCss.includes('body[data-theme="dark"] dialog') && storeCss.includes('.detail-section'), '商品弹窗需支持深色模式背景与板块');
     assert(storeCss.includes('@media (prefers-color-scheme: dark)') && storeCss.includes('.detail-warranty-section'), '质保条款需自适应暗绿色背景');
+});
+
+test('仅展示商品没有购买入口，切回可咨询商品恢复入口',async()=>{
+    const offline={...catalogData[0],price:null,availability:'unavailable'};
+    const {get,done}=await runStore(async()=>({ok:true,json:async()=>[offline,catalogData[1]]}));
+    await done;await flush();
+    get('products').children[0].children[4].onclick();
+    assert.match(get('detail-period').textContent,/仅展示/);
+    assert.equal(get('inquiry').hidden,true);
+    get('products').children[1].children[4].onclick();
+    assert.equal(get('inquiry').hidden,false);
 });
