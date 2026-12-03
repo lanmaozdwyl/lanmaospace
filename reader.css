@@ -3938,3 +3938,22 @@ body.reader-body:not([data-reader-ready]) > :not(#reader-session-status) { displ
 body.reader-body[data-reader-ready] > #reader-session-status { display: none; }
 #reader-session-status { margin: 32px 16px; text-align: center; }
 #online-custom-cancel-btn[hidden] { display: none; }
+
+/* ===== Reader refinement: 书架卡片一致性 + 移动端顶栏可达性 ===== */
+.shelf-books-grid.view-grid { grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); }
+.card-meta-bottom { flex-wrap: wrap; gap: 6px; }
+.card-tag, .card-progress-pill { white-space: nowrap; }
+.card-tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.book-card-item { transition: box-shadow .2s ease, border-color .2s ease; }
+.book-card-item:hover { transform: none; }
+
+@media (max-width: 640px) {
+  .reader-topbar { flex-wrap: wrap; row-gap: 4px; height: auto; }
+  .reader-topbar-right { flex: 1 0 100%; display: flex; justify-content: space-between; gap: 2px; overflow-x: auto; }
+  .reader-topbar-right .reader-tool-text,
+  .reader-topbar-right .reader-tool-badge,
+  .reader-topbar-right #reader-import-btn { display: none; }
+  .reader-topbar-right .reader-tool-btn { min-width: 44px; min-height: 44px; padding: 0; justify-content: center; }
+  .shelf-hero-card { flex-direction: row; align-items: center; text-align: left; }
+}
+@media (max-width: 380px) { .reader-back-label { display: none; } }
