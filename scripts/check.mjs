@@ -19,5 +19,6 @@ function scan(dir) {
   }
 }
 scan(root);
+run(['scripts/price-store.mjs','--check']);
 run(['--test',...TESTS]);
 console.log('PASS: JavaScript syntax, product JSON and memo regression tests');

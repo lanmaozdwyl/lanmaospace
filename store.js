@@ -156,12 +156,33 @@ function render() {
     document.getElementById("empty").hidden = visible.length > 0;
 }
 
+function renderShowcase() {
+    const heroPrice=document.getElementById('hero-price');
+    const hero=catalog.find(p=>p.name==='GPT Plus CDK');
+    heroPrice.textContent=hero ? priceLabel(hero)+' / 月' : '';
+    const shelf=document.getElementById('plan-shelf');
+    const choices=catalog.filter(p=>p.category==='Telegram' && p.name.startsWith('Telegram Premium') && p.price!==null);
+    const options=document.getElementById('plan-options');
+    options.replaceChildren(...choices.map(p=>{
+        const button=document.createElement('button');
+        button.type='button';
+        const duration=document.createElement('span'),amount=document.createElement('strong');
+        duration.textContent=p.period;
+        amount.textContent=priceLabel(p);
+        button.append(duration,amount);
+        button.setAttribute('aria-label',p.name+' '+amount.textContent+'，查看详情');
+        button.onclick=()=>openDetail(p,button);
+        return button;
+    }));
+    shelf.hidden=!choices.length;
+}
+
 async function refreshCatalog() {
     const retry = document.getElementById("catalog-retry");
     retry.disabled = true;
     document.getElementById("result-count").textContent = "正在读取商品…";
     const ok = await loadProducts();
-    category = "全部"; buildCategoryFilters(); render();
+    category = "全部"; buildCategoryFilters(); render(); renderShowcase();
     if (!ok) { document.getElementById("empty").hidden = true; document.getElementById("result-count").textContent = "商品加载失败，请重试。"; }
     retry.disabled = false;
 }

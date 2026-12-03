@@ -36,10 +36,11 @@
     "basis": "retail"
   },
   {
-    "name": "Muse 邀请助力 · 单次 10 亿 Token",
+    "name": "Muse 邀请助力 · 三次装",
     "cost": 1.49,
     "targetPercent": 14,
-    "basis": "agent"
+    "basis": "agent",
+    "units": 3
   },
   {
     "name": "Canva Pro · 1 个月",
