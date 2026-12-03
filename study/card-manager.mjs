@@ -1,4 +1,4 @@
-import {listCards} from '../lib/review-cards.mjs?v=20261202d';
+import {listCards,practiceFor} from '../lib/review-cards.mjs?v=20261203a';
 export function attachCardManager(uid, notify, changed) {
     const el=id=>document.getElementById(id);
     const box=el('card-manager'), list=el('card-list'), form=el('card-edit');
@@ -8,6 +8,23 @@ export function attachCardManager(uid, notify, changed) {
     const question=el('card-question'), date=el('card-date'), status=el('card-draft-status');
     const discard=el('card-discard');
     let selected='';
+    const history=el('card-history');
+    function showHistory(card){
+        const rows=Array.isArray(card?.history)?card.history:card?.response?[{answer:card.response}]:[];
+        history.hidden=!card;
+        const items=rows.slice(-5).reverse().map(row=>{
+            const item=document.createElement('li');
+            const title=document.createElement('strong');
+            title.textContent=row.at ? new Date(row.at).toLocaleString('zh-CN')+' · '+practiceFor(row).label+' · '+(row.good?'记住了':'还模糊') : '较早的回答（日期未记录）';
+            item.append(title);
+            for(const line of [row.question,row.answer || '这次没有写答案',row.reason==='apply'?'卡点：不会用':row.reason==='recall'?'卡点：想不起来':'']){
+                if(line){const p=document.createElement('p');p.textContent=line;item.append(p);}
+            }
+            return item;
+        });
+        if(card && !items.length){const empty=document.createElement('li');empty.textContent='完成第一次复习后，回答会出现在这里。';items.push(empty);}
+        history.querySelector('ol').replaceChildren(...items);
+    }
     function draftFor(key){
         if(drafts.has(key))return drafts.get(key);
         try{return JSON.parse(sessionStorage.getItem('edit:'+key));}catch{return null;}
@@ -32,9 +49,11 @@ export function attachCardManager(uid, notify, changed) {
     }
     function choose(){
         const key=list.value;
+        if(selected!==key)history.open=false;
         selected=key;
         const latest=key && localStorage.getItem(key);
         const draft=key && draftFor(key);
+        showHistory(latest ? JSON.parse(latest) : null);
         original=latest && (draft?.original || latest);
         form.hidden=!original;
         const c=original?JSON.parse(original):{};
@@ -98,7 +117,7 @@ export function attachCardManager(uid, notify, changed) {
     el('card-search').oninput=()=>render();el('card-archived').onchange=()=>render(true);
     box.hidden=false;
     return {remember,render,clear(){
-        live=false;drafts.clear();selected='';status.textContent='';discard.hidden=true;original=undoRow=null;undo.hidden=box.hidden=true;box.open=false;list.replaceChildren();
+        history.open=false;showHistory(null);live=false;drafts.clear();selected='';status.textContent='';discard.hidden=true;original=undoRow=null;undo.hidden=box.hidden=true;box.open=false;list.replaceChildren();
         form.reset();form.hidden=true;el('card-search').value='';el('card-count').textContent='';
     }};
 }

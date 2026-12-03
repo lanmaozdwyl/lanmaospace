@@ -222,3 +222,26 @@ test('学习备份只扫描本机键一次，仍能导出跨分组资料',async(
     assert.deepEqual(exportLearning(storage,'u').map(row=>row.type),['schedule','note']);
     assert.equal(scans,keys.length);
 });
+
+test('review practice keeps original questions, undated legacy answers and five recent attempts',async()=>{
+    const {practiceFor,recordPractice,dueAfter}=await import('../lib/review-cards.mjs');
+    const card={question:'原问题',response:'旧回答'};
+    const now=new Date(2026,11,3,12);
+    assert.equal(practiceFor(card).kind,'explain');
+    card.practice='compare';
+    recordPractice(card,false,'新回答','apply','请举例',now);
+    assert.equal(card.due,dueAfter(1,now));
+    assert.deepEqual(card.history[0],{answer:'旧回答'});
+    assert.equal(card.history[1].practice,'compare');
+    assert.equal(practiceFor(card).kind,'example');
+    assert.equal(practiceFor(card).question,'请举例');
+    recordPractice(card,true,'','','',now);
+    assert.equal(card.history[2].question,'请举例');
+    assert.equal(card.history[2].answer,'');
+    assert.equal(card.response,'新回答');
+    assert.equal(practiceFor(card).question,'原问题');
+    assert.equal(practiceFor(card).kind,'compare');
+    for(let i=0;i<6;i++)recordPractice(card,false,String(i),'recall','',now);
+    assert.equal(practiceFor(card).kind,'explain');
+    assert.deepEqual(card.history.map(row=>row.answer),['1','2','3','4','5']);
+});

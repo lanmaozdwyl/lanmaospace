@@ -1,5 +1,5 @@
-import {attachCardManager} from './card-manager.mjs?v=20261202e';
-import {cardPrefix,dueCards,dueAfter,openCardEditor} from '../lib/review-cards.mjs?v=20261202d';
+import {attachCardManager} from './card-manager.mjs?v=20261203a';
+import {cardPrefix,dueCards,dueAfter,openCardEditor,practiceFor,recordPractice} from '../lib/review-cards.mjs?v=20261203a';
 
 export function attachReviews(uid, getContext) {
     const el = id => document.getElementById(id);
@@ -10,6 +10,7 @@ export function attachReviews(uid, getContext) {
     const manager=attachCardManager(uid,notice,refresh);
     const drafts=new Map();
     const draftStatus=el('answer-draft-status');
+    function signature(c){const p=practiceFor(c);return JSON.stringify([c.question,p.question,p.kind,c.due]);}
     function draftKey(row){return 'lanmao_answer_draft:'+row.key;}
     function restoreAnswer(row){
         if(!row)return '';
@@ -17,7 +18,7 @@ export function attachReviews(uid, getContext) {
         if(!draft){
             try{draft=JSON.parse(sessionStorage.getItem(draftKey(row)));}catch{}
         }
-        return draft?.question===row.card.question && draft.due===row.card.due && typeof draft.text==='string' ? draft.text : '';
+        return draft?.question===row.card.question && draft.due===row.card.due && (draft.signature===signature(row.card) || (!draft.signature && !row.card.followUp && practiceFor(row.card).kind==="explain")) && typeof draft.text==='string' ? draft.text : '';
     }
     function forgetAnswer(row){
         drafts.delete(row.key);
@@ -27,7 +28,7 @@ export function attachReviews(uid, getContext) {
         if(!current || !live)return;
         let hint='';
         if(answer.value){
-            const draft={question:current.card.question,due:current.card.due,text:answer.value};
+            const draft={signature:signature(current.card),question:current.card.question,due:current.card.due,text:answer.value};
             drafts.set(current.key,draft);
             try{
                 sessionStorage.setItem(draftKey(current),JSON.stringify(draft));
@@ -51,7 +52,7 @@ export function attachReviews(uid, getContext) {
         if (current) {
             const latest=cards.find(row=>row.key===current.key);
             if (!latest) show(cards[0]);
-            else if(latest.card.question!==current.card.question || latest.card.due!==current.card.due) show(latest);
+            else if(signature(latest.card)!==signature(current.card)) show(latest);
         }
     }
     function show(row) {
@@ -63,7 +64,15 @@ export function attachReviews(uid, getContext) {
         panel.hidden = !current;
         result.hidden = true;
         el('review-reveal').hidden = false;
-        el('review-question').textContent = current?.card.question || '';
+        const practice=current && practiceFor(current.card);
+        el('review-question').textContent=practice?.question || '';
+        el('review-instruction').textContent=practice ? practice.label+' · '+practice.hint : '';
+        el('review-original').textContent=current?.card.followUp ? '原问题：'+current.card.question : '';
+        el('review-original').hidden=!current?.card.followUp;
+        el('review-trouble').hidden=true;
+        el('review-again').setAttribute('aria-expanded','false');
+        el('review-reason').value='';
+        el('review-followup').value='';
         el('review-excerpt').textContent = '';
         el('review-source').removeAttribute('href');
         if (current) el('review-question').focus();
@@ -86,17 +95,15 @@ export function attachReviews(uid, getContext) {
     };
     async function grade(good) {
         if (!current || !live || pending || result.hidden) return;
-        const row=current, response=answer.value.trim();
+        const row=current, response=answer.value.trim(), reason=el('review-reason').value, followUp=el('review-followup').value.trim();
         pending=true;
         try {
             const save=()=>{
                 if (!live || row!==current) return;
                 const before=localStorage.getItem(row.key);
                 const c=JSON.parse(before);
-                if (!c || c.archived || c.question!==row.card.question || c.due!==row.card.due) return;
-                c.interval=good ? Math.min(60,Math.max(3,(c.interval||0)*2)) : 1;
-                c.due=dueAfter(c.interval);
-                if(response)c.response=response;
+                if (!c || c.archived || signature(c)!==signature(row.card)) return;
+                recordPractice(c,good,response,reason,followUp);
                 const after=JSON.stringify(c);localStorage.setItem(row.key,after);
                 forgetAnswer(row);
                 manager.remember(row.key,before,after);
@@ -108,7 +115,13 @@ export function attachReviews(uid, getContext) {
         finally {pending=false;}
     }
     el('review-good').onclick=()=>grade(true);
-    el('review-again').onclick=()=>grade(false);
+    el('review-again').onclick=()=>{
+        const options=el('review-trouble');
+        options.hidden=!options.hidden;
+        el('review-again').setAttribute('aria-expanded',String(!options.hidden));
+        if(!options.hidden)el('review-reason').focus();
+    };
+    el('review-schedule').onclick=()=>grade(false);
     el('helper-card').onclick=()=>{
         const {mark}=getContext();
         if(mark)openCardEditor(uid,mark,mark.bookTitle,()=>live,notice);

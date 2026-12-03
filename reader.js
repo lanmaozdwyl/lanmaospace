@@ -1146,7 +1146,7 @@
                 event.stopPropagation();
                 const uid = readerUserId;
                 try {
-                    const {openCardEditor} = await import('./lib/review-cards.mjs');
+                    const {openCardEditor} = await import('./lib/review-cards.mjs?v=20261203a');
                     openCardEditor(uid, {...h,bookId:state.currentBookId}, state.currentBook?.title,
                         () => readerSessionActive && readerUserId === uid, showToast);
                 } catch { showToast('复习卡暂时未能打开，请重试'); }
@@ -6108,7 +6108,7 @@
                 make.onclick=async()=>{
                     make.disabled=true;
                     try{
-                        const {openCardEditor}=await import('./lib/review-cards.mjs');
+                        const {openCardEditor}=await import('./lib/review-cards.mjs?v=20261203a');
                         if(!readerSessionActive||!dialog.open || !paragraph.isConnected)return;
                         const range=document.createRange();range.selectNodeContents(paragraph);
                         let mark=ReaderHighlight.createHighlightAnchor(range,content,{bookId:'prince',chapterIndex:state.currentChapterIndex});

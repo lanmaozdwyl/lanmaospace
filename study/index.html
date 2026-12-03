@@ -11,7 +11,7 @@
     <link rel="icon" href="/images/icon-192.png">
     <link rel="stylesheet" href="/style.css">
     <link rel="stylesheet" href="/mobile.css">
-    <link rel="stylesheet" href="/study/study.css?v=20261202d">
+    <link rel="stylesheet" href="/study/study.css?v=20261203a">
     <link rel="modulepreload" href="/lib/supabase-client.js">
     <link rel="modulepreload" href="/lib/vendor/supabase-js-2.39.0.mjs">
 </head>
@@ -42,15 +42,23 @@
         </section>
         <section id="review-session" class="study-resume" hidden aria-label="今日待复习">
             <h2 id="review-question" tabindex="-1"></h2>
+            <p id="review-instruction"></p>
             <label for="review-answer">先试着回想，也可以写下你的答案</label>
             <textarea id="review-answer" rows="2" maxlength="2000"></textarea>
             <small id="answer-draft-status" role="status"></small>
             <button id="review-reveal" type="button">对照原文</button>
             <div id="review-result" hidden><blockquote id="review-excerpt"></blockquote>
+                <p id="review-original" hidden></p>
                 <p id="review-previous" hidden></p>
                 <a id="review-source" target="_blank" rel="noopener">回到原段落 ↗</a>
-                <div><button type="button" id="review-again">还模糊 · 明天再练</button>
+                <div><button type="button" id="review-again">还模糊</button>
                 <button type="button" id="review-good">记住了</button></div>
+                <fieldset id="review-trouble" hidden>
+                    <legend>明天怎么练？</legend>
+                    <label>卡在哪里<select id="review-reason"><option value="">按这次的方式练</option><option value="recall">想不起来，再解释一次</option><option value="apply">会解释，但不会用，换个例子</option></select></label>
+                    <label>下次问自己什么（选填）<input id="review-followup" maxlength="350" placeholder="例如：这个概念在我的实验里怎么用？"></label>
+                    <button type="button" id="review-schedule">安排明天复习</button>
+                </fieldset>
             </div>
             <button id="review-close" type="button">收起复习</button>
         </section>
@@ -66,6 +74,7 @@
                 <button id="card-discard" type="button" hidden>放弃本页修改</button>
                 <button>保存修改</button> <button id="card-archive" type="button">归档</button>
             </form>
+            <details id="card-history" hidden><summary>最近练习记录</summary><ol></ol></details>
             <p id="card-count" role="status"></p>
         </details>
         <div class="study-resume" id="card-undo-wrap" hidden><button id="card-undo" type="button">撤销上一次卡片操作</button></div>
@@ -402,6 +411,6 @@
     <script type="module" src="/mobile-nav.js"></script>
     <script type="module" src="/ambient.js?v=20261201b"></script>
     <script type="module" src="/focus.js?v=20261202b"></script>
-    <script type="module" src="/study/study.js?v=20261202f"></script>
+    <script type="module" src="/study/study.js?v=20261203a"></script>
 </body>
 </html>

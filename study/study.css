@@ -75,3 +75,11 @@ body[data-theme="dark"] .study-plan textarea, body[data-theme="dark"] .study-the
 #card-manager label {display:block;margin-block:.6rem;}
 #card-manager :is(textarea, select, input:not([type=checkbox])) {display:block;width:100%;box-sizing:border-box;font:inherit;min-height:44px;}
 #card-manager button,#card-undo {min-height:44px;padding-inline:1em;cursor:pointer;}
+
+#review-trouble { margin: 1rem 0; padding: 1rem; min-inline-size: 0; border: 1px solid currentColor; border-radius: 12px; }
+#review-trouble label { display: grid; gap: .4rem; margin-block: .6rem; }
+#review-trouble select, #review-trouble input { width: 100%; min-height: 44px; box-sizing: border-box; }
+#card-history summary { cursor: pointer; padding-block: .75rem; }
+#card-history li { margin-block: .85rem; overflow-wrap: anywhere; }
+#card-history p { white-space: pre-wrap; margin-block: .25rem; }
+#review-question, #review-original, #review-instruction { overflow-wrap: anywhere; }
