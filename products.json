@@ -8,7 +8,9 @@
     "availability": "consult",
     "priceUpdatedAt": "2026-12-03",
     "delivery": "QQ 人工确认",
-    "image": "images/products/chatgpt-plus.webp"
+    "image": "images/products/sz-openai-product.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "Telegram Premium 3 个月",
@@ -18,7 +20,10 @@
     "price": 114,
     "availability": "consult",
     "priceUpdatedAt": "2026-12-03",
-    "delivery": "QQ 人工确认"
+    "delivery": "QQ 人工确认",
+    "image": "images/products/sz-tg_premium_3m_105-360.webp",
+    "imageWidth": 360,
+    "imageHeight": 360
   },
   {
     "name": "Telegram Premium 6 个月",
@@ -28,7 +33,10 @@
     "price": 163,
     "availability": "consult",
     "priceUpdatedAt": "2026-12-03",
-    "delivery": "QQ 人工确认"
+    "delivery": "QQ 人工确认",
+    "image": "images/products/sz-tg_premium_6m_150-360.webp",
+    "imageWidth": 360,
+    "imageHeight": 360
   },
   {
     "name": "Telegram Premium 12 个月",
@@ -38,7 +46,10 @@
     "price": 261,
     "availability": "consult",
     "priceUpdatedAt": "2026-12-03",
-    "delivery": "QQ 人工确认"
+    "delivery": "QQ 人工确认",
+    "image": "images/products/sz-tg_premium_12m_240-360.webp",
+    "imageWidth": 360,
+    "imageHeight": 360
   },
   {
     "name": "Gemini Ultra 20x · 1 个月",
@@ -48,7 +59,10 @@
     "price": 237,
     "availability": "consult",
     "priceUpdatedAt": "2026-12-03",
-    "delivery": "QQ 人工确认"
+    "delivery": "QQ 人工确认",
+    "image": "images/products/sz-card-icon-gemini-ultra.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "Muse 邀请助力 · 单次",
@@ -58,7 +72,10 @@
     "price": 1.73,
     "availability": "consult",
     "priceUpdatedAt": "2026-12-03",
-    "delivery": "QQ 人工确认"
+    "delivery": "QQ 人工确认",
+    "image": "images/products/sz-card-icon-muse-boost.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "GPT Pro 10X CDK",
@@ -68,7 +85,10 @@
     "price": 688,
     "availability": "consult",
     "priceUpdatedAt": "2026-12-03",
-    "delivery": "QQ 人工确认"
+    "delivery": "QQ 人工确认",
+    "image": "images/products/sz-openai-product.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "GPT Pro 20X CDK",
@@ -79,7 +99,9 @@
     "availability": "consult",
     "priceUpdatedAt": "2026-12-03",
     "delivery": "QQ 人工确认",
-    "image": "images/products/chatgpt-pro-20x.webp"
+    "image": "images/products/sz-openai-product.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "Adobe Express Premium",
@@ -89,7 +111,10 @@
     "price": 8,
     "availability": "consult",
     "priceUpdatedAt": "2026-12-03",
-    "delivery": "QQ 人工确认"
+    "delivery": "QQ 人工确认",
+    "image": "images/products/sz-card-icon-adobe.webp",
+    "imageWidth": 480,
+    "imageHeight": 421
   },
   {
     "name": "多邻国 Super 个人版月卡",
@@ -100,7 +125,9 @@
     "availability": "consult",
     "priceUpdatedAt": "2026-12-03",
     "delivery": "QQ 人工确认",
-    "image": "images/products/duolingo-super.webp"
+    "image": "images/products/sz-card-icon-duolingo-2024.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "Cursor Pro 1-Year + $100 Codex Credit",
@@ -108,7 +135,10 @@
     "period": "1年",
     "note": "教育版年包，组合内含一年 Cursor Pro 和 100 美元 Codex 额度。 本店暂未开放此项接单。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-card-icon-cursor.webp",
+    "imageWidth": 422,
+    "imageHeight": 480
   },
   {
     "name": "Codex $100 Credits Account",
@@ -116,7 +146,10 @@
     "period": "免费版账号",
     "note": "提供 100 美元 Codex 积分，属于免费账号的预置额度，不含 Plus、Pro 订阅。 本店暂未开放此项接单。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-card-icon-codex.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "HeyGen Pro Promo code",
@@ -126,7 +159,10 @@
     "price": 33,
     "availability": "unavailable",
     "priceUpdatedAt": "2026-12-03",
-    "delivery": "QQ 人工确认"
+    "delivery": "QQ 人工确认",
+    "image": "images/products/sz-card-heygen-poster-v2.webp",
+    "imageWidth": 480,
+    "imageHeight": 270
   },
   {
     "name": "Telegram成品号美区(+1)",
@@ -134,7 +170,10 @@
     "period": "美区 +1",
     "note": "以美国 +1 号码注册的独立账号，与给本人账号赠送 Premium 的商品不同。 本店暂未开放此项接单。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-telegram-logo.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "Claude Max 20x 成品号",
@@ -142,7 +181,10 @@
     "period": "Max 20x",
     "note": "Max 20x 账号，仅核对首次登录时是否有权益，后续使用时长无保障。 本店暂未开放此项接单。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-card-icon-claude.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "Claude 订阅 KYC",
@@ -150,7 +192,10 @@
     "period": "订阅 KYC",
     "note": "上游目录中的验证服务，本店仅展示品类信息。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-card-icon-claude.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "Cursor Pro 1-Year",
@@ -158,7 +203,10 @@
     "period": "1年",
     "note": "一年 Cursor Pro 教育版，单独的年包未列入 Codex 积分。 本店暂未开放此项接单。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-card-icon-cursor.webp",
+    "imageWidth": 422,
+    "imageHeight": 480
   },
   {
     "name": "Muse AI 成品号 · 10 亿 Token",
@@ -166,7 +214,10 @@
     "period": "10 亿 Token",
     "note": "已有十亿 Token 的 Muse 账号，区别于给本人邀请码增加额度。 本店暂未开放此项接单。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-card-icon-muse.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "ChatGPT Plus 成品号 · 1 个月",
@@ -174,7 +225,10 @@
     "period": "1个月",
     "note": "账号预置一个月 Plus，不能用于给本人已有账号续期。 本店暂未开放此项接单。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-card-icon-chatgpt-plus-ready.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "ElevenLabs Creator · 3 个月",
@@ -182,7 +236,10 @@
     "period": "3个月",
     "note": "三个月 Creator 套餐，每月 13.1 万积分。供应商注明登录或订阅异常的处理窗口为交付后一天。 本店暂未开放此项接单。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-card-icon-elevenlabs.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "Notion Plus 教育版 · 12 个月",
@@ -190,7 +247,10 @@
     "period": "12个月",
     "note": "十二个月教育版 Plus；上游说明不支持修改绑定邮箱。 本店暂未开放此项接单。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-card-icon-notion.webp",
+    "imageWidth": 467,
+    "imageHeight": 480
   },
   {
     "name": "CapCut Pro · 1 个月",
@@ -198,7 +258,10 @@
     "period": "1个月",
     "note": "一个月团队版，可在手机与电脑客户端使用，最多两台设备。 本店暂未开放此项接单。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-card-icon-capcut.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "CapCut Pro · 6 个月",
@@ -206,7 +269,10 @@
     "period": "6个月",
     "note": "六个月个人版，最多两台设备，与一个月团队版的使用条件不同。 本店暂未开放此项接单。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-card-icon-capcut.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "Canva Pro · 1 个月",
@@ -216,7 +282,10 @@
     "price": 8,
     "availability": "unavailable",
     "priceUpdatedAt": "2026-12-03",
-    "delivery": "QQ 人工确认"
+    "delivery": "QQ 人工确认",
+    "image": "images/products/sz-card-icon-canva.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "Figma Pro 教育版 · 2 年",
@@ -224,7 +293,10 @@
     "period": "24个月",
     "note": "两年教育版，每月 3000 AI 积分，包含 Figma Make。 本店暂未开放此项接单。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-card-icon-figma.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "Codex 接码",
@@ -232,7 +304,10 @@
     "period": "OpenAI 短信验证",
     "note": "上游目录中的验证服务，本店仅展示品类信息。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-codex_sms_4-360.webp",
+    "imageWidth": 360,
+    "imageHeight": 360
   },
   {
     "name": "Grok Plus",
@@ -243,7 +318,9 @@
     "availability": "unavailable",
     "priceUpdatedAt": "2026-12-03",
     "delivery": "QQ 人工确认",
-    "image": "images/products/grok-plus.webp"
+    "image": "images/products/sz-grok_plus_cdk-360.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "Grok Premium",
@@ -254,7 +331,9 @@
     "availability": "unavailable",
     "priceUpdatedAt": "2026-12-03",
     "delivery": "QQ 人工确认",
-    "image": "images/products/grok-premium.webp"
+    "image": "images/products/sz-grok_premium_cdk-360.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "Grok Super",
@@ -265,7 +344,9 @@
     "availability": "unavailable",
     "priceUpdatedAt": "2026-12-03",
     "delivery": "QQ 人工确认",
-    "image": "images/products/grok-super.webp"
+    "image": "images/products/sz-grok_super_cdk-360.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "Grok Ultra",
@@ -276,7 +357,9 @@
     "availability": "unavailable",
     "priceUpdatedAt": "2026-12-03",
     "delivery": "QQ 人工确认",
-    "image": "images/products/grok-ultra.webp"
+    "image": "images/products/sz-grok_ultra_cdk-360.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "GPT Pro 50X CDK",
@@ -286,7 +369,10 @@
     "price": 3319,
     "availability": "unavailable",
     "priceUpdatedAt": "2026-12-03",
-    "delivery": "QQ 人工确认"
+    "delivery": "QQ 人工确认",
+    "image": "images/products/sz-openai-product.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "X Premium CDK",
@@ -296,7 +382,10 @@
     "price": 49,
     "availability": "unavailable",
     "priceUpdatedAt": "2026-12-03",
-    "delivery": "QQ 人工确认"
+    "delivery": "QQ 人工确认",
+    "image": "images/products/sz-x-premium-cdk-ee1a2643.webp",
+    "imageWidth": 480,
+    "imageHeight": 270
   },
   {
     "name": "Kiro Pro 【谷歌成品】",
@@ -304,7 +393,10 @@
     "period": "Pro 1000积分",
     "note": "以预设 Google 账号交付，规格为 Pro 及 1000 积分。 本店暂未开放此项接单。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-kiro-logo-transparent-20260513.webp",
+    "imageWidth": 480,
+    "imageHeight": 270
   },
   {
     "name": "Claude Max 5x CDK",
@@ -314,7 +406,10 @@
     "price": 719,
     "availability": "unavailable",
     "priceUpdatedAt": "2026-12-03",
-    "delivery": "QQ 人工确认"
+    "delivery": "QQ 人工确认",
+    "image": "images/products/sz-claude-product.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "SuperGrok CDK",
@@ -324,7 +419,10 @@
     "price": 84,
     "availability": "unavailable",
     "priceUpdatedAt": "2026-12-03",
-    "delivery": "QQ 人工确认"
+    "delivery": "QQ 人工确认",
+    "image": "images/products/sz-grok-logo-white.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "Gemini Pro 12 个月成品号",
@@ -332,7 +430,10 @@
     "period": "12个月 Pro",
     "note": "年度 Pro 权益位于预设账号内，不能转作本人账号的续订。 本店暂未开放此项接单。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-gemini-product.webp",
+    "imageWidth": 480,
+    "imageHeight": 88
   },
   {
     "name": "Gemini 学生认证成品号",
@@ -340,7 +441,10 @@
     "period": "美区 Gmail · 已过学生认证",
     "note": "已带学生认证状态的 Google 账号，与本人在校资格验证为不同交付形式。 本店暂未开放此项接单。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-gemini_student_ready_69-360.webp",
+    "imageWidth": 360,
+    "imageHeight": 360
   },
   {
     "name": "Gemini Pro 3个月 CDK",
@@ -351,7 +455,10 @@
     "availability": "unavailable",
     "priceUpdatedAt": "2026-12-03",
     "delivery": "QQ 人工确认",
-    "deliveryNote": "上游首页显示维护，恢复供货后再开放咨询。"
+    "deliveryNote": "上游首页显示维护，恢复供货后再开放咨询。",
+    "image": "images/products/sz-gemini-product.webp",
+    "imageWidth": 480,
+    "imageHeight": 88
   },
   {
     "name": "Outlook_长效_网页号",
@@ -359,7 +466,10 @@
     "period": "长效网页号",
     "note": "网页版 Outlook 邮箱，目录标为长期使用，具体可用时间未核实。 本店暂未开放此项接单。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-microsoft-outlook-icon.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "Gmail US accounts over 3 years old",
@@ -367,7 +477,10 @@
     "period": "2021-2024 美区 Gmail",
     "note": "标注为美国地区的历史注册邮箱，供货方列出的注册年份为 2021 至 2024。 本店暂未开放此项接单。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-google-color.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "2021-2024年Gmail邮箱【随机】",
@@ -375,7 +488,10 @@
     "period": "2021-2024 随机 Gmail",
     "note": "注册时间在 2021 至 2024 年之间，邮箱地区随机。 本店暂未开放此项接单。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-google-color.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "美区 Gmail 2026 新号 · 2FA",
@@ -383,7 +499,10 @@
     "period": "2026 美区 Gmail · 2FA",
     "note": "美国地区、2026 年注册的 Gmail 邮箱。 本店暂未开放此项接单。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-google-color.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "美区 Apple ID · 带小火箭",
@@ -391,7 +510,10 @@
     "period": "美区 · 半年老号 · 带密保 · 未开 iCloud · 已购小火箭",
     "note": "美国区 Apple ID，目录标注已购 Shadowrocket。 本店暂未开放此项接单。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-apple-logo-svgrepo-com.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "日本 Apple ID · 半年老号",
@@ -399,7 +521,10 @@
     "period": "日本区 · 半年老号 · 带密保 · 已开 iCloud",
     "note": "日本 Apple ID，上游标记为注册约半年的地区账号。 本店暂未开放此项接单。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-apple-logo-svgrepo-com.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "美区 Apple ID · 半年老号",
@@ -407,7 +532,10 @@
     "period": "美区 · 半年老号 · 带密保 · 微软邮箱后缀 · 未开 iCloud",
     "note": "美区 Apple ID，上游标记为注册约半年的地区账号。 本店暂未开放此项接单。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-apple-logo-svgrepo-com.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "香港 Apple ID · 半年老号",
@@ -415,7 +543,10 @@
     "period": "香港区 · 半年老号 · 带密保 · 微软邮箱后缀 · 未开 iCloud",
     "note": "香港 Apple ID，上游标记为注册约半年的地区账号。 本店暂未开放此项接单。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-apple-logo-svgrepo-com.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "韩国 Apple ID · 半年老号",
@@ -423,7 +554,10 @@
     "period": "韩国区 · 半年老号 · 带密保 · 已开 iCloud",
     "note": "韩国 Apple ID，上游标记为注册约半年的地区账号。 本店暂未开放此项接单。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-apple-logo-svgrepo-com.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "Instagram Random IP Account",
@@ -431,7 +565,10 @@
     "period": "2FA · 随机头像 · 随机IP",
     "note": "上游将此 Instagram 账号列为随机地区规格。 本店暂未开放此项接单。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-instagram.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "Linkedin Random IP Account",
@@ -439,7 +576,10 @@
     "period": "2FA · 随机邮箱 · 随机IP",
     "note": "上游将此 LinkedIn 账号列为随机地区规格。 本店暂未开放此项接单。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-linkedin.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "Gemini Pro 18mon link",
@@ -449,7 +589,10 @@
     "price": 11,
     "availability": "unavailable",
     "priceUpdatedAt": "2026-12-03",
-    "delivery": "QQ 人工确认"
+    "delivery": "QQ 人工确认",
+    "image": "images/products/sz-card-icon-gemini.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   },
   {
     "name": "Card",
@@ -457,7 +600,10 @@
     "period": "按库存选择",
     "note": "虚拟卡目录项，费用与支持范围取决于具体卡种。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-card-logo-20260516.webp",
+    "imageWidth": 480,
+    "imageHeight": 361
   },
   {
     "name": "苏哲AI代理（永久）",
@@ -465,6 +611,9 @@
     "period": "永久",
     "note": "上游平台的代理资格，仅由上游授予。",
     "price": null,
-    "availability": "unavailable"
+    "availability": "unavailable",
+    "image": "images/products/sz-card-icon-suzhe-ai.webp",
+    "imageWidth": 480,
+    "imageHeight": 480
   }
 ]

@@ -76,6 +76,8 @@ function createProductCard(product) {
         img.alt = product.name;
         img.loading = "lazy";
         img.decoding = "async";
+        if(product.imageWidth && product.imageHeight){img.width=product.imageWidth;img.height=product.imageHeight;}
+        img.onerror=()=>{imageWrapper.textContent=getProductMark(product);imageWrapper.className="product-image image-fallback";};
         imageWrapper.append(img);
         card.append(imageWrapper);
     } else {
