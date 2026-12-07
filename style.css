@@ -5219,3 +5219,74 @@ body.home-simple .footer-sublink:hover {
     }
 }
 
+/* ==========================================================================
+   Batch 0 · Lanmao Space Unified Design Tokens (--ls-*)
+   ========================================================================== */
+:root {
+    --ls-bg: #fbfbfd;
+    --ls-surface: #ffffff;
+    --ls-surface-subtle: #f5f5f7;
+    --ls-elevated: rgba(255, 255, 255, 0.86);
+    --ls-border: rgba(0, 0, 0, 0.07);
+    --ls-border-strong: rgba(0, 0, 0, 0.14);
+    --ls-text: #1d1d1f;
+    --ls-text-2: #424245;
+    --ls-muted: #6e6e73;
+    --ls-accent: #0071e3;
+    --ls-accent-hover: #0077ed;
+    --ls-accent-soft: rgba(0, 113, 227, 0.08);
+    --ls-success: #1f8a4c;
+    --ls-warn: #b25e00;
+    --ls-danger: #d70015;
+    --ls-r-sm: 10px;
+    --ls-r-md: 12px;
+    --ls-r-lg: 16px;
+    --ls-r-xl: 20px;
+    --ls-shadow-pop: 0 1px 2px rgba(0, 0, 0, 0.04), 0 12px 32px -12px rgba(0, 0, 0, 0.10);
+    --ls-max: 1080px;
+    --ls-max-narrow: 720px;
+    --ls-dur: 180ms;
+    --ls-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+    body:not([data-theme="light"]) {
+        --ls-bg: #16161a;
+        --ls-surface: #1c1c1f;
+        --ls-surface-subtle: #232327;
+        --ls-elevated: rgba(38, 38, 43, 0.88);
+        --ls-border: rgba(255, 255, 255, 0.08);
+        --ls-border-strong: rgba(255, 255, 255, 0.16);
+        --ls-text: #f5f5f7;
+        --ls-text-2: #c7c7cc;
+        --ls-muted: #8e8e93;
+        --ls-accent: #2997ff;
+        --ls-accent-hover: #40a3ff;
+        --ls-accent-soft: rgba(41, 151, 255, 0.14);
+        --ls-success: #30d158;
+        --ls-warn: #ffb340;
+        --ls-danger: #ff6961;
+        --ls-shadow-pop: none;
+    }
+}
+
+body[data-theme="dark"] {
+    --ls-bg: #16161a;
+    --ls-surface: #1c1c1f;
+    --ls-surface-subtle: #232327;
+    --ls-elevated: rgba(38, 38, 43, 0.88);
+    --ls-border: rgba(255, 255, 255, 0.08);
+    --ls-border-strong: rgba(255, 255, 255, 0.16);
+    --ls-text: #f5f5f7;
+    --ls-text-2: #c7c7cc;
+    --ls-muted: #8e8e93;
+    --ls-accent: #2997ff;
+    --ls-accent-hover: #40a3ff;
+    --ls-accent-soft: rgba(41, 151, 255, 0.14);
+    --ls-success: #30d158;
+    --ls-warn: #ffb340;
+    --ls-danger: #ff6961;
+    --ls-shadow-pop: none;
+}
+
+
