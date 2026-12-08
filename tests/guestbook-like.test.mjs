@@ -83,11 +83,14 @@ class El {
     }
 }
 
-function fixture({ messages, likeState, likeError = null, setLikeError = null, session = { user: { id: 'guest' } }, reduceMotion = false, deferLike = false, submitError = null, submitResult = null }) {
+function fixture({ messages, likeState, likeError = null, setLikeError = null, session = { user: { id: 'guest' } }, reduceMotion = false, deferLike = false, submitError = null, submitResult = null, deferSupabase = false, deferList = false, supabaseError = null, seedDraft = null }) {
     const ids = {};
     const calls = [];
     const animateCount = { value: 0 };
     let resolveDeferredLike = null;
+    let resolveDeferredSupabase = null;
+    let rejectDeferredSupabase = null;
+    let resolveDeferredList = null;
     const make = tag => { const el = new El(tag); return el; };
     const list = make('div');
     const status = make('p');
@@ -125,7 +128,14 @@ function fixture({ messages, likeState, likeError = null, setLikeError = null, s
             // 摊平一份再记：args 是 vm 里造的对象，原型跟本 realm 不同，
             // deepStrictEqual 会因"不是同一个 Object.prototype"判定不等。
             calls.push({ name, args: { ...args } });
-            if (name === 'guestbook_public_list') return { data: messages };
+            if (name === 'guestbook_public_list') {
+                if (deferList) {
+                    return await new Promise(resolve => {
+                        resolveDeferredList = (data = messages) => resolve({ data });
+                    });
+                }
+                return { data: messages };
+            }
             if (name === 'guestbook_like_state') {
                 if (deferLike) {
                     return await new Promise(resolve => {
@@ -142,12 +152,16 @@ function fixture({ messages, likeState, likeError = null, setLikeError = null, s
             if (name === 'guestbook_submit') {
                 const err = typeof submitError === 'function' ? submitError(args) : submitError;
                 if (err) return { data: null, error: err };
-                return { data: submitResult || [{ id: 'sub-1', created_at: '2026-12-08T00:00:00Z', deduplicated: false }], error: null };
+                const res = typeof submitResult === 'function' ? submitResult(args) : submitResult;
+                return { data: res || [{ id: 'sub-1', created_at: '2026-12-08T00:00:00Z', deduplicated: false }], error: null };
             }
             throw new Error(`unexpected rpc ${name}`);
         }
     };
     const store = new Map();
+    if (seedDraft) {
+        store.set('lanmao_guestbook_draft_v1', typeof seedDraft === 'string' ? seedDraft : JSON.stringify(seedDraft));
+    }
     const logs = [];
     const ctx = vm.createContext({
         document: {
@@ -164,7 +178,17 @@ function fixture({ messages, likeState, likeError = null, setLikeError = null, s
             removeItem: key => store.delete(key),
         },
         matchMedia: query => ({ matches: query.includes('reduce') && reduceMotion, addEventListener: () => {} }),
-        getSupabase: async () => client,
+        getSupabase: async () => {
+            if (deferSupabase) {
+                return await new Promise((resolve, reject) => {
+                    resolveDeferredSupabase = () => resolve(client);
+                    rejectDeferredSupabase = err => reject(err);
+                });
+            }
+            const err = typeof supabaseError === 'function' ? supabaseError() : supabaseError;
+            if (err) throw err;
+            return client;
+        },
         isConfigured: () => true,
         avatarDisplay: () => ({ type: 'emoji', emoji: '🐱', color: '#eee' }),
         avatarPublicUrl: () => 'https://example.invalid/a.png',
@@ -186,7 +210,13 @@ function fixture({ messages, likeState, likeError = null, setLikeError = null, s
         ctx.animateCounter.value += 1;
         return { finish() {} };
     };
-    return { ids, list, status, calls, animateCount, logs, ctx, store, resolveLike: data => resolveDeferredLike?.(data) };
+    return {
+        ids, list, status, calls, animateCount, logs, ctx, store, submitBtn,
+        resolveLike: data => resolveDeferredLike?.(data),
+        resolveSupabase: () => { deferSupabase = false; resolveDeferredSupabase?.(); },
+        rejectSupabase: err => rejectDeferredSupabase?.(err),
+        resolveList: data => { deferList = false; resolveDeferredList?.(data); },
+    };
 }
 
 async function boot(options) {
@@ -344,3 +374,168 @@ test('留言提交失败后重试复用同一提交编号，成功后清空并�
     assert.ok(fFallback.calls.some(c => c.name === 'insert:guestbook_messages'), '缺少 guestbook_submit 时必须平滑回退到 insert');
     assert.match(fFallback.status.textContent, /留言已提交/);
 });
+
+test('修改留言后重试分配新提交编号，不沿用旧编号丢掉新编辑（含刷新恢复草稿）', async () => {
+    const dbBySubId = new Map();
+    let failAttempt = 0;
+    const f = await boot({
+        messages: MESSAGE,
+        likeState: [],
+        submitError: args => {
+            // 模拟首次已写入数据库但网络回包丢失，第二次修改后再次丢包，第三次原样重试成功
+            if (!dbBySubId.has(args.p_client_submission_id)) {
+                dbBySubId.set(args.p_client_submission_id, {
+                    name: args.p_name,
+                    email: args.p_email,
+                    message: args.p_message,
+                });
+            }
+            failAttempt += 1;
+            return failAttempt <= 2 ? { message: 'network timeout' } : null;
+        },
+        submitResult: args => [{
+            id: `row-${args.p_client_submission_id}`,
+            created_at: '2026-12-08T00:00:00Z',
+            deduplicated: dbBySubId.has(args.p_client_submission_id),
+        }],
+    });
+
+    f.ids.name.value = '小蓝';
+    f.ids.message.value = '第一版留言';
+    await f.ids.messageForm.fire('submit', { preventDefault() {} });
+    assert.equal(f.ids.guestbookRetryBtn.hidden, false);
+
+    // 用户修改留言文字并触发 input 后再次发送：必须建新编号，不能误命中旧编号并清空新稿
+    f.ids.message.value = '修改后的新版留言';
+    await f.ids.message.fire('input');
+    const draftAfterEdit = JSON.parse(f.store.get('lanmao_guestbook_draft_v1'));
+    assert.equal(draftAfterEdit.submissionId, undefined, '编辑后草稿不应继续绑定旧提交编号');
+
+    await f.ids.messageForm.fire('submit', { preventDefault() {} });
+    const submitCalls = f.calls.filter(c => c.name === 'guestbook_submit');
+    assert.equal(submitCalls.length, 2);
+    const id1 = submitCalls[0].args.p_client_submission_id;
+    const id2 = submitCalls[1].args.p_client_submission_id;
+    assert.notEqual(id2, id1, '修改留言内容后重试必须使用新的提交编号');
+    assert.equal(dbBySubId.get(id1).message, '第一版留言');
+    assert.equal(dbBySubId.get(id2).message, '修改后的新版留言');
+
+    // 第二版丢包后未改内容直接重试：应沿用第二版编号 id2
+    let retryPromise;
+    f.ids.messageForm.requestSubmit = () => {
+        retryPromise = f.ids.messageForm.fire('submit', { preventDefault() {} });
+    };
+    f.ids.guestbookRetryBtn.onclick();
+    await retryPromise;
+    const allCalls = f.calls.filter(c => c.name === 'guestbook_submit');
+    assert.equal(allCalls.length, 3);
+    assert.equal(allCalls[2].args.p_client_submission_id, id2, '修改后未再变更的重试必须沿用新编号');
+    assert.equal(f.store.has('lanmao_guestbook_draft_v1'), false);
+
+    // 刷新恢复草稿场景：未修改直接发送沿用原编号，修改昵称/邮箱/正文后即换新编号
+    const seededId = '11111111-2222-4333-8444-555555555555';
+    const fReloadSame = await boot({
+        messages: MESSAGE,
+        likeState: [],
+        seedDraft: {
+            name: '小蓝',
+            email: 'a@example.invalid',
+            message: '待恢复草稿',
+            submissionId: seededId,
+            submissionSnapshot: JSON.stringify({ name: '小蓝', email: 'a@example.invalid', message: '待恢复草稿' }),
+        },
+    });
+    await fReloadSame.ids.messageForm.fire('submit', { preventDefault() {} });
+    assert.equal(
+        fReloadSame.calls.find(c => c.name === 'guestbook_submit').args.p_client_submission_id,
+        seededId,
+        '刷新恢复且内容未改时应沿用原提交编号'
+    );
+
+    const fReloadEdited = await boot({
+        messages: MESSAGE,
+        likeState: [],
+        seedDraft: {
+            name: '小蓝',
+            email: 'a@example.invalid',
+            message: '待恢复草稿',
+            submissionId: seededId,
+            submissionSnapshot: JSON.stringify({ name: '小蓝', email: 'a@example.invalid', message: '待恢复草稿' }),
+        },
+    });
+    fReloadEdited.ids.name.value = '大蓝';
+    await fReloadEdited.ids.messageForm.fire('submit', { preventDefault() {} });
+    assert.notEqual(
+        fReloadEdited.calls.find(c => c.name === 'guestbook_submit').args.p_client_submission_id,
+        seededId,
+        '恢复草稿后即使未触发 input 直接修改字段值再发，也必须生成新编号'
+    );
+});
+
+test('弱网下页面刚打开即提交留言不刷新页面，加载期间保留草稿，就绪或重试后可继续发送', async () => {
+    // 1) getSupabase() 尚未返回时点发送：阻止默认刷新、保留草稿、提示加载中
+    const fEarly = fixture({ messages: MESSAGE, likeState: [], deferSupabase: true });
+    await vm.runInContext(`(async()=>{${source}\n})()`, fEarly.ctx);
+    fEarly.ids.name.value = '早起访客';
+    fEarly.ids.message.value = '刚打开页面就发留言';
+    let prevented = false;
+    await fEarly.ids.messageForm.fire('submit', { preventDefault() { prevented = true; } });
+    assert.equal(prevented, true, 'Supabase 初始化完成前提交也必须阻止原生表单刷新');
+    assert.equal(fEarly.calls.length, 0, '初始化未完成前不应发出 RPC 请求');
+    assert.equal(fEarly.ids.name.value, '早起访客');
+    assert.equal(fEarly.ids.message.value, '刚打开页面就发留言');
+    assert.equal(fEarly.store.has('lanmao_guestbook_draft_v1'), true, '加载期间点击发送必须保留草稿');
+    assert.match(fEarly.status.textContent, /加载.*稍候/);
+
+    // 初始化完成后提示已就绪，再次提交成功
+    fEarly.resolveSupabase();
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.match(fEarly.status.textContent, /已就绪/);
+
+    await fEarly.ids.messageForm.fire('submit', { preventDefault() {} });
+    assert.equal(fEarly.calls.filter(c => c.name === 'guestbook_submit').length, 1);
+    assert.match(fEarly.status.textContent, /留言已提交/);
+    assert.equal(fEarly.store.has('lanmao_guestbook_draft_v1'), false);
+
+    // 2) getSupabase() 已就绪但留言列表仍在加载：提交表单无需等列表加载完成
+    const fSlowList = fixture({ messages: MESSAGE, likeState: [], deferList: true });
+    await vm.runInContext(`(async()=>{${source}\n})()`, fSlowList.ctx);
+    await new Promise(resolve => setImmediate(resolve));
+    fSlowList.ids.name.value = '访客乙';
+    fSlowList.ids.message.value = '不等列表加载完也能发';
+    let listPrevented = false;
+    await fSlowList.ids.messageForm.fire('submit', { preventDefault() { listPrevented = true; } });
+    assert.equal(listPrevented, true);
+    assert.equal(fSlowList.calls.filter(c => c.name === 'guestbook_submit').length, 1);
+    assert.match(fSlowList.status.textContent, /留言已提交/);
+    fSlowList.resolveList(MESSAGE);
+    await new Promise(resolve => setImmediate(resolve));
+
+    // 3) 首次 getSupabase() 失败后网络恢复：点发送阻止刷新、自动重连并完成提交
+    let failInit = true;
+    const fRecover = await boot({
+        messages: MESSAGE,
+        likeState: [],
+        supabaseError: () => (failInit ? new Error('sdk import failed') : null),
+    });
+    assert.match(fRecover.status.textContent, /加载失败/);
+    fRecover.ids.name.value = '访客丙';
+    fRecover.ids.message.value = '断网恢复后提交';
+    let recoverPrevented = false;
+    await fRecover.ids.messageForm.fire('submit', { preventDefault() { recoverPrevented = true; } });
+    assert.equal(recoverPrevented, true, '初始化失败后点击发送仍须阻止页面刷新');
+    assert.equal(fRecover.ids.guestbookRetryBtn.hidden, false);
+    assert.equal(fRecover.store.has('lanmao_guestbook_draft_v1'), true);
+
+    failInit = false;
+    let retrySubmit;
+    fRecover.ids.messageForm.requestSubmit = () => {
+        retrySubmit = fRecover.ids.messageForm.fire('submit', { preventDefault() {} });
+    };
+    fRecover.ids.guestbookRetryBtn.onclick();
+    await retrySubmit;
+    assert.equal(fRecover.calls.filter(c => c.name === 'guestbook_submit').length, 1);
+    assert.match(fRecover.status.textContent, /留言已提交/);
+});
+

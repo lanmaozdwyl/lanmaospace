@@ -13,6 +13,7 @@ let operationEpoch=0;
 let syncSummary=null,syncProblem='';
 let uploadAttempts=new WeakMap();
 let creationAttempt=null;
+let pendingDeletionRetry=false;
 function assertActive() { if(!key || operationEpoch!==generation) throw Error('备忘录已锁定，操作已停止。'); }
 function show(id) { panels.forEach(p=>$(p).hidden=p!==id); }
 function status(text) { if(key) $('memo-status').textContent=text; }
@@ -142,7 +143,7 @@ function wipe() {
     clearEditor(); clearPreview(); clearBackup();
     $('memo-list').replaceChildren(); $('memo-empty').hidden=true; progress(null);
     $('memo-search').value=''; $('memo-usage').textContent=''; $('memo-status').textContent='';
-    syncSummary=null;syncProblem='';$('memo-sync-status').textContent='';
+    syncSummary=null;syncProblem='';pendingDeletionRetry=false;$('memo-sync-status').textContent='';
     const badge=$('memo-network-badge');if(badge)badge.hidden=true;
     $('backup-panel').hidden=true; $('memo-passphrase').value=''; $('memo-passphrase-confirm').value='';
 }
@@ -306,23 +307,61 @@ function removeLocalFile(fileId) {
  files=files.filter(f=>f.id!==fileId);
  if(files.length!==before) updateUsage();
 }
-async function drainPendingFileDeletions() {
- if(!key||operationEpoch!==generation) return {remaining:0};
- const {data,error}=await client.from('memo_file_deletions')
-  .select('id,file_path').eq('user_id',user.id).order('created_at').range(0,199);
- if(error) return {remaining:0,unavailable:true,error};
- assertActive();
- if(!data?.length) return {remaining:0};
- const removed=await client.storage.from(BUCKET).remove(data.map(r=>r.file_path));
- assertActive();
- if(removed.error) return {remaining:data.length,error:removed.error};
+async function drainPendingFileDeletions(expectedCount=0) {
+ const fallbackRemaining=Math.max(Number(expectedCount)||0,pendingDeletionRetry?1:0);
+ if(!key||operationEpoch!==generation) return {ok:false,remaining:fallbackRemaining,locked:true};
  let remaining=0;
- for(const item of data) {
-  const del=await client.from('memo_file_deletions').delete().eq('id',item.id).eq('user_id',user.id);
+ let lastError=null;
+ for(let batch=0;batch<10;batch++) {
+  let data,error;
+  try {
+   ({data,error}=await client.from('memo_file_deletions')
+    .select('id,file_path').eq('user_id',user.id).order('created_at').range(0,199));
+  } catch(err) {
+   assertActive();
+   pendingDeletionRetry=true;
+   return {ok:false,remaining:Math.max(fallbackRemaining,remaining,1),unavailable:true,error:err};
+  }
   assertActive();
-  if(del.error) remaining++;
+  if(error) {
+   pendingDeletionRetry=true;
+   return {ok:false,remaining:Math.max(fallbackRemaining,remaining,1),unavailable:true,error};
+  }
+  if(!data?.length) break;
+  let removed;
+  try {
+   removed=await client.storage.from(BUCKET).remove(data.map(r=>r.file_path));
+  } catch(err) {
+   assertActive();
+   pendingDeletionRetry=true;
+   return {ok:false,remaining:Math.max(fallbackRemaining,remaining+data.length),error:err};
+  }
+  assertActive();
+  if(removed?.error) {
+   pendingDeletionRetry=true;
+   return {ok:false,remaining:Math.max(fallbackRemaining,remaining+data.length),error:removed.error};
+  }
+  let batchFailed=0;
+  for(const item of data) {
+   try {
+    const del=await client.from('memo_file_deletions').delete().eq('id',item.id).eq('user_id',user.id);
+    assertActive();
+    if(del.error) { batchFailed++; lastError=del.error; }
+   } catch(err) {
+    assertActive();
+    batchFailed++;
+    lastError=err;
+   }
+  }
+  remaining+=batchFailed;
+  if(batchFailed>0||data.length<200) break;
  }
- return {remaining};
+ if(remaining>0) {
+  pendingDeletionRetry=true;
+  return {ok:false,remaining,error:lastError};
+ }
+ pendingDeletionRetry=false;
+ return {ok:true,remaining:0};
 }
 async function reload() {
  const epoch=generation;let rawNotes;
@@ -339,7 +378,11 @@ async function reload() {
  syncProblem='';syncSummary={total:rawNotes.length,unreadableNotes:result.unreadableNotes,unreadableFiles:result.unreadableFiles,fileError,at:Date.now()};
  updateUsage();
  render();renderPending();
- if(epoch===generation&&key) drainPendingFileDeletions().catch(()=>{});
+ if(epoch===generation&&key) {
+  try { return await drainPendingFileDeletions(); }
+  catch { return {ok:false,remaining:pendingDeletionRetry?1:0}; }
+ }
+ return {ok:true,remaining:0};
 }
 
 function button(text,fn) {
@@ -545,7 +588,13 @@ async function save(asCopy=false) {
             render(); renderPending();
             status(`正文已保存，${failed.length} 个附件失败。文件已保留，点“保存并同步”重试。`);
         } else {
-            clearEditor(); render(); status('已保存并同步。');
+            clearEditor(); render();
+            if(pendingDeletionRetry) {
+                const drain=await drainPendingFileDeletions();
+                status(!drain.ok||drain.remaining>0?'已保存并同步；仍有历史附件文件待清理，稍后将继续自动重试。':'已保存并同步。');
+            } else {
+                status('已保存并同步。');
+            }
         }
         progress(null);
     });
@@ -660,8 +709,8 @@ async function deleteFile(file) {
         const res=Array.isArray(data)?data[0]:data;
         if(!res?.deleted) throw Error('附件记录不存在或已被其他设备删除，请刷新同步。');
         removeLocalFile(file.id); render(); renderPending();
-        const drain=await drainPendingFileDeletions();
-        status(drain.remaining>0?'附件记录已删除，存储文件已加入待清理队列，下次同步将自动重试。':'附件已删除。');
+        const drain=await drainPendingFileDeletions(1);
+        status(!drain.ok||drain.remaining>0?'附件记录已删除，文件待清理；下次同步将自动重试。':'附件已删除。');
     });
 }
 async function permanentDelete(row) {
@@ -683,9 +732,11 @@ async function permanentDelete(row) {
             e.conflict=true;
             throw e;
         }
+        const hadLocalFiles=files.some(f=>f.note_id===row.id);
         removeLocalNote(row.id); clearEditor(); render(); renderPending();
-        const drain=await drainPendingFileDeletions();
-        status(drain.remaining>0?'备忘录已永久删除；部分存储文件已登记待清理，下次同步将自动重试。':'已永久删除。');
+        const queuedCount=Array.isArray(res.file_paths)?res.file_paths.length:(hadLocalFiles?1:0);
+        const drain=await drainPendingFileDeletions(queuedCount);
+        status(!drain.ok||drain.remaining>0?'备忘录记录已删除，文件待清理；下次同步将自动重试。':'已永久删除。');
     });
 }
 
@@ -786,6 +837,7 @@ if(typeof window!=='undefined'){
         }else if(key&&dirty()){
             updateNetworkBadge(true,'网络已恢复，请点击“保存并同步”提交当前草稿',5000);
             status('网络已恢复，检测到当前有未保存草稿，请及时保存并同步。');
+            if(!busy&&pendingDeletionRetry){operationEpoch=generation;await drainPendingFileDeletions().catch(()=>{});}
         }else{
             updateNetworkBadge(true,'网络连接已恢复',3000);
         }
@@ -805,7 +857,7 @@ initClearDraftAction();
 $('note-body')?.addEventListener('input', updateBodyCount);
 $('editor-form').onsubmit=e=>{e.preventDefault();save();};
 $('save-copy-button').onclick=()=>save(true);
-$('refresh-button').onclick=()=>{if(canLeave())task(async()=>{clearEditor();await reload();status('已刷新。');});};
+$('refresh-button').onclick=()=>{if(canLeave())task(async()=>{clearEditor();const drain=await reload();status(drain&&(!drain.ok||drain.remaining>0)?'已刷新；仍有文件待清理，稍后将继续自动重试。':'已刷新。');});};
 $('clear-search-button').onclick=()=>{$('memo-search').value='';render();};
 $('trash-button').onclick=()=>{if(canLeave()){clearEditor();viewTrash=!viewTrash;render();}};
 let searchTimer;

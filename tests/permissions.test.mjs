@@ -297,6 +297,18 @@ try {
  assert.equal((await allowed('select file_path from public.memo_file_deletions')).rows[0].file_path,owner+'/safe-1.bin');
  await allowed('delete from public.memo_file_deletions where file_path=$1',[owner+'/safe-1.bin']);
 
+ // 备忘录迁移体检（memo-schema-check.sql）与正反控制
+ await db.exec('reset role');
+ const memoCheck=readFileSync(root+'/supabase/memo-schema-check.sql','utf8');
+ await db.exec(memoCheck);checks++;
+ await db.exec('grant execute on function public.memo_delete_file_atomic(uuid) to anon');
+ await assert.rejects(db.exec(memoCheck),/memo_delete_file_atomic/,'体检没抓到"anon 可调用 memo_delete_file_atomic"');checks++;
+ await db.exec('revoke execute on function public.memo_delete_file_atomic(uuid) from anon');
+ await db.exec('drop policy memo_owner_boundary on public.memo_file_deletions');
+ await assert.rejects(db.exec(memoCheck),/memo_owner_boundary/,'体检没抓到"memo_file_deletions 缺少 memo_owner_boundary"');checks++;
+ await db.exec(safeDeleteSQL);
+ await db.exec(memoCheck);checks++;
+
  // 留言板幂等提交（guestbook-idempotent-submit.sql）+ 安全自检回归
  await db.exec('reset role');
  const idempotentSQL=readFileSync(root+'/supabase/guestbook-idempotent-submit.sql','utf8');

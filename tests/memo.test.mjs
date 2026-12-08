@@ -533,3 +533,74 @@ test('置顶与单条保存只做增量更新：点置顶只写 1 条记录，�
     assert.equal(h.run('notes.length'), 2);
     assert.equal(h.run('files.length'), 2);
 });
+
+test('读取待清理队列失败时明确提示记录已删除、文件待清理，并在保存或重连时自动重试', async () => {
+    const h = context();
+    const cipher = await core.seal(testKey, { ...sample, trashedAt: '2026-12-01T00:00:00Z' });
+    const n1 = await core.seal(testKey, { body: 'q1.bin' });
+    const n2 = await core.seal(testKey, { body: 'q2.bin' });
+    h.tables.memos.push({ id: 'n-q1', user_id: 'owner', ...cipher, created_at: '2026-12-01', updated_at: '2026-12-01' });
+    h.tables.memo_files.push(
+        { id: 'f-q1', user_id: 'owner', note_id: 'n-q1', file_path: 'owner/q1.bin', name_ciphertext: n1.ciphertext, name_iv: n1.iv, file_iv: cipher.iv, mime_type: 'application/octet-stream', size_bytes: 10 },
+        { id: 'f-q2', user_id: 'owner', note_id: 'n-q1', file_path: 'owner/q2.bin', name_ciphertext: n2.ciphertext, name_iv: n2.iv, file_iv: cipher.iv, mime_type: 'application/octet-stream', size_bytes: 12 },
+    );
+    await h.run('reload()');
+
+    h.ctx.failQueue = true;
+    h.run(`
+        const origFrom = client.from.bind(client);
+        client.from = table => {
+            if (table === 'memo_file_deletions' && failQueue) {
+                const failQ = {
+                    select() { return failQ; },
+                    eq() { return failQ; },
+                    order() { return failQ; },
+                    range() { return failQ; },
+                    then(resolve) { return Promise.resolve({ data: null, error: Error('queue read failed') }).then(resolve); },
+                };
+                return failQ;
+            }
+            return origFrom(table);
+        };
+    `);
+
+    // 1. 删除单个附件时：数据库已删除并入队，但读队列失败 -> 严禁报"附件已删除。"
+    await h.run('deleteFile(files[0])');
+    assert.equal(h.tables.memo_files.length, 1);
+    assert.equal(h.tables.memo_file_deletions.length, 1);
+    assert.equal(h.storageRemoveCalls.length, 0);
+    assert.match(h.get('memo-status').textContent, /记录已删除，文件待清理/);
+    assert.doesNotMatch(h.get('memo-status').textContent, /^附件已删除。$/);
+    assert.equal(h.run('pendingDeletionRetry'), true);
+
+    // 队列恢复后，即便只做增量 save()（不触发 reload()）也应顺带排空残留清理队列
+    h.ctx.failQueue = false;
+    h.run('openEditor(notes[0])');
+    h.get('note-body').value = '更新正文并顺带重试清理';
+    await h.run('save()');
+    assert.equal(h.tables.memo_file_deletions.length, 0, 'save() 后应自动排空此前未确认的清理队列');
+    assert.deepEqual(h.storageRemoveCalls, [['owner/q1.bin']]);
+    assert.equal(h.run('pendingDeletionRetry'), false);
+    assert.equal(h.get('memo-status').textContent, '已保存并同步。');
+
+    // 2. 永久删除备忘录时：读队列失败 -> 明确报"记录已删除，文件待清理"
+    h.ctx.failQueue = true;
+    await h.run('permanentDelete(notes[0])');
+    assert.equal(h.tables.memos.length, 0);
+    assert.equal(h.tables.memo_files.length, 0);
+    assert.equal(h.tables.memo_file_deletions.length, 1);
+    assert.equal(h.tables.memo_file_deletions[0].file_path, 'owner/q2.bin');
+    assert.match(h.get('memo-status').textContent, /记录已删除，文件待清理/);
+    assert.doesNotMatch(h.get('memo-status').textContent, /^已永久删除。$/);
+
+    // 即使当前编辑框有未保存草稿（dirty() 为 true），断网恢复 online 事件也要自动重试清理且不覆盖草稿
+    h.run('openEditor(null)');
+    h.get('note-body').value = '保持未保存草稿';
+    assert.equal(h.run('dirty()'), true);
+    h.ctx.failQueue = false;
+    await h.events.online();
+    assert.equal(h.get('note-body').value, '保持未保存草稿', 'online 重试清理不得覆盖未保存草稿');
+    assert.equal(h.tables.memo_file_deletions.length, 0, 'online 事件应自动排空待清理队列');
+    assert.deepEqual(h.storageRemoveCalls, [['owner/q1.bin'], ['owner/q2.bin']]);
+});
+
