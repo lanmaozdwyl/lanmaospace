@@ -175,7 +175,7 @@ test('sync-android-web.mjs 打包运行时与音频资源并排除服务端专�
             assert.ok(fs.existsSync(path.join(outDir, expected)), `缺少预期打包文件: ${expected}`);
         }
 
-        for (const excluded of ['_worker.js', '_headers', '_redirects', 'robots.txt', 'sitemap.xml']) {
+        for (const excluded of ['_worker.js', '_headers', '_redirects', '_routes.json', 'robots.txt', 'sitemap.xml']) {
             assert.equal(fs.existsSync(path.join(outDir, excluded)), false, `不应打包服务端文件: ${excluded}`);
         }
 

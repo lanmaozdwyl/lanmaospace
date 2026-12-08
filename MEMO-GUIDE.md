@@ -22,6 +22,8 @@ Edge / Chrome 支持直接写盘时按附件逐段处理；其他浏览器使用
 
 `supabase/memo-owner-security.sql` 限制三个备忘录表及 `memo-files` 桶只供指定店主 UID 使用，保留其他桶原有规则；原文件 20 MB 加密后多出的 16 字节也被纳入桶大小上限。
 
+`supabase/memo-safe-delete.sql` 新增待清理表 `memo_file_deletions` 与事务 RPC `memo_delete_note_atomic` / `memo_delete_file_atomic`：永久删除或删附件时，先在单次数据库事务中锁行核对密文版本并登记存储路径，再清理 Storage 文件；若遇跨设备更新冲突，会直接拒删且不触碰附件；若存储清理中断，队列记录会在下次同步自动重试清理。保存、置顶与回收站操作只做单条增量刷新，不再全表重拉重解密。
+
 2026-11-01 店主反馈已执行；agent 在本地 PostgreSQL 测试引擎验证了规则，但未用店主真实登录凭据独立验证线上权限。SQL 不影响访客注册、留言或商店。
 
 ## 验证

@@ -62,10 +62,10 @@ class Element {
     reset(){}focus(){}close(){this.open=false;}showModal(){this.open=true;}click(){this.clicked=true;}remove(){}
 }
 function context(options={}) {
-    const elements=new Map(),calls=[],events={};
+    const elements=new Map(),calls=[],events={},storageRemoveCalls=[];
     const get=id=>{if(!elements.has(id))elements.set(id,new Element(id));return elements.get(id);};
     const document={getElementById:get,createElement:()=>new Element(),body:new Element(),addEventListener:(e,fn)=>events[e]=fn};
-    const tables={memos:[],memo_files:[]};
+    const tables={memos:[],memo_files:[],memo_file_deletions:[]};
     const client={from(table){
         let action='select',body,filters=[];
         const q={select(){return q;},eq(k,v){filters.push([k,v]);return q;},order(){return q;},range(){return q;},maybeSingle(){q.single=true;return q;},
@@ -85,13 +85,42 @@ function context(options={}) {
                 return Promise.resolve({data,error:null}).then(resolve,reject);
             }
         };return q;
-    },storage:{from(){return{remove:async()=>({error:null})};}}};
+    },rpc:async(fn,args)=>{
+        calls.push({table:'rpc',action:fn,filters:[],body:args});
+        if(options.missingRpc===fn||options.missingRpc===true){
+            return {data:null,error:{code:'PGRST202',message:`Could not find the function public.${fn}`}};
+        }
+        if(fn==='memo_delete_note_atomic'){
+            const idx=tables.memos.findIndex(m=>m.id===args.p_note_id&&m.user_id==='owner'&&m.ciphertext===args.p_expected_ciphertext&&m.iv===args.p_expected_iv);
+            if(idx===-1)return {data:[{deleted:false,file_paths:[]}],error:null};
+            const matched=tables.memo_files.filter(f=>f.note_id===args.p_note_id&&f.user_id==='owner');
+            const paths=matched.map(f=>f.file_path);
+            for(const p of paths){
+                if(!tables.memo_file_deletions.some(d=>d.file_path===p)){
+                    tables.memo_file_deletions.push({id:'del-'+(tables.memo_file_deletions.length+1),user_id:'owner',file_path:p,created_at:'2026-01-01'});
+                }
+            }
+            tables.memos.splice(idx,1);
+            tables.memo_files=tables.memo_files.filter(f=>!(f.note_id===args.p_note_id&&f.user_id==='owner'));
+            return {data:[{deleted:true,file_paths:paths}],error:null};
+        }
+        if(fn==='memo_delete_file_atomic'){
+            const idx=tables.memo_files.findIndex(f=>f.id===args.p_file_id&&f.user_id==='owner');
+            if(idx===-1)return {data:[{deleted:false,removed_path:null}],error:null};
+            const [removed]=tables.memo_files.splice(idx,1);
+            if(!tables.memo_file_deletions.some(d=>d.file_path===removed.file_path)){
+                tables.memo_file_deletions.push({id:'del-'+(tables.memo_file_deletions.length+1),user_id:'owner',file_path:removed.file_path,created_at:'2026-01-01'});
+            }
+            return {data:[{deleted:true,removed_path:removed.file_path}],error:null};
+        }
+        return {data:null,error:Error('unexpected rpc: '+fn)};
+    },storage:{from(){return{remove:async paths=>{storageRemoveCalls.push([...paths]);if(options.failStorageRemove)return {error:Error('storage offline')};return {error:null};}};}}};
     const ctx=vm.createContext({...core,crypto,TextEncoder,TextDecoder,Uint8Array,Blob,File,URL,Map,Set,WeakMap,Date,Error,Number,JSON,Math,console:{error(){}},document,
         window:{LANMAO_MEMO_CONFIG:{ownerUid:'owner'},confirm:()=>options.confirm!==false,addEventListener:(e,fn)=>events[e]=fn},
         setTimeout:()=>0,setInterval:()=>0,clearTimeout:()=>0,clearInterval:()=>0,XMLHttpRequest:class{},fixtureKey:testKey,fixtureClient:client,fixtureSalt:core.b64(salt)});
     let source=readFileSync(root+'/memo.js','utf8').replace(/^import[\s\S]*?from '\.\/memo-core.mjs';/,'').replace(/^import .*from '\.\/lib\/supabase-client\.js';\r?\n/m,'').replace(/\ninit\(\);\s*$/,'');
     vm.runInContext(source,ctx);vm.runInContext("client=fixtureClient;user={id:'owner'};key=fixtureKey;vault={salt:fixtureSalt};operationEpoch=generation;show('app-panel');clearEditor();",ctx);
-    return {ctx,get,calls,events,tables,run:code=>vm.runInContext(code,ctx)};
+    return {ctx,get,calls,events,tables,storageRemoveCalls,run:code=>vm.runInContext(code,ctx)};
 }
 test('未保存提醒：编辑、新增附件、取消和离开保护',()=>{
     const h=context({confirm:false});h.run('openEditor(null)');assert.equal(h.run('dirty()'),false);
@@ -422,4 +451,85 @@ test('加密备忘录：可点击筛选标签胶囊与活跃标签云体系', as
     // 7. 回收站模式自动隐藏标签云
     h.run('viewTrash = true; render();');
     assert.equal(cloud.hidden, true, '回收站模式下标签云应隐藏');
+});
+
+test('永久删除遇到跨设备更新冲突时绝不触碰 Storage，原文与附件完整保留', async () => {
+    const h = context();
+    const cipherOld = await core.seal(testKey, { ...sample, trashedAt: '2026-12-01T00:00:00Z' });
+    const cipherNew = await core.seal(testKey, { ...sample, body: '另一台设备已更新', trashedAt: '2026-12-02T00:00:00Z' });
+    h.tables.memos.push({ id: 'n-conflict', user_id: 'owner', ...cipherNew, created_at: '2026-12-01', updated_at: '2026-12-02' });
+    h.tables.memo_files.push({ id: 'f-keep', user_id: 'owner', note_id: 'n-conflict', file_path: 'owner/keep.bin', name_ciphertext: cipherOld.ciphertext, name_iv: cipherOld.iv, file_iv: cipherOld.iv, mime_type: 'application/octet-stream', size_bytes: 10 });
+    h.ctx.staleRow = { id: 'n-conflict', user_id: 'owner', ...cipherOld, note: { ...sample, trashedAt: '2026-12-01T00:00:00Z' } };
+    h.run('editing = staleRow;');
+
+    await h.run('permanentDelete(staleRow)');
+    assert.equal(h.storageRemoveCalls.length, 0, '冲突时绝不能删除 Storage 文件');
+    assert.equal(h.tables.memos.length, 1, '冲突时正文记录必须保留');
+    assert.equal(h.tables.memo_files.length, 1, '冲突时附件记录必须保留');
+    assert.equal(h.tables.memo_file_deletions.length, 0);
+    assert.equal(h.get('conflict-panel').hidden, false);
+    assert.match(h.get('memo-status').textContent, /附件均未受影响/);
+});
+
+test('永久删除先事务删库登记队列，再清理 Storage；清理失败可在下次同步重试', async () => {
+    const h = context({ failStorageRemove: true });
+    const trashed = { ...sample, trashedAt: '2026-12-01T00:00:00Z' };
+    const cipher = await core.seal(testKey, trashed);
+    const nameCipher = await core.seal(testKey, { body: 'attach.bin' });
+    h.tables.memos.push({ id: 'n-del', user_id: 'owner', ...cipher, created_at: '2026-12-01', updated_at: '2026-12-01' });
+    h.tables.memo_files.push({ id: 'f-del', user_id: 'owner', note_id: 'n-del', file_path: 'owner/del.bin', name_ciphertext: nameCipher.ciphertext, name_iv: nameCipher.iv, file_iv: cipher.iv, mime_type: 'application/octet-stream', size_bytes: 12 });
+    await h.run('reload()');
+
+    await h.run('permanentDelete(notes[0])');
+    assert.equal(h.tables.memos.length, 0, '数据库备忘录应已原子删除');
+    assert.equal(h.tables.memo_files.length, 0, '数据库附件记录应已级联删除');
+    assert.equal(h.tables.memo_file_deletions.length, 1, 'Storage 清理失败后队列记录必须保留以便重试');
+    assert.equal(h.tables.memo_file_deletions[0].file_path, 'owner/del.bin');
+    assert.match(h.get('memo-status').textContent, /待清理/);
+
+    // 模拟下次同步时 Storage 恢复正常：reload 会自动排空残留删除队列
+    h.run("client.storage.from = () => ({ remove: async paths => { if (paths.includes('owner/del.bin')) return { error: null }; return { error: Error('bad') }; } });");
+    await h.run('reload()');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(h.tables.memo_file_deletions.length, 0, '同步后残留队列应被自动清理');
+});
+
+test('缺少 memo_delete_note_atomic RPC 时拒绝走旧版先删文件逻辑', async () => {
+    const h = context({ missingRpc: 'memo_delete_note_atomic' });
+    const cipher = await core.seal(testKey, sample);
+    h.tables.memos.push({ id: 'n-old-db', user_id: 'owner', ...cipher, created_at: '2026-12-01', updated_at: '2026-12-01' });
+    h.tables.memo_files.push({ id: 'f-old-db', user_id: 'owner', note_id: 'n-old-db', file_path: 'owner/safe.bin', name_ciphertext: cipher.ciphertext, name_iv: cipher.iv, file_iv: cipher.iv, mime_type: 'application/octet-stream', size_bytes: 8 });
+    h.ctx.targetRow = { id: 'n-old-db', user_id: 'owner', ...cipher, note: sample };
+
+    await h.run('permanentDelete(targetRow)');
+    assert.equal(h.storageRemoveCalls.length, 0);
+    assert.equal(h.tables.memos.length, 1);
+    assert.match(h.get('memo-status').textContent, /memo-safe-delete\.sql/);
+});
+
+test('置顶与单条保存只做增量更新：点置顶只写 1 条记录，不重新拉取两张表', async () => {
+    const h = context();
+    const cipher = await core.seal(testKey, { ...sample, pinned: false });
+    const fileName = await core.seal(testKey, { body: 'doc.pdf' });
+    h.tables.memos.push({ id: 'n-pin', user_id: 'owner', ...cipher, created_at: '2026-12-01', updated_at: '2026-12-01' });
+    h.tables.memo_files.push({ id: 'f-pin', user_id: 'owner', note_id: 'n-pin', file_path: 'owner/doc.pdf.bin', name_ciphertext: fileName.ciphertext, name_iv: fileName.iv, file_iv: cipher.iv, mime_type: 'application/pdf', size_bytes: 2048 });
+    await h.run('reload()');
+
+    h.calls.length = 0;
+    await h.run('changeNote(notes[0], { pinned: true })');
+    assert.deepEqual(h.calls.map(c => `${c.action}:${c.table}`), ['update:memos'], '置顶只能发出 1 次 memos UPDATE，不能重查 memos/memo_files');
+    assert.equal(h.run('notes[0].note.pinned'), true);
+    assert.match(h.get('memo-list').children[0].children[0].textContent, /^📌 /);
+
+    // 验证 save() 新增与带附件保存同样不做全表重查
+    h.calls.length = 0;
+    h.run("openEditor(null); uploadBytes = async () => {};");
+    h.get('note-title').value = '增量新建';
+    h.get('note-body').value = '无需全表刷新';
+    h.run("pending = [new File(['abc'], 'inc.txt', { type: 'text/plain' })];");
+    await h.run('save()');
+    assert.equal(h.calls.some(c => c.table === 'memos' && c.action === 'select' && !c.filters.some(([k]) => k === 'id')), false, 'save() 不得触发全表 SELECT memos');
+    assert.equal(h.calls.some(c => c.table === 'memo_files' && c.action === 'select' && !c.filters.some(([k]) => k === 'id')), false, 'save() 不得触发全表 SELECT memo_files');
+    assert.equal(h.run('notes.length'), 2);
+    assert.equal(h.run('files.length'), 2);
 });

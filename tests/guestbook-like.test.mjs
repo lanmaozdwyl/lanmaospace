@@ -83,20 +83,31 @@ class El {
     }
 }
 
-function fixture({ messages, likeState, likeError = null, setLikeError = null, session = { user: { id: 'guest' } }, reduceMotion = false }) {
+function fixture({ messages, likeState, likeError = null, setLikeError = null, session = { user: { id: 'guest' } }, reduceMotion = false, deferLike = false, submitError = null, submitResult = null }) {
     const ids = {};
     const calls = [];
     const animateCount = { value: 0 };
+    let resolveDeferredLike = null;
     const make = tag => { const el = new El(tag); return el; };
     const list = make('div');
     const status = make('p');
     ids.messagesList = list;
     ids.guestbookStatus = status;
     ids.messageForm = make('form');
+    ids.messageForm.reset = () => {
+        ids.name.value = '';
+        ids.email.value = '';
+        ids.message.value = '';
+    };
     ids.name = make('input');
     ids.email = make('input');
     ids.message = make('textarea');
     ids.guestbookCharCount = make('span');
+    ids.guestbookDraftNotice = make('p');
+    ids.guestbookRetryBtn = make('button');
+    const submitBtn = make('button');
+    submitBtn.type = 'submit';
+    ids.messageForm.querySelector = sel => sel === 'button[type="submit"]' ? submitBtn : null;
 
     const client = {
         auth: { getSession: async () => ({ data: { session } }) },
@@ -104,7 +115,10 @@ function fixture({ messages, likeState, likeError = null, setLikeError = null, s
         from: () => {
             const builder = { eq: () => builder, order: () => builder, limit: () => builder };
             builder.select = () => Promise.resolve({ data: messages, error: null });
-            builder.insert = () => Promise.resolve({ error: null });
+            builder.insert = (payload) => {
+                calls.push({ name: 'insert:guestbook_messages', args: payload });
+                return Promise.resolve({ error: null });
+            };
             return builder;
         },
         rpc: async (name, args) => {
@@ -113,12 +127,22 @@ function fixture({ messages, likeState, likeError = null, setLikeError = null, s
             calls.push({ name, args: { ...args } });
             if (name === 'guestbook_public_list') return { data: messages };
             if (name === 'guestbook_like_state') {
+                if (deferLike) {
+                    return await new Promise(resolve => {
+                        resolveDeferredLike = data => resolve({ data });
+                    });
+                }
                 if (likeError) throw new Error('function public.guestbook_like_state() does not exist');
                 return { data: likeState };
             }
             if (name === 'guestbook_set_like') {
                 if (setLikeError) throw new Error(setLikeError);
                 return { data: args.p_liked ? [{ like_count: 1, liked_by_me: true }] : [{ like_count: 0, liked_by_me: false }] };
+            }
+            if (name === 'guestbook_submit') {
+                const err = typeof submitError === 'function' ? submitError(args) : submitError;
+                if (err) return { data: null, error: err };
+                return { data: submitResult || [{ id: 'sub-1', created_at: '2026-12-08T00:00:00Z', deduplicated: false }], error: null };
             }
             throw new Error(`unexpected rpc ${name}`);
         }
@@ -162,7 +186,7 @@ function fixture({ messages, likeState, likeError = null, setLikeError = null, s
         ctx.animateCounter.value += 1;
         return { finish() {} };
     };
-    return { ids, list, status, calls, animateCount, logs, ctx };
+    return { ids, list, status, calls, animateCount, logs, ctx, store, resolveLike: data => resolveDeferredLike?.(data) };
 }
 
 async function boot(options) {
@@ -251,4 +275,72 @@ test('列表整体刷新用事件委托，不给每张卡片单独绑监听', as
     const f = await boot({ messages: MESSAGE, likeState: [{ id: 'm1', like_count: 1, liked_by_me: false }] });
     assert.ok(f.list.listeners.click?.length === 1, '消息列表上应当只有一个 click 委托');
     assert.equal(f.list.querySelector('.guestbook-like').listeners.click, undefined);
+});
+
+test('点赞接口慢时先渲染留言正文，点赞回来后再原位补挂按钮', async () => {
+    const f = await boot({ messages: MESSAGE, deferLike: true });
+    assert.ok(f.list.textContent.includes('第一条留言'), '点赞尚未返回时留言正文必须先行显示');
+    const cardBefore = f.list.children[0];
+    assert.equal(cardBefore.querySelector('.guestbook-like'), null, '点赞尚未返回时先不显示点赞按钮');
+
+    f.resolveLike([{ id: 'm1', like_count: 5, liked_by_me: true }]);
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(f.list.children[0], cardBefore, '补挂点赞按钮时必须原位更新，不能重建列表节点');
+    const btn = cardBefore.querySelector('.guestbook-like');
+    assert.ok(btn, '点赞返回后应原位补上按钮');
+    assert.equal(btn.querySelector('.guestbook-like-count').textContent, '5');
+    assert.equal(btn.attrs['aria-pressed'], 'true');
+});
+
+test('留言提交失败后重试复用同一提交编号，成功后清空并启用新编号；缺 RPC 时回退 insert', async () => {
+    let attempt = 0;
+    const f = await boot({
+        messages: MESSAGE,
+        likeState: [],
+        submitError: () => (++attempt === 1 ? { message: 'network timeout' } : null),
+        submitResult: [{ id: 'sub-99', created_at: '2026-12-08T00:00:00Z', deduplicated: true }],
+    });
+    f.ids.name.value = '小蓝';
+    f.ids.message.value = '弱网重试不重复';
+
+    await f.ids.messageForm.fire('submit', { preventDefault() {} });
+    const firstCall = f.calls.find(c => c.name === 'guestbook_submit');
+    assert.ok(firstCall?.args?.p_client_submission_id, '首次提交必须生成固定提交编号');
+    assert.equal(f.ids.guestbookRetryBtn.hidden, false);
+
+    // 点击重试按钮触发再次提交，必须复用完全相同的 p_client_submission_id
+    let retrySubmitPromise;
+    f.ids.messageForm.requestSubmit = () => {
+        retrySubmitPromise = f.ids.messageForm.fire('submit', { preventDefault() {} });
+    };
+    f.ids.guestbookRetryBtn.onclick();
+    await retrySubmitPromise;
+
+    const submitCalls = f.calls.filter(c => c.name === 'guestbook_submit');
+    assert.equal(submitCalls.length, 2);
+    assert.equal(submitCalls[1].args.p_client_submission_id, firstCall.args.p_client_submission_id, '同一份草稿重试必须沿用同一个提交编号');
+    assert.match(f.status.textContent, /留言已提交/);
+    assert.equal(f.store.has('lanmao_guestbook_draft_v1'), false, '提交成功后必须清除草稿及编号');
+
+    // 下一条新留言必须分配新编号（跳过 10s 节流仅用于测试验证）
+    f.ctx.Date = { now: () => 9999999999999 };
+    f.ids.name.value = '小蓝';
+    f.ids.message.value = '全新留言';
+    await f.ids.messageForm.fire('submit', { preventDefault() {} });
+    const thirdCall = f.calls.filter(c => c.name === 'guestbook_submit')[2];
+    assert.notEqual(thirdCall.args.p_client_submission_id, firstCall.args.p_client_submission_id, '新留言必须生成新编号');
+
+    // 若线上尚未执行 guestbook-idempotent-submit.sql，缺函数时自动回退原有 insert
+    const fFallback = await boot({
+        messages: MESSAGE,
+        likeState: [],
+        submitError: { code: 'PGRST202', message: 'Could not find the function public.guestbook_submit' },
+    });
+    fFallback.ids.name.value = '访客';
+    fFallback.ids.message.value = '回退测试';
+    await fFallback.ids.messageForm.fire('submit', { preventDefault() {} });
+    assert.ok(fFallback.calls.some(c => c.name === 'insert:guestbook_messages'), '缺少 guestbook_submit 时必须平滑回退到 insert');
+    assert.match(fFallback.status.textContent, /留言已提交/);
 });

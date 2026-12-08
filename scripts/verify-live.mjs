@@ -73,12 +73,17 @@ for (const [path, markers] of [
     ['space.html', ['space-form','member-list','post-list','edit-post-form','member-search-form','reports-panel','export-space','space-usage','toggle-member-block','blocks-panel']],
     ['profile.html', ['avatar-presets', 'avatar-upload', 'avatar-preview', 'data-header-avatar']],
     ['tools/', ['tools-search', 'data-filter="translate"', 'deepl.com/translator']],
+    ['study/', ['study-main', 'study-form', 'review-session', 'card-manager', 'focus-main-timer', 'ambient-master-play', 'study/study.js']],
 ]) await checkMarkers(path, markers);
 
 for (const path of [
     'memo.js', 'memo-core.mjs', 'memo.css', 'login.js', 'guestbook-admin.js',
     'lib/supabase-client.js', vendorFile,
     'tools/tools.js', 'tools/tools.css',
+    'study/study.js', 'study/study.css', 'study/helper.mjs', 'study/reviews.mjs', 'study/card-manager.mjs',
+    'lib/home-study.mjs', 'lib/study-plan.mjs', 'lib/study-backup.mjs', 'lib/review-cards.mjs',
+    'lib/ambient-mixer.mjs', 'lib/ambient-scenes.mjs', 'lib/ambient-session.mjs',
+    'lib/reader-scene.mjs', 'lib/reader-account.mjs', 'lib/reader-storage.mjs',
     'guestbook.js', 'auth-guard.js', 'profile.js', 'profile.css', 'lib/avatar.mjs', 'space.js', 'space.css', 'lib/space.mjs', 'lib/space-export.mjs', 'lib/account-security.mjs','lib/signout.mjs', 'account.js', 'script.js','style.css','mobile.css','mobile-nav.js','lib/theme.mjs','lib/viewport.mjs','motion.css','focus.js','lib/focus.mjs','ambient.js','reader-audio.js','reader-books.js','reader.js','reader.css','lib/ambient.mjs','audio/manifest.json','sw.js','manifest.json',
 ]) await checkHash(path);
 
@@ -118,6 +123,6 @@ if (stale.length) {
 } else if (unverified.length) {
     console.log(`INCONCLUSIVE: 已核对的部分全部一致，但 ${unverified.length} 项因网络没验完：${unverified.join(', ')}`);
 } else {
-    console.log('PASS: 正式站已加载本地版本的备忘录、商店与工具站资源。');
+    console.log('PASS: 正式站已加载本地版本的首页、阅读器、学习空间、备忘录与工具站资源。');
 }
 process.exitCode = ready ? 0 : 2;

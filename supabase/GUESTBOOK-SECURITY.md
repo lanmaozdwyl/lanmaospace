@@ -31,3 +31,10 @@
 - 点赞只能本人撤销：`set_like(false)` 只删 `user_id = auth.uid()` 那一行，别人的票动不了。
 - 重复点赞同一个 `(message_id, user_id)` 主键天然幂等；删除留言按外键 `on delete cascade` 连带清掉票，不留孤儿计数。
 
+## 幂等提交（2026-12-08）
+
+为避免弱网下留言已入库但响应丢失、点击“重试发送”造成重复插入：
+
+1. 在 Supabase SQL Editor 粘贴执行 `guestbook-idempotent-submit.sql`（可重复执行）：给 `guestbook_messages` 增加 `client_submission_id` 私有列与 `(user_id, client_submission_id)` 部分唯一索引，并提供 `security definer set search_path = ''` 函数 `guestbook_submit`。
+2. 再次执行 `guestbook-security-check.sql` 校验权限；若线上暂未跑此脚本，前端遇到函数缺失会自动回退原有 `insert`，不会阻断现有留言功能。
+

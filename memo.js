@@ -266,6 +266,64 @@ function syncStatus(visible) {
  }
  $('memo-sync-status').textContent=text||'尚未完成云端读取，请点击“同步云端”。';
 }
+function isMissingRpc(error,fnName) {
+ const msg=String(error?.message||'');
+ return error?.code==='PGRST202'||error?.code==='42883'||/Could not find the function|does not exist/i.test(msg)||(Boolean(fnName)&&msg.includes(fnName)&&msg.includes('not found'));
+}
+function updateUsage() {
+ $('memo-usage').textContent=syncSummary?.fileError
+  ?'附件列表暂不可用；正文仍可编辑。'
+  :'附件 '+size(files.reduce((n,f)=>n+f.size_bytes,0))+' · 闲置 10 分钟自动锁定';
+}
+function upsertLocalNote(savedRow) {
+ const idx=notes.findIndex(r=>r.id===savedRow.id);
+ if(idx>=0) notes[idx]=savedRow;
+ else {
+  notes.push(savedRow);
+  if(syncSummary) syncSummary.total++;
+ }
+ if(syncSummary) syncSummary.at=Date.now();
+ if(editing?.id===savedRow.id) editing=savedRow;
+}
+function upsertLocalFile(fileRow) {
+ const idx=files.findIndex(f=>f.id===fileRow.id);
+ if(idx>=0) files[idx]=fileRow;
+ else files.push(fileRow);
+ updateUsage();
+}
+function removeLocalNote(noteId) {
+ const idx=notes.findIndex(r=>r.id===noteId);
+ if(idx>=0) {
+  notes.splice(idx,1);
+  if(syncSummary&&syncSummary.total>0) syncSummary.total--;
+ }
+ files=files.filter(f=>f.note_id!==noteId);
+ if(syncSummary) syncSummary.at=Date.now();
+ updateUsage();
+}
+function removeLocalFile(fileId) {
+ const before=files.length;
+ files=files.filter(f=>f.id!==fileId);
+ if(files.length!==before) updateUsage();
+}
+async function drainPendingFileDeletions() {
+ if(!key||operationEpoch!==generation) return {remaining:0};
+ const {data,error}=await client.from('memo_file_deletions')
+  .select('id,file_path').eq('user_id',user.id).order('created_at').range(0,199);
+ if(error) return {remaining:0,unavailable:true,error};
+ assertActive();
+ if(!data?.length) return {remaining:0};
+ const removed=await client.storage.from(BUCKET).remove(data.map(r=>r.file_path));
+ assertActive();
+ if(removed.error) return {remaining:data.length,error:removed.error};
+ let remaining=0;
+ for(const item of data) {
+  const del=await client.from('memo_file_deletions').delete().eq('id',item.id).eq('user_id',user.id);
+  assertActive();
+  if(del.error) remaining++;
+ }
+ return {remaining};
+}
 async function reload() {
  const epoch=generation;let rawNotes;
  $('memo-sync-status').textContent='正在读取本账号的云端内容…';
@@ -279,8 +337,9 @@ async function reload() {
  if(epoch!==generation||!key)return;
  notes=result.decodedNotes;files=result.decodedFiles;
  syncProblem='';syncSummary={total:rawNotes.length,unreadableNotes:result.unreadableNotes,unreadableFiles:result.unreadableFiles,fileError,at:Date.now()};
- $('memo-usage').textContent=fileError?'附件列表暂不可用；正文仍可编辑。': '附件 '+size(files.reduce((n,f)=>n+f.size_bytes,0))+' · 闲置 10 分钟自动锁定';
+ updateUsage();
  render();renderPending();
+ if(epoch===generation&&key) drainPendingFileDeletions().catch(()=>{});
 }
 
 function button(text,fn) {
@@ -471,22 +530,34 @@ async function save(asCopy=false) {
         status('正在加密并同步…');
         try { editing=await writeNote(asCopy?null:editing,note); }
         catch(e) { if(e.conflict) $('conflict-panel').hidden=false; throw e; }
+        upsertLocalNote(editing);
         baseline=noteSnapshot(note); $('conflict-panel').hidden=true;
         const failed=[]; const queue=[...pending];
         for(let i=0;i<queue.length;i++) {
-            try { await uploadFile(editing.id,queue[i],undefined,p=>progress(p,`附件 ${i+1}/${queue.length}：${queue[i].name}`)); }
+            try {
+                const uploaded=await uploadFile(editing.id,queue[i],undefined,p=>progress(p,`附件 ${i+1}/${queue.length}：${queue[i].name}`));
+                if(uploaded) upsertLocalFile(uploaded);
+            }
             catch(e) { assertActive(); console.error(e); failed.push(queue[i]); }
         }
-        assertActive(); pending=failed; renderPending();
-        try { await reload(); } catch(e) { status('保存已完成，但列表刷新失败；请稍后刷新。'); return; }
-        if(failed.length) status(`正文已保存，${failed.length} 个附件失败。文件已保留，点“保存并同步”重试。`);
-        else { clearEditor(); status('已保存并同步。'); }
+        assertActive(); pending=failed;
+        if(failed.length) {
+            render(); renderPending();
+            status(`正文已保存，${failed.length} 个附件失败。文件已保留，点“保存并同步”重试。`);
+        } else {
+            clearEditor(); render(); status('已保存并同步。');
+        }
         progress(null);
     });
 }
 async function changeNote(row,patch) {
     if(!canLeave()) return;
-    await task(async()=>{await writeNote(row,{...row.note,...patch});clearEditor();await reload();status(patch.trashedAt?'已移入回收站，附件一并保留。':'已更新。');});
+    await task(async()=>{
+        const updated=await writeNote(row,{...row.note,...patch});
+        upsertLocalNote(updated);
+        clearEditor(); render();
+        status(patch.trashedAt?'已移入回收站，附件一并保留。':'已更新。');
+    });
 }
 function progress(value,label='') {
     if(value!==null&&!key)return;
@@ -522,10 +593,11 @@ async function uploadFile(noteId,file,id,onProgress) {
         uploadAttempts.set(file,attempt);
     }
     // 重试先检查已登记的文件，避免响应丢失导致重复上传。
-    const existing=await client.from('memo_files').select('id,file_path').eq('id',attempt.id).eq('user_id',user.id).maybeSingle();
+    const fileCols='id,note_id,file_path,name_ciphertext,name_iv,file_iv,mime_type,size_bytes';
+    const existing=await client.from('memo_files').select(fileCols).eq('id',attempt.id).eq('user_id',user.id).maybeSingle();
     if(existing.error) throw existing.error;
     assertActive();
-    if(existing.data) {uploadAttempts.delete(file);onProgress?.(100);return;}
+    if(existing.data) {uploadAttempts.delete(file);onProgress?.(100);return {...existing.data,name:file.name};}
     if(!attempt.uploaded) {
         try {await uploadBytes(attempt.path,new Blob([attempt.data],{type:'application/octet-stream'}),onProgress);}
         catch(error) {
@@ -539,18 +611,22 @@ async function uploadFile(noteId,file,id,onProgress) {
         attempt.uploaded=true; attempt.data=null;
     }
     assertActive();
-    const {error}=await client.from('memo_files').insert({id:attempt.id,user_id:user.id,note_id:noteId,file_path:attempt.path,name_ciphertext:attempt.name.ciphertext,name_iv:attempt.name.iv,file_iv:attempt.iv,mime_type:file.type||'application/octet-stream',size_bytes:file.size});
+    const meta={id:attempt.id,user_id:user.id,note_id:noteId,file_path:attempt.path,name_ciphertext:attempt.name.ciphertext,name_iv:attempt.name.iv,file_iv:attempt.iv,mime_type:file.type||'application/octet-stream',size_bytes:file.size};
+    const {error}=await client.from('memo_files').insert(meta);
     assertActive();
+    let stored=meta;
     if(error) {
-        const check=await client.from('memo_files').select('id,file_path').eq('id',attempt.id).eq('user_id',user.id).maybeSingle();
+        const check=await client.from('memo_files').select(fileCols).eq('id',attempt.id).eq('user_id',user.id).maybeSingle();
         assertActive();
         if(check.error||!check.data) throw Error('附件登记未确认；文件已保留，可直接重试。');
         if(check.data.file_path!==attempt.path) {
             const cleanup=await client.storage.from(BUCKET).remove([attempt.path]);
             if(cleanup.error) throw Error('恢复已存在，但临时附件清理失败，请检查存储后台。');
         }
+        stored=check.data;
     }
     uploadAttempts.delete(file);onProgress?.(100);
+    return {...stored,name:file.name};
 }
 
 async function fileBytes(file) {
@@ -575,22 +651,41 @@ async function preview(file) {
 async function deleteFile(file) {
     if(busy||!window.confirm('永久删除这个附件？建议先导出备份。')) return;
     await task(async()=>{
-        const removed=await client.storage.from(BUCKET).remove([file.file_path]); if(removed.error) throw Error('文件删除失败，记录保留，可重试。');
-        const result=await client.from('memo_files').delete().eq('id',file.id).eq('user_id',user.id).select('id');
-        if(result.error||isConflict(result.data)) throw Error('文件已删除，记录删除未确认；请刷新检查后重试。');
-        await reload(); status('附件已删除。');
+        const {data,error}=await client.rpc('memo_delete_file_atomic',{p_file_id:file.id});
+        assertActive();
+        if(error) {
+            if(isMissingRpc(error,'memo_delete_file_atomic')) throw Error('请先在 Supabase SQL Editor 运行 supabase/memo-safe-delete.sql，再删除附件。');
+            throw error;
+        }
+        const res=Array.isArray(data)?data[0]:data;
+        if(!res?.deleted) throw Error('附件记录不存在或已被其他设备删除，请刷新同步。');
+        removeLocalFile(file.id); render(); renderPending();
+        const drain=await drainPendingFileDeletions();
+        status(drain.remaining>0?'附件记录已删除，存储文件已加入待清理队列，下次同步将自动重试。':'附件已删除。');
     });
 }
 async function permanentDelete(row) {
     if(!canLeave()||!window.confirm('永久删除这条备忘录和附件？此操作无法撤销，请先备份。')) return;
     await task(async()=>{
-        // 先用条件更新声明版本，拒绝过期标签页的删除请求。
-        const claimed=await writeNote(row,row.note);
-        const {data,error}=await client.from('memo_files').select('file_path').eq('user_id',user.id).eq('note_id',row.id); if(error) throw error;
-        if(data.length) { const r=await client.storage.from(BUCKET).remove(data.map(f=>f.file_path)); if(r.error) throw Error('附件删除失败，备忘录记录保留，请刷新重试。'); }
-        const result=await client.from('memos').delete().eq('id',row.id).eq('user_id',user.id).eq('ciphertext',claimed.ciphertext).select('id');
-        if(result.error||isConflict(result.data)) throw Error('附件已处理，但备忘录删除未确认；请刷新检查。');
-        clearEditor(); await reload(); status('已永久删除。');
+        // 先在单次数据库事务中锁行核对版本并登记待删除存储路径，绝不先删 Storage 文件。
+        const {data,error}=await client.rpc('memo_delete_note_atomic',{
+            p_note_id:row.id,p_expected_ciphertext:row.ciphertext,p_expected_iv:row.iv
+        });
+        assertActive();
+        if(error) {
+            if(isMissingRpc(error,'memo_delete_note_atomic')) throw Error('请先在 Supabase SQL Editor 运行 supabase/memo-safe-delete.sql，再执行永久删除。');
+            throw error;
+        }
+        const res=Array.isArray(data)?data[0]:data;
+        if(!res?.deleted) {
+            if(editing?.id===row.id) $('conflict-panel').hidden=false;
+            const e=Error('另一台设备已修改或删除此条，已取消永久删除，附件均未受影响。');
+            e.conflict=true;
+            throw e;
+        }
+        removeLocalNote(row.id); clearEditor(); render(); renderPending();
+        const drain=await drainPendingFileDeletions();
+        status(drain.remaining>0?'备忘录已永久删除；部分存储文件已登记待清理，下次同步将自动重试。':'已永久删除。');
     });
 }
 

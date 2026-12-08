@@ -3,7 +3,7 @@ import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const SERVER_ONLY = new Set(['_worker.js', '_headers', '_redirects', 'robots.txt', 'sitemap.xml']);
+const SERVER_ONLY = new Set(['_worker.js', '_headers', '_redirects', '_routes.json', 'robots.txt', 'sitemap.xml']);
 
 function parseArgs(argv) {
     let outDir = join(root, 'android', 'app', 'build', 'generated', 'webAssets', 'web');

@@ -67,5 +67,38 @@ begin
     raise notice 'PASS: 点赞表不可直连，计数只经 security definer 函数暴露';
   end if;
 
+  -- 幂等提交部分单独一段：guestbook-idempotent-submit.sql 还没跑时只提示，不报 FAIL。
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'guestbook_messages'
+      and column_name = 'client_submission_id'
+  ) or to_regprocedure('public.guestbook_submit(text, text, text, uuid)') is null then
+    raise notice 'SKIP: 还没运行 guestbook-idempotent-submit.sql，幂等提交相关的检查跳过';
+  else
+    foreach r in array array['anon', 'authenticated'] loop
+      if has_column_privilege(r, 'public.guestbook_messages', 'client_submission_id', 'SELECT') then
+        raise exception 'FAIL: % can read private client_submission_id column', r;
+      end if;
+    end loop;
+    if has_function_privilege('anon', 'public.guestbook_submit(text, text, text, uuid)', 'EXECUTE') then
+      raise exception 'FAIL: anonymous visitor can call guestbook_submit';
+    end if;
+    if not has_function_privilege('authenticated', 'public.guestbook_submit(text, text, text, uuid)', 'EXECUTE') then
+      raise exception 'FAIL: signed-in visitor cannot call guestbook_submit';
+    end if;
+    if exists (
+      select 1 from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public'
+        and p.proname = 'guestbook_submit'
+        and (p.prosecdef = false
+             or not exists (select 1 from unnest(p.proconfig) c where c like 'search_path=%'))
+    ) then
+      raise exception 'FAIL: guestbook_submit 缺 security definer 或没钉住 search_path';
+    end if;
+    raise notice 'PASS: 幂等提交编号列对外不可读，guestbook_submit 权限与 search_path 正常';
+  end if;
+
   raise notice 'PASS: column permissions and RLS enabled; still test submission and approval with a visitor account';
 end $$;

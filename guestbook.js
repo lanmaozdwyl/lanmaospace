@@ -12,6 +12,7 @@ import { avatarDisplay, avatarPublicUrl, fallbackAvatarDisplay } from './lib/ava
 
 let supabase = null;
 let lastSubmitAt = 0;
+let loadEpoch = 0;
 // 点赞状态按留言 id 索引；guestbook-likes.sql 还没跑时 likesAvailable 会被置 false，
 // 整条列表照常显示，只是不出现点赞按钮（不是报错，也不是点了没反应）。
 const likeIndex = new Map();
@@ -139,6 +140,7 @@ function renderMessages(messages) {
         const display = avatarDisplay(item) || fallbackAvatarDisplay(item.name || "");
         const row = document.createElement("div");
         row.className = "message-item";
+        row.dataset.messageId = item.id;
         const avatar = document.createElement("div");
         avatar.className = "message-avatar";
         if (display.type === "image") {
@@ -177,42 +179,84 @@ function renderMessages(messages) {
     }
 }
 
+function hydrateLikeButtons() {
+    const list = document.getElementById("messagesList");
+    if (!list) return;
+    for (const row of list.children || []) {
+        const id = row.dataset?.messageId;
+        if (!id) continue;
+        const content = row.querySelector?.(".message-content");
+        if (!content) continue;
+        const existingActions = content.querySelector?.(".message-actions");
+        const button = renderLikeButton({ id });
+        if (!button) {
+            existingActions?.remove?.();
+            continue;
+        }
+        if (existingActions) {
+            existingActions.replaceChildren(button);
+        } else {
+            const actions = document.createElement("div");
+            actions.className = "message-actions";
+            actions.append(button);
+            content.append(actions);
+        }
+    }
+}
+
 async function loadMessages() {
     const list = document.getElementById("messagesList");
     if (!list) return;
+    const epoch = ++loadEpoch;
+    const likePromise = loadLikeState();
+    let rows = null;
     // 首选公开列表函数：只返回已通过审核的留言 + 头像，不暴露 user_id / 邮箱。
     // 函数还没建好（avatars.sql 未运行）时回退直接查表，头像用默认 emoji。
     try {
         const { data, error } = await supabase.rpc("guestbook_public_list");
         if (error) throw error;
-        await loadLikeState();
-        renderMessages(data || []);
-        return;
+        rows = data || [];
     } catch (error) {
         console.error("guestbook_public_list unavailable, falling back to table select", error);
+        try {
+            const { data, error: selectError } = await supabase
+                .from("guestbook_messages")
+                .select("id, name, message, created_at")
+                .eq("approved", true)
+                .order("created_at", { ascending: false })
+                .limit(50);
+            if (selectError) throw selectError;
+            rows = data || [];
+        } catch (fallbackError) {
+            console.error(fallbackError);
+            if (epoch !== loadEpoch) return;
+            list.replaceChildren();
+            const note = document.createElement("p");
+            note.className = "guestbook-empty";
+            note.textContent = "留言列表暂时读不出来，请刷新后再试；如果是刚上线，请店主先在 Supabase 运行 guestbook.sql。";
+            list.append(note);
+            return;
+        }
     }
-    try {
-        const { data, error } = await supabase
-            .from("guestbook_messages")
-            .select("id, name, message, created_at")
-            .eq("approved", true)
-            .order("created_at", { ascending: false })
-            .limit(50);
-        if (error) throw error;
-        // 回退查表时列表里没有头像字段，但 id 是对的，点赞状态照样能并上去。
-        await loadLikeState();
-        renderMessages(data || []);
-    } catch (error) {
-        console.error(error);
-        list.replaceChildren();
-        const note = document.createElement("p");
-        note.className = "guestbook-empty";
-        note.textContent = "留言列表暂时读不出来，请刷新后再试；如果是刚上线，请店主先在 Supabase 运行 guestbook.sql。";
-        list.append(note);
-    }
+    if (epoch !== loadEpoch) return;
+    renderMessages(rows);
+    likePromise.then(() => {
+        if (epoch === loadEpoch) hydrateLikeButtons();
+    });
 }
 
 const STORAGE_KEY_GUESTBOOK_DRAFT = 'lanmao_guestbook_draft_v1';
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function createSubmissionId() {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+        return crypto.randomUUID();
+    }
+    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+        const r = (Math.random() * 16) | 0;
+        return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+    });
+}
 
 function initGuestbookEnhancements() {
     const nameInput = document.getElementById("name");
@@ -222,6 +266,7 @@ function initGuestbookEnhancements() {
     const draftNotice = document.getElementById("guestbookDraftNotice");
     const retryBtn = document.getElementById("guestbookRetryBtn");
     const quickTags = document.querySelectorAll(".quick-tag-pill");
+    let draftSubmissionId = null;
 
     function updateCharCount() {
         if (!messageInput || !countEl) return;
@@ -229,6 +274,11 @@ function initGuestbookEnhancements() {
         countEl.textContent = `${len} / 2000`;
         countEl.classList.toggle("near-limit", len >= 1900 && len <= 2000);
         countEl.classList.toggle("over-limit", len > 2000);
+    }
+
+    function getSubmissionId() {
+        if (!draftSubmissionId) draftSubmissionId = createSubmissionId();
+        return draftSubmissionId;
     }
 
     function saveDraft() {
@@ -241,10 +291,12 @@ function initGuestbookEnhancements() {
                     name: nameVal,
                     email: emailVal,
                     message: msgVal,
+                    submissionId: getSubmissionId(),
                     savedAt: Date.now()
                 };
                 localStorage.setItem(STORAGE_KEY_GUESTBOOK_DRAFT, JSON.stringify(payload));
             } else {
+                draftSubmissionId = null;
                 localStorage.removeItem(STORAGE_KEY_GUESTBOOK_DRAFT);
             }
         } catch (_) {}
@@ -252,6 +304,7 @@ function initGuestbookEnhancements() {
 
     function clearDraft() {
         try {
+            draftSubmissionId = null;
             localStorage.removeItem(STORAGE_KEY_GUESTBOOK_DRAFT);
             if (draftNotice) draftNotice.hidden = true;
             if (retryBtn) retryBtn.hidden = true;
@@ -264,6 +317,9 @@ function initGuestbookEnhancements() {
             if (!raw) return;
             const draft = JSON.parse(raw);
             if (!draft || typeof draft !== "object") return;
+            if (typeof draft.submissionId === "string" && UUID_RE.test(draft.submissionId)) {
+                draftSubmissionId = draft.submissionId;
+            }
             let restored = false;
             if (draft.name && nameInput && !nameInput.value) {
                 nameInput.value = draft.name;
@@ -316,13 +372,13 @@ function initGuestbookEnhancements() {
         });
     });
 
-    return { updateCharCount, saveDraft, clearDraft };
+    return { updateCharCount, saveDraft, clearDraft, getSubmissionId };
 }
 
 async function init() {
     const form = document.getElementById("messageForm");
     if (!form) return;
-    const { updateCharCount, saveDraft, clearDraft } = initGuestbookEnhancements();
+    const { updateCharCount, saveDraft, clearDraft, getSubmissionId } = initGuestbookEnhancements();
     if (!isConfigured()) {
         setStatus("留言功能还没接好，请稍后再试。");
         return;
@@ -400,6 +456,7 @@ async function init() {
         if (button) button.disabled = true;
         if (retryBtn) retryBtn.hidden = true;
         setStatus("正在提交…");
+        const submissionId = getSubmissionId();
         saveDraft();
         try {
             const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
@@ -409,13 +466,31 @@ async function init() {
                 window.location.replace(`login.html?next=${encodeURIComponent(window.location.pathname)}`);
                 return;
             }
-            const { error } = await supabase.from("guestbook_messages").insert({
-                user_id: sessionData.session.user.id,
-                name,
-                email: email || null,
-                message
-            });
-            if (error) throw error;
+            let submitError = null;
+            try {
+                const { error } = await supabase.rpc("guestbook_submit", {
+                    p_name: name,
+                    p_email: email || null,
+                    p_message: message,
+                    p_client_submission_id: submissionId
+                });
+                submitError = error || null;
+            } catch (err) {
+                submitError = err;
+            }
+            if (submitError) {
+                const msg = String(submitError.message || "");
+                const missingRpc = submitError.code === "PGRST202" || submitError.code === "42883"
+                    || /guestbook_submit|Could not find the function|does not exist/i.test(msg);
+                if (!missingRpc) throw submitError;
+                const { error: insertError } = await supabase.from("guestbook_messages").insert({
+                    user_id: sessionData.session.user.id,
+                    name,
+                    email: email || null,
+                    message
+                });
+                if (insertError) throw insertError;
+            }
             lastSubmitAt = Date.now();
             clearDraft();
             form.reset();

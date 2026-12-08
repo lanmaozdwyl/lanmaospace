@@ -260,5 +260,67 @@ try {
  await db.exec(readFileSync(root+'/supabase/space-blocks.sql','utf8'));
  await db.exec(checkBlock);checks++;
 
- console.log(`PASS ${checks} PostgreSQL checks: owner CRUD, visitor isolation, storage isolation, CAS conflict, guestbook moderation/privacy, avatar row/storage isolation, idempotent migration, schema self-check`);
+ // 备忘录事务安全永久删除（memo-safe-delete.sql）：先版本核对与队列登记，再清理存储。
+ await db.exec('reset role');
+ const safeDeleteSQL=readFileSync(root+'/supabase/memo-safe-delete.sql','utf8');
+ await db.exec(safeDeleteSQL);await db.exec(safeDeleteSQL);checks++;
+ await as('authenticated',owner);
+ const safeNote=(await allowed('insert into public.memos(user_id,ciphertext,iv) values($1,$2,$3) returning id',[owner,'safe-v1','safe-iv'])).rows[0].id;
+ const safeFile=(await allowed('insert into public.memo_files(user_id,note_id,file_path,name_ciphertext,name_iv,file_iv,size_bytes) values($1,$2,$3,$4,$5,$6,42) returning id',[owner,safeNote,owner+'/safe-1.bin','nm','iv','iv'])).rows[0].id;
+ const singleFile=(await allowed('insert into public.memo_files(user_id,note_id,file_path,name_ciphertext,name_iv,file_iv,size_bytes) values($1,$2,$3,$4,$5,$6,7) returning id',[owner,safeNote,owner+'/safe-single.bin','nm2','iv','iv'])).rows[0].id;
+ await as('anon','');
+ await denied('select * from public.memo_file_deletions');
+ await denied('select * from public.memo_delete_note_atomic($1,$2,$3)',[safeNote,'safe-v1','safe-iv']);
+ await denied('select * from public.memo_delete_file_atomic($1)',[singleFile]);
+ await as('authenticated',guest);
+ assert.equal((await allowed('select * from public.memo_file_deletions')).rows.length,0);
+ await denied('insert into public.memo_file_deletions(user_id,file_path) values($1,$2)',[guest,guest+'/x.bin']);
+ await denied('select * from public.memo_delete_note_atomic($1,$2,$3)',[safeNote,'safe-v1','safe-iv']);
+ await denied('select * from public.memo_delete_file_atomic($1)',[singleFile]);
+ await as('authenticated',owner);
+ // 单附件原子删除并入队
+ const delFileRes=(await allowed('select * from public.memo_delete_file_atomic($1)',[singleFile])).rows[0];
+ assert.equal(delFileRes.deleted,true);assert.equal(delFileRes.removed_path,owner+'/safe-single.bin');
+ assert.equal((await allowed('select file_path from public.memo_file_deletions where file_path=$1',[owner+'/safe-single.bin'])).rows.length,1);
+ await allowed('delete from public.memo_file_deletions where file_path=$1',[owner+'/safe-single.bin']);
+ // 跨设备版本冲突：返回 deleted=false，备忘录、附件与队列均保持不变
+ const staleDel=(await allowed('select * from public.memo_delete_note_atomic($1,$2,$3)',[safeNote,'stale-cipher','safe-iv'])).rows[0];
+ assert.equal(staleDel.deleted,false);assert.equal(staleDel.file_paths.length,0);
+ assert.equal((await allowed('select id from public.memos where id=$1',[safeNote])).rows.length,1);
+ assert.equal((await allowed('select id from public.memo_files where id=$1',[safeFile])).rows.length,1);
+ assert.equal((await allowed('select id from public.memo_file_deletions')).rows.length,0);
+ // 版本匹配：事务内登记附件路径并级联删除 memos 与 memo_files
+ const okDel=(await allowed('select * from public.memo_delete_note_atomic($1,$2,$3)',[safeNote,'safe-v1','safe-iv'])).rows[0];
+ assert.equal(okDel.deleted,true);assert.deepEqual(okDel.file_paths,[owner+'/safe-1.bin']);
+ assert.equal((await allowed('select id from public.memos where id=$1',[safeNote])).rows.length,0);
+ assert.equal((await allowed('select id from public.memo_files where id=$1',[safeFile])).rows.length,0);
+ assert.equal((await allowed('select file_path from public.memo_file_deletions')).rows[0].file_path,owner+'/safe-1.bin');
+ await allowed('delete from public.memo_file_deletions where file_path=$1',[owner+'/safe-1.bin']);
+
+ // 留言板幂等提交（guestbook-idempotent-submit.sql）+ 安全自检回归
+ await db.exec('reset role');
+ const idempotentSQL=readFileSync(root+'/supabase/guestbook-idempotent-submit.sql','utf8');
+ await db.exec(idempotentSQL);await db.exec(idempotentSQL);checks++;
+ const subUuid='11111111-2222-4333-8444-555555555555';
+ await as('anon','');
+ await denied('select client_submission_id from public.guestbook_messages');
+ await denied('select * from public.guestbook_submit($1,$2,$3,$4)',['anon',null,'bad',subUuid]);
+ await as('authenticated',guest);
+ await denied('select client_submission_id from public.guestbook_messages');
+ const firstSub=(await allowed('select * from public.guestbook_submit($1,$2,$3,$4)',['访客','g@example.invalid','弱网只入库一次',subUuid])).rows[0];
+ assert.equal(firstSub.deduplicated,false);
+ const retrySub=(await allowed('select * from public.guestbook_submit($1,$2,$3,$4)',['访客','g@example.invalid','弱网只入库一次',subUuid])).rows[0];
+ assert.equal(retrySub.deduplicated,true);assert.equal(retrySub.id,firstSub.id);
+ await db.exec('reset role');
+ assert.equal((await db.query('select count(*)::int as n from public.guestbook_messages where client_submission_id=$1',[subUuid])).rows[0].n,1);checks++;
+ await db.exec(likeCheck);checks++;
+ await db.exec('grant execute on function public.guestbook_submit(text, text, text, uuid) to anon');
+ await assert.rejects(db.exec(likeCheck),/guestbook_submit/,'体检没抓到"anon 可调用 guestbook_submit"');checks++;
+ await db.exec('revoke execute on function public.guestbook_submit(text, text, text, uuid) from anon');
+ await db.exec('grant select (client_submission_id) on public.guestbook_messages to authenticated');
+ await assert.rejects(db.exec(likeCheck),/client_submission_id/,'体检没抓到"client_submission_id 对访客可读"');checks++;
+ await db.exec('revoke select (client_submission_id) on public.guestbook_messages from authenticated');
+ await db.exec(likeCheck);checks++;
+
+ console.log(`PASS ${checks} PostgreSQL checks: owner CRUD, visitor isolation, storage isolation, CAS conflict, atomic memo delete, guestbook moderation/idempotency/privacy, avatar row/storage isolation, idempotent migration, schema self-check`);
 } finally {await db.close();}
