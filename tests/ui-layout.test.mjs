@@ -81,7 +81,6 @@ test('全站 Spotlight 搜索：快捷清空、深度工具与 FAQ 索引、别�
     // 3. JS 逻辑与索引完整性
     assert(scriptJs.includes('initSpotlight'), '需包含 Spotlight 初始化模块');
     assert(scriptJs.includes('tools/index.html'), '需深度收录蓝昴工具箱总入口');
-    assert(scriptJs.includes('faq.html'), '需深度收录常见问题 FAQ 帮助入口');
     assert(scriptJs.includes('deepl.com'), '需包含 DeepL 翻译实用工具');
     assert(scriptJs.includes('overleaf.com'), '需包含 Overleaf 学术协作工具');
     assert(scriptJs.includes('zotero.org'), '需包含 Zotero 文献管理工具');
@@ -93,8 +92,9 @@ test('全站 Spotlight 搜索：快捷清空、深度工具与 FAQ 索引、别�
     assert(scriptJs.includes('keywords:'), '需支持拼音/英文/别名关键字跨维度检索');
     assert(scriptJs.includes('spotlight-suggest-btn'), '空状态需渲染交互式推荐关键词胶囊');
 
-    // 4. 业务边界安全：未上线的商店页面严禁出现在搜索索引中
-    assert(!scriptJs.includes("url: 'store.html'"), '未上线的商店严禁收录至全站 Spotlight 搜索索引');
+    // 4. 业务边界安全：已拆分为独立站点的商店与 FAQ 严禁出现在主站搜索索引中
+    assert(!scriptJs.includes("url: 'store.html'"), '独立商店严禁收录至主站 Spotlight 搜索索引');
+    assert(!scriptJs.includes("url: 'faq.html'"), '独立商店 FAQ 严禁收录至主站 Spotlight 搜索索引');
 });
 
 test('全站深色模式：配置 color-scheme dark，统一移动端夜间原生滚动条与弹窗磨砂遮罩', async () => {

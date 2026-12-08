@@ -75,22 +75,10 @@
 /space
   Cache-Control: no-cache
 
-/store.html
-  Cache-Control: no-cache
-
-/store
-  Cache-Control: no-cache
-
 /account.html
   Cache-Control: no-cache
 
 /account
-  Cache-Control: no-cache
-
-/faq.html
-  Cache-Control: no-cache
-
-/faq
   Cache-Control: no-cache
 
 /tools/

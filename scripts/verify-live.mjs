@@ -66,11 +66,9 @@ async function checkHash(path) {
 
 for (const [path, markers] of [
     ['memo.html', ['backup-panel', 'conflict-panel', 'preview-dialog', 'memo-sync-status', 'clear-search-button']],
-    ['store.html', ['catalog-error', 'catalog-retry', 'detail-metadata', 'id="search"', 'id="products"']],
     ['reader.html', ['reader-audio-panel','reader-audio-select','reader-audio.js']],
     ['index.html', ['spotlight-close', 'guestbookStatus', 'home-simple', 'home-account', 'home-primary-action', 'ambient-credits', 'data-sound="forest"', 'ambient.js']],
     ['login.html', ['login-form', 'login-panel', 'recovery-form']],
-    ['faq.html', ['faq-purchase','faq-warranty','faq-account','faq-contact']],
     ['account.html', ['account-reset-password','account-signout-all','account-actions']],
     ['space.html', ['space-form','member-list','post-list','edit-post-form','member-search-form','reports-panel','export-space','space-usage','toggle-member-block','blocks-panel']],
     ['profile.html', ['avatar-presets', 'avatar-upload', 'avatar-preview', 'data-header-avatar']],
@@ -80,8 +78,8 @@ for (const [path, markers] of [
 for (const path of [
     'memo.js', 'memo-core.mjs', 'memo.css', 'login.js', 'guestbook-admin.js',
     'lib/supabase-client.js', vendorFile,
-    'store.js', 'lib/catalog.mjs', 'tools/tools.js', 'tools/tools.css',
-    'guestbook.js', 'auth-guard.js', 'profile.js', 'profile.css', 'lib/avatar.mjs', 'faq.css', 'store.css', 'space.js', 'space.css', 'lib/space.mjs', 'lib/space-export.mjs', 'lib/account-security.mjs','lib/signout.mjs', 'account.js', 'script.js','style.css','mobile.css','mobile-nav.js','lib/theme.mjs','lib/viewport.mjs','motion.css','focus.js','lib/focus.mjs','ambient.js','reader-audio.js','reader-books.js','reader.js','reader.css','lib/ambient.mjs','audio/manifest.json','sw.js','manifest.json',
+    'tools/tools.js', 'tools/tools.css',
+    'guestbook.js', 'auth-guard.js', 'profile.js', 'profile.css', 'lib/avatar.mjs', 'space.js', 'space.css', 'lib/space.mjs', 'lib/space-export.mjs', 'lib/account-security.mjs','lib/signout.mjs', 'account.js', 'script.js','style.css','mobile.css','mobile-nav.js','lib/theme.mjs','lib/viewport.mjs','motion.css','focus.js','lib/focus.mjs','ambient.js','reader-audio.js','reader-books.js','reader.js','reader.css','lib/ambient.mjs','audio/manifest.json','sw.js','manifest.json',
 ]) await checkHash(path);
 
 // 自托管声音逐字节验收，避免只有按钮上线而音频漏发或返回 HTML。
@@ -96,38 +94,6 @@ for (const track of JSON.parse(await localText('audio/manifest.json'))) {
         ready &&= match;
     } catch (error) { ready = false; unverified.push(track.file); console.log(`${track.file}: REQUEST_FAILED (${error.name})，已重试 ${TIMEOUTS.length} 次`); }
 }
-
-// 商品目录：结构比对（名称、分类、价格顺序一致），不把字节差异当成内容不一致。
-try {
-    const local = JSON.parse(await localText('products.json'));
-    const response = await fetchText('products.json');
-    if (!response.ok) { console.log(`products.json: HTTP ${response.status}`); ready = false; stale.push('products.json'); }
-    else {
-        const remote = await response.json();
-        const same = Array.isArray(remote) && remote.length === local.length &&
-            remote.every((item, i) => item.name === local[i].name && item.category === local[i].category && item.price === local[i].price);
-        console.log(`products.json: HTTP ${response.status}, ${same ? `MATCH (${local.length} items)` : 'OLD_OR_DIFFERENT'}${noteRedirect('products.json', response)}`);
-        if (!same) stale.push('products.json');
-        ready &&= same;
-    }
-} catch (error) { ready = false; unverified.push('products.json'); console.log(`products.json: REQUEST_FAILED (${error.name})，已重试 ${TIMEOUTS.length} 次`); }
-
-// 商品图片：只核验可访问、类型为图片、有内容，并记录大小供性能核对；不转换、不重绘。
-try {
-    const local = JSON.parse(await localText('products.json'));
-    const images = [...new Set(local.filter(item => item.image).map(item => item.image))];
-    for (const image of images) {
-        try {
-            const response = await fetchText(image);
-            const buffer = response.ok ? await response.arrayBuffer() : null;
-            const type = response.headers.get('content-type') || '';
-            const ok = response.ok && type.startsWith('image/') && buffer && buffer.byteLength > 0;
-            console.log(`${image}: HTTP ${response.status}, ${type || 'no-type'}, ${buffer ? (buffer.byteLength / 1024).toFixed(0) + ' KB' : 'no-body'}, ${ok ? 'OK' : 'CHECK'}`);
-            if (!ok) stale.push(image);
-            ready &&= ok;
-        } catch (error) { ready = false; unverified.push(image); console.log(`${image}: REQUEST_FAILED (${error.name})，已重试 ${TIMEOUTS.length} 次`); }
-    }
-} catch (error) { ready = false; unverified.push('商品图片清单'); console.log(`product images: REQUEST_FAILED (${error.name})`); }
 
 // 顺手把两条安全边界也在正式站上验一遍：CSP 的 script-src 只放行 'self' 才算真的
 // 甩掉了第三方脚本源；自托管 SDK 必须按 JS 类型返回，类型不对浏览器直接拒绝执行。

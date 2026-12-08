@@ -11,7 +11,7 @@ test('学习空间登录后回到计划或声音位置',()=>{for(const route of 
 test('外部网址和协议相对网址不能作为回跳目标',()=>{for(const raw of ['https://evil.invalid/profile','//evil.invalid/profile','javascript:alert(1)'])assert.equal(next(raw),'index.html');});
 test('未知站内路径与缺失回跳参数返回首页',()=>{assert.equal(next('/unknown'),'index.html');assert.equal(next(''),'index.html');});
 
-test('FAQ 页面登录后保留原目标与锚点',()=>{assert.equal(next('/faq'),'/faq');assert.equal(next('/faq.html#faq-warranty'),'/faq.html#faq-warranty');});
+test('已拆分独立的商店与 FAQ 路径不再作为主站回跳目标',()=>{for(const raw of ['/store','/store.html','/faq','/faq.html'])assert.equal(next(raw),'index.html');});
 
 test('个人空间链接登录后保留目标成员',()=>{assert.equal(next('/space.html?user=00000000-0000-4000-8000-000000000001'),'/space.html?user=00000000-0000-4000-8000-000000000001');assert.equal(next('/space'),'/space');});
 

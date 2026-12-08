@@ -5,8 +5,6 @@ export const TESTS = [
     'tests/reader-storage.test.mjs',
     'tests/memo.test.mjs',
     'tests/guestbook-admin.test.mjs',
-    'tests/catalog.test.mjs',
-    'tests/store.test.mjs',
     'tests/avatar.test.mjs',
     'tests/tools.test.mjs',
     'tests/login-next.test.mjs',

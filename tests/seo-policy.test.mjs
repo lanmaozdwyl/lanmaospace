@@ -59,9 +59,8 @@ test('robots.txt 不得 Disallow 带 noindex 的页面：禁抓会让声明失�
     }
 });
 
-test('数据文件与 relay 接口不进爬虫：这些不是内容，抓了只白打上游', () => {
+test('relay 接口不进爬虫：这些不是内容，抓了只白打上游', () => {
     assert.ok(disallows.includes('/sbproxy'), '/sbproxy 前端已不调用，仍要挡住爬虫');
-    assert.ok(disallows.includes('/products.json'), '商店数据当前不上线，不该被抓');
 });
 
 test('sitemap 只列可索引页面，且一个都不能漏', () => {

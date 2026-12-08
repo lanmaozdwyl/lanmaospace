@@ -15,10 +15,8 @@ function scan(dir) {
     const path=join(dir,name);
     if(statSync(path).isDirectory())scan(path);
     else if(/\.(m?js)$/.test(name))run(['--check',path]);
-    else if(name==='products.json')JSON.parse(readFileSync(path,'utf8'));
   }
 }
 scan(root);
-run(['scripts/price-store.mjs','--check']);
 run(['--test',...TESTS]);
-console.log('PASS: JavaScript syntax, product JSON and memo regression tests');
+console.log('PASS: JavaScript syntax and regression tests');

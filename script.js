@@ -102,7 +102,6 @@ if ('IntersectionObserver' in window) {
         { title: '成员空间 · 个人主页与动态', category: '个人', url: 'space.html', icon: '🪐', keywords: 'space kongjian 社区 动态 广场' },
         { title: '店主备忘录 · 加密私人笔记', category: '个人', url: 'memo.html', icon: '📝', keywords: 'memo biji 笔记 备忘录 密码' },
         { title: '账号安全 · 密码与登录管理', category: '个人', url: 'account.html', icon: '🛡️', keywords: 'account zhanghao mima 密码 安全 邮箱 修改密码' },
-        { title: '常见问题 FAQ · 流程与售后说明', category: '帮助', url: 'faq.html', icon: '❓', keywords: 'faq wenti bangzhu 帮助 疑问 售后 流程' },
         { title: '留言板 · 交流与反馈', category: '交流', url: '#contact', icon: '💬', keywords: 'contact liuyan 反馈 留言 建议' },
         { title: '设置头像 · 自定义个人形象', category: '个人', url: 'profile.html', icon: '👤', keywords: 'profile touxiang 头像 资料' },
         { title: '下载安卓客户端 · 原生轻快体验', category: '客户端', url: '/lanmaospace.apk', icon: '📱', keywords: 'apk app android yingyong 安卓 手机端 下载' },
