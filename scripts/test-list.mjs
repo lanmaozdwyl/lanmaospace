@@ -15,6 +15,7 @@ export const TESTS = [
     'tests/focus.test.mjs',
     'tests/mobile.test.mjs',
     'tests/android-export.test.mjs',
+    'tests/android-native-bridge.test.mjs',
     'tests/ambient.test.mjs',
     'tests/signout.test.mjs',
     'tests/reader.test.mjs',

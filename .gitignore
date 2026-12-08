@@ -1,5 +1,9 @@
 dist/
 node_modules/
+android/build/
+android/app/build/
+android/.gradle/
+android/app/src/main/assets/web/
 
 # Signing material must never enter source control.
 *.jks

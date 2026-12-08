@@ -1,0 +1,255 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import vm from 'node:vm';
+import {spawnSync} from 'node:child_process';
+
+const root = new URL('../', import.meta.url);
+const read = rel => fs.readFileSync(new URL(rel, root), 'utf8');
+
+function createBridgeFixture({darkAttr = '', mediaDark = false, computedBg = '', initialState = null} = {}) {
+    const sent = [];
+    const windowListeners = new Map();
+    const dispatched = [];
+    let observerCallback = null;
+    let mediaListener = null;
+
+    const rootEl = {dataset: darkAttr ? {theme: darkAttr} : {}};
+    const bodyEl = {tagName: 'BODY'};
+
+    class FakeCustomEvent {
+        constructor(type, init = {}) {
+            this.type = type;
+            this.detail = init.detail;
+        }
+    }
+
+    class FakeMutationObserver {
+        constructor(cb) {
+            observerCallback = cb;
+        }
+        observe() {}
+    }
+
+    const bridge = {
+        onmessage: null,
+        postMessage(raw) {
+            sent.push(JSON.parse(raw));
+        },
+    };
+
+    const windowObj = {
+        LanmaoNative: bridge,
+        __lanmaoNativeState: initialState,
+        addEventListener(type, fn) {
+            if (!windowListeners.has(type)) windowListeners.set(type, []);
+            windowListeners.get(type).push(fn);
+        },
+        dispatchEvent(ev) {
+            dispatched.push(ev.type);
+            for (const fn of windowListeners.get(ev.type) || []) fn(ev);
+        },
+    };
+
+    const context = {
+        window: windowObj,
+        document: {documentElement: rootEl, body: bodyEl},
+        CustomEvent: FakeCustomEvent,
+        MutationObserver: FakeMutationObserver,
+        matchMedia: () => ({
+            matches: mediaDark,
+            addEventListener: (_k, fn) => { mediaListener = fn; },
+        }),
+        getComputedStyle: () => ({backgroundColor: computedBg}),
+    };
+
+    vm.runInNewContext(read('android/app/src/main/assets/native-bridge.js'), context);
+
+    return {
+        sent,
+        dispatched,
+        rootEl,
+        bridge,
+        windowObj,
+        triggerThemeMutation(nextTheme) {
+            if (nextTheme) rootEl.dataset.theme = nextTheme;
+            else delete rootEl.dataset.theme;
+            observerCallback?.();
+        },
+        triggerMediaChange(nextDark) {
+            mediaDark = nextDark;
+            mediaListener?.();
+        },
+        emitWindow(type, detail) {
+            windowObj.dispatchEvent(new FakeCustomEvent(type, {detail}));
+        },
+    };
+}
+
+test('native-bridge.js 同步初始主题、MutationObserver 变更与系统配色变更', () => {
+    const f = createBridgeFixture({darkAttr: 'dark', computedBg: 'rgb(28, 28, 30)'});
+    assert.deepEqual(f.sent[0], {type: 'theme', dark: true, bg: '#1c1c1e'});
+
+    f.triggerThemeMutation('light');
+    // computedBg mocked to #1c1c1e above; focus on dark toggle boolean & hex conversion
+    assert.equal(f.sent.at(-1).type, 'theme');
+    assert.equal(f.sent.at(-1).dark, false);
+
+    const fAuto = createBridgeFixture({darkAttr: '', mediaDark: false, computedBg: ''});
+    assert.deepEqual(fAuto.sent[0], {type: 'theme', dark: false, bg: '#fbfbfd'});
+    fAuto.triggerMediaChange(true);
+    assert.deepEqual(fAuto.sent.at(-1), {type: 'theme', dark: true, bg: '#1d1d1f'});
+});
+
+test('native-bridge.js 同步初始 __lanmaoNativeState 与实时专注/伴读事件', () => {
+    const f = createBridgeFixture({
+        initialState: {
+            focus: {running: true, mode: 'focus', endTime: 1700000000000, sound: true, label: '精读论文'},
+            ambient: {playing: true, label: '学习区 · 雨落禅院'},
+        },
+    });
+    const focusMsg = f.sent.find(m => m.type === 'focus');
+    const ambientMsg = f.sent.find(m => m.type === 'ambient');
+    assert.deepEqual(focusMsg, {
+        type: 'focus',
+        running: true,
+        mode: 'focus',
+        endTime: 1700000000000,
+        sound: true,
+        label: '精读论文',
+    });
+    assert.deepEqual(ambientMsg, {
+        type: 'ambient',
+        playing: true,
+        label: '学习区 · 雨落禅院',
+    });
+
+    f.emitWindow('lanmao-native-focus', {running: false, mode: 'short-break', endTime: 0, sound: false, label: '短暂小憩'});
+    assert.deepEqual(f.sent.at(-1), {
+        type: 'focus',
+        running: false,
+        mode: 'short-break',
+        endTime: 0,
+        sound: false,
+        label: '短暂小憩',
+    });
+
+    f.emitWindow('lanmao-native-ambient', {playing: false, label: ''});
+    assert.deepEqual(f.sent.at(-1), {
+        type: 'ambient',
+        playing: false,
+        label: '',
+    });
+});
+
+test('native-bridge.js 响应 pause_all 指令派发双暂停事件并安全忽略坏 JSON', () => {
+    const f = createBridgeFixture();
+    assert.doesNotThrow(() => f.bridge.onmessage({data: '{invalid-json'}));
+    assert.doesNotThrow(() => f.bridge.onmessage(null));
+    assert.equal(f.dispatched.length, 0);
+
+    f.bridge.onmessage({data: JSON.stringify({type: 'pause_all'})});
+    assert.deepEqual(f.dispatched, ['lanmao-native-pause-ambient', 'lanmao-native-pause-focus']);
+});
+
+test('sync-android-web.mjs 打包运行时与音频资源并排除服务端专属文件及重复 worker', () => {
+    const tempBase = fs.mkdtempSync(path.join(os.tmpdir(), 'lanmao-android-web-'));
+    const outDir = path.join(tempBase, 'web');
+    try {
+        const res = spawnSync(process.execPath, ['scripts/sync-android-web.mjs', '--out', outDir], {
+            cwd: new URL('../', import.meta.url),
+            encoding: 'utf8',
+        });
+        assert.equal(res.status, 0, res.stderr || res.stdout);
+
+        for (const expected of [
+            'index.html',
+            'reader.html',
+            path.join('study', 'index.html'),
+            path.join('audio', 'stream.mp3'),
+            'pdf.worker.mjs',
+            path.join('lib', 'vendor', 'supabase-js-2.39.0.mjs'),
+        ]) {
+            assert.ok(fs.existsSync(path.join(outDir, expected)), `缺少预期打包文件: ${expected}`);
+        }
+
+        for (const excluded of ['_worker.js', '_headers', '_redirects', 'robots.txt', 'sitemap.xml']) {
+            assert.equal(fs.existsSync(path.join(outDir, excluded)), false, `不应打包服务端文件: ${excluded}`);
+        }
+
+        // 确保 lib/ 下没有重复的 pdf.worker.mjs
+        const libDir = path.join(outDir, 'lib');
+        const walk = dir => {
+            for (const entry of fs.readdirSync(dir, {withFileTypes: true})) {
+                const full = path.join(dir, entry.name);
+                if (entry.isDirectory()) walk(full);
+                else assert.notEqual(entry.name, 'pdf.worker.mjs', `lib/ 下不应存在重复 pdf.worker.mjs: ${full}`);
+            }
+        };
+        walk(libDir);
+    } finally {
+        fs.rmSync(tempBase, {recursive: true, force: true});
+    }
+});
+
+test('Android 清单、原生类、构建脚本与 CI 工作流具备全部 v1.2 能力与安全边界', () => {
+    const manifest = read('android/app/src/main/AndroidManifest.xml');
+    assert.ok(manifest.includes('android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK'));
+    assert.ok(manifest.includes('android.permission.POST_NOTIFICATIONS'));
+    assert.ok(manifest.includes('android.permission.WAKE_LOCK'));
+    assert.ok(manifest.includes('android:launchMode="singleTop"'));
+    assert.ok(manifest.includes('android:foregroundServiceType="mediaPlayback"'));
+    assert.ok(manifest.includes('.LanmaoForegroundService'));
+    assert.ok(manifest.includes('.FocusAlarmReceiver'));
+
+    const mainActivity = read('android/app/src/main/java/space/lanmao/app/MainActivity.java');
+    assert.ok(mainActivity.includes('LanmaoFiles'), '必须保留 LanmaoFiles 导出桥');
+    assert.ok(mainActivity.includes('LanmaoNative'), '必须注册 LanmaoNative 桥接');
+    assert.ok(mainActivity.includes('ServiceWorkerControllerCompat'), '必须接管 ServiceWorker 离线请求');
+    assert.ok(mainActivity.includes('RECEIVER_NOT_EXPORTED'), 'Android 14 动态广播必须显式声明 RECEIVER_NOT_EXPORTED');
+    assert.ok(mainActivity.includes('native-bridge.js'));
+    assert.ok(mainActivity.includes('download.js'));
+    assert.ok(mainActivity.includes('btn-back-shelf'));
+
+    const resolver = read('android/app/src/main/java/space/lanmao/app/OfflineAssetResolver.java');
+    for (const route of ['/login', '/memo', '/account', '/profile', '/sbproxy']) {
+        assert.ok(resolver.includes(`"${route}"`), `离线解析器必须显式隔离在线路由: ${route}`);
+    }
+    assert.ok(resolver.includes('application/javascript'), '.js/.mjs 必须返回 application/javascript 以确保 ES Module 离线执行');
+    assert.ok(resolver.includes('range'), '必须跳过 Range 请求以避免音频分片异常');
+
+    const service = read('android/app/src/main/java/space/lanmao/app/LanmaoForegroundService.java');
+    assert.ok(service.includes('FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK'));
+    assert.ok(service.includes('setChronometerCountDown(true)'));
+    assert.ok(service.includes('PARTIAL_WAKE_LOCK'));
+
+    const receiver = read('android/app/src/main/java/space/lanmao/app/FocusAlarmReceiver.java');
+    assert.ok(receiver.includes('canScheduleExactAlarms'));
+    assert.ok(receiver.includes('last_fired_end_time'));
+
+    const gradle = read('android/app/build.gradle');
+    assert.ok(gradle.includes('generated/webAssets'));
+
+    const workflow = read('.github/workflows/build-apk.yml');
+    assert.ok(workflow.includes('scripts/sync-android-web.mjs'));
+    assert.ok(workflow.includes('v1.2.'));
+});
+
+test('网站专注钟与伴读引擎暴露原生桥接事件并监听通知栏暂停指令', () => {
+    const focusJs = read('focus.js');
+    assert.ok(focusJs.includes('publishNativeFocus'));
+    assert.ok(focusJs.includes('lanmao-native-focus'));
+    assert.ok(focusJs.includes('lanmao-native-pause-focus'));
+
+    const ambientJs = read('ambient.js');
+    assert.ok(ambientJs.includes('publishNativeAmbient'));
+    assert.ok(ambientJs.includes('lanmao-native-ambient'));
+    assert.ok(ambientJs.includes('lanmao-native-pause-ambient'));
+
+    const readerAudioJs = read('reader-audio.js');
+    assert.ok(readerAudioJs.includes('publishNativeAmbient'));
+    assert.ok(readerAudioJs.includes('lanmao-native-ambient'));
+    assert.ok(readerAudioJs.includes('lanmao-native-pause-ambient'));
+});

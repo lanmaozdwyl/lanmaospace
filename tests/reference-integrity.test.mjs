@@ -13,7 +13,7 @@ import { join, dirname, resolve, sep } from 'node:path';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const rel = path => path.slice(root.length).split(sep).join('/');
-const SKIP_DIRS = ['.git', 'node_modules', 'dist', 'coverage'];
+const SKIP_DIRS = ['.git', 'node_modules', 'dist', 'coverage', 'build', '.gradle'];
 
 function walk(dir) {
     const out = [];

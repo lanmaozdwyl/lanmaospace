@@ -11,7 +11,7 @@ function run(args) {
 }
 function scan(dir) {
   for(const name of readdirSync(dir)) {
-    if(['.git','node_modules','dist'].includes(name))continue;
+    if(['.git','node_modules','dist','build','.gradle'].includes(name))continue;
     const path=join(dir,name);
     if(statSync(path).isDirectory())scan(path);
     else if(/\.(m?js)$/.test(name))run(['--check',path]);

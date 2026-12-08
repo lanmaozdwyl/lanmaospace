@@ -1,42 +1,67 @@
 package space.lanmao.app;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
-import android.os.Bundle;
 import android.os.Build;
-import android.view.View;
+import android.os.Bundle;
 import android.util.Base64;
+import android.view.View;
+import android.view.WindowInsetsController;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.webkit.URLUtil;
 import android.widget.Toast;
 import androidx.webkit.JavaScriptReplyProxy;
+import androidx.webkit.ServiceWorkerClientCompat;
+import androidx.webkit.ServiceWorkerControllerCompat;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.ByteArrayOutputStream;
-import java.util.Collections;
 import java.util.ArrayList;
+import java.util.Collections;
 import org.json.JSONObject;
 
 public class MainActivity extends Activity {
  private static final String HOME="https://lanmaospace.pages.dev/";
- private static final int PICK_FILE=41,SAVE_FILE=42;
+ private static final int PICK_FILE=41,SAVE_FILE=42,REQ_NOTIFY_PERMISSION=43;
+ private static volatile boolean foreground=false;
+
+ public static boolean isForeground(){return foreground;}
+
  private WebView webView;
+ private OfflineAssetResolver assetResolver;
  private ValueCallback<Uri[]> fileCallback;
  private OutputStream output;
  private String saveId;
  private long expected,received;
  private JavaScriptReplyProxy reply;
  private boolean bridgeReady;
+ private BroadcastReceiver pauseReceiver;
+ private boolean notificationPrompted=false;
+
+ private boolean ambientPlaying=false;
+ private String ambientLabel="";
+ private boolean focusRunning=false;
+ private String focusMode="focus";
+ private long focusEndTime=0L;
+ private boolean focusSound=true;
+ private String focusLabel="";
+
  private void note(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
  private boolean trusted(Uri u){return u!=null&&"https".equals(u.getScheme())&&"lanmaospace.pages.dev".equals(u.getHost())&&(u.getPort()==-1||u.getPort()==443);}
  private void external(Uri uri){
@@ -45,39 +70,87 @@ public class MainActivity extends Activity {
   try{startActivity(new Intent(Intent.ACTION_VIEW,uri));}catch(Exception e){note("没有可打开此链接的应用。");}
  }
  private boolean navigate(Uri uri){if(trusted(uri))return false;external(uri);return true;}
+ private boolean isSystemNight(){
+  int mask=getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK;
+  return mask==Configuration.UI_MODE_NIGHT_YES;
+ }
+ private void applySystemBars(boolean dark,String hexBg){
+  int fallback=dark?Color.rgb(29,29,31):Color.rgb(251,251,253);
+  int barColor=fallback;
+  if(hexBg!=null&&hexBg.matches("#[0-9a-fA-F]{6}")){
+   try{barColor=Color.parseColor(hexBg);}catch(IllegalArgumentException ignored){}
+  }
+  int darkFallback=Color.rgb(29,29,31);
+  if(Build.VERSION.SDK_INT>=23)getWindow().setStatusBarColor(barColor);
+  else getWindow().setStatusBarColor(darkFallback);
+  if(Build.VERSION.SDK_INT>=26)getWindow().setNavigationBarColor(barColor);
+  else getWindow().setNavigationBarColor(darkFallback);
+  if(Build.VERSION.SDK_INT>=30){
+   WindowInsetsController wic=getWindow().getInsetsController();
+   if(wic!=null){
+    int lightBars=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+    wic.setSystemBarsAppearance(dark?0:lightBars,lightBars);
+   }
+  }else{
+   @SuppressWarnings("deprecation") View decor=getWindow().getDecorView();
+   @SuppressWarnings("deprecation") int flags=decor.getSystemUiVisibility();
+   if(Build.VERSION.SDK_INT>=23){
+    if(dark)flags&=~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+    else flags|=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+   }
+   if(Build.VERSION.SDK_INT>=26){
+    if(dark)flags&=~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+    else flags|=View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+   }
+   @SuppressWarnings("deprecation") int updated=flags;
+   decor.setSystemUiVisibility(updated);
+  }
+ }
  @Override @SuppressLint("SetJavaScriptEnabled") protected void onCreate(Bundle state){
   super.onCreate(state);
-  int lightBar=Color.rgb(251,251,253),darkBar=Color.rgb(29,29,31);
-  getWindow().setStatusBarColor(Build.VERSION.SDK_INT>=23?lightBar:darkBar);
-  getWindow().setNavigationBarColor(Build.VERSION.SDK_INT>=26?lightBar:darkBar);
-  int flags=getWindow().getDecorView().getSystemUiVisibility();
-  if(Build.VERSION.SDK_INT>=23)flags|=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-  if(Build.VERSION.SDK_INT>=26)flags|=View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-  getWindow().getDecorView().setSystemUiVisibility(flags);
+  applySystemBars(isSystemNight(),null);
+  assetResolver=new OfflineAssetResolver(this);
   // 保留系统状态栏与手势区，由系统处理真实边缘间距，避免 WebView 内容被遮挡。
   webView=new WebView(this);setContentView(webView);
   WebSettings settings=webView.getSettings();
   settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);
   settings.setAllowFileAccess(false);settings.setAllowContentAccess(true);
   settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-  settings.setMediaPlaybackRequiresUserGesture(true);
+  settings.setMediaPlaybackRequiresUserGesture(false);
   settings.setUseWideViewPort(true);settings.setLoadWithOverviewMode(true);
   settings.setSupportZoom(true);settings.setBuiltInZoomControls(true);settings.setDisplayZoomControls(false);
+  if(WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE)
+     &&WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST)){
+   ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(new ServiceWorkerClientCompat(){
+    @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request){
+     return assetResolver.shouldInterceptRequest(request);
+    }
+   });
+  }
   bridgeReady=WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER);
-  if(bridgeReady)WebViewCompat.addWebMessageListener(webView,"LanmaoFiles",Collections.singleton("https://lanmaospace.pages.dev"),(view,message,origin,mainFrame,proxy)->{
-   if(!mainFrame||!trusted(origin)||!trusted(Uri.parse(view.getUrl()==null?"":view.getUrl())))return;
-   receive(message.getData(),proxy);
-  });
+  if(bridgeReady){
+   WebViewCompat.addWebMessageListener(webView,"LanmaoFiles",Collections.singleton("https://lanmaospace.pages.dev"),(view,message,origin,mainFrame,proxy)->{
+    if(!mainFrame||!trusted(origin)||!trusted(Uri.parse(view.getUrl()==null?"":view.getUrl())))return;
+    receive(message.getData(),proxy);
+   });
+   WebViewCompat.addWebMessageListener(webView,"LanmaoNative",Collections.singleton("https://lanmaospace.pages.dev"),(view,message,origin,mainFrame,proxy)->{
+    if(!mainFrame||!trusted(origin)||!trusted(Uri.parse(view.getUrl()==null?"":view.getUrl())))return;
+    receiveNativeMessage(message.getData());
+   });
+  }
+  registerPauseReceiver();
   webView.setWebViewClient(new WebViewClient(){
+   @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request){
+    WebResourceResponse res=assetResolver.shouldInterceptRequest(request);
+    return res!=null?res:super.shouldInterceptRequest(view,request);
+   }
    @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){return navigate(request.getUrl());}
-   @Override public boolean shouldOverrideUrlLoading(WebView view,String url){return navigate(Uri.parse(url));}
+   @Override @SuppressWarnings("deprecation") public boolean shouldOverrideUrlLoading(WebView view,String url){return navigate(Uri.parse(url));}
    @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon){if(saveId!=null)abortSave("页面已切换，保存已停止；请检查是否留下未完整文件。");}
    @Override public void onPageFinished(WebView view,String url){
     if(!bridgeReady||!trusted(Uri.parse(url)))return;
-    try(InputStream in=getAssets().open("download.js");ByteArrayOutputStream bytes=new ByteArrayOutputStream()){
-     byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)bytes.write(b,0,n);
-     view.evaluateJavascript(bytes.toString("UTF-8"),null);
-    }catch(Exception e){note("导出组件加载失败，请使用系统浏览器。");}
+    injectAssetScript(view,"download.js","导出组件加载失败，请使用系统浏览器。");
+    injectAssetScript(view,"native-bridge.js",null);
    }
   });
   webView.setWebChromeClient(new WebChromeClient(){
@@ -120,6 +193,116 @@ public class MainActivity extends Activity {
    }else external(Uri.parse(url));
   });
   webView.loadUrl(HOME);
+ }
+ private void injectAssetScript(WebView view,String assetName,String errorNotice){
+  try(InputStream in=getAssets().open(assetName);ByteArrayOutputStream bytes=new ByteArrayOutputStream()){
+   byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)bytes.write(b,0,n);
+   view.evaluateJavascript(bytes.toString("UTF-8"),null);
+  }catch(Exception e){
+   if(errorNotice!=null)note(errorNotice);
+  }
+ }
+ private void registerPauseReceiver(){
+  pauseReceiver=new BroadcastReceiver(){
+   @Override public void onReceive(Context context,Intent intent){
+    ambientPlaying=false;focusRunning=false;focusEndTime=0L;
+    if(webView!=null){
+     webView.evaluateJavascript("window.LanmaoNativeBridge&&window.LanmaoNativeBridge.pauseFromNotification()",null);
+    }
+   }
+  };
+  IntentFilter filter=new IntentFilter(LanmaoForegroundService.ACTION_INTERNAL_PAUSE_BROADCAST);
+  if(Build.VERSION.SDK_INT>=33){
+   registerReceiver(pauseReceiver,filter,Context.RECEIVER_NOT_EXPORTED);
+  }else{
+   registerReceiver(pauseReceiver,filter);
+  }
+ }
+ private void receiveNativeMessage(String raw){
+  if(raw==null||raw.length()>10000)return;
+  try{
+   JSONObject m=new JSONObject(raw);
+   String type=m.optString("type","");
+   if("theme".equals(type)){
+    boolean dark=m.optBoolean("dark",isSystemNight());
+    String bg=m.optString("bg","");
+    runOnUiThread(()->applySystemBars(dark,bg));
+   }else if("focus".equals(type)){
+    boolean running=m.optBoolean("running",false);
+    String mode=m.optString("mode","focus");
+    long endTime=m.optLong("endTime",0L);
+    boolean sound=m.optBoolean("sound",true);
+    String label=m.optString("label","");
+    runOnUiThread(()->{
+     focusRunning=running;
+     focusMode=mode;
+     focusEndTime=endTime;
+     focusSound=sound;
+     focusLabel=label;
+     if(focusRunning){
+      requestNotificationPermissionOnce();
+      FocusAlarmReceiver.schedule(this,focusEndTime,focusMode,focusSound,focusLabel);
+     }else{
+      FocusAlarmReceiver.cancel(this);
+     }
+     syncForegroundService();
+    });
+   }else if("ambient".equals(type)){
+    boolean playing=m.optBoolean("playing",false);
+    String label=m.optString("label","");
+    runOnUiThread(()->{
+     ambientPlaying=playing;
+     ambientLabel=label;
+     if(ambientPlaying)requestNotificationPermissionOnce();
+     syncForegroundService();
+    });
+   }
+  }catch(Exception ignored){}
+ }
+ private void syncForegroundService(){
+  Intent service=new Intent(this,LanmaoForegroundService.class);
+  if(ambientPlaying||focusRunning){
+   service.setAction(LanmaoForegroundService.ACTION_UPDATE);
+   service.putExtra(LanmaoForegroundService.EXTRA_AMBIENT_PLAYING,ambientPlaying);
+   service.putExtra(LanmaoForegroundService.EXTRA_AMBIENT_LABEL,ambientLabel);
+   service.putExtra(LanmaoForegroundService.EXTRA_FOCUS_RUNNING,focusRunning);
+   service.putExtra(LanmaoForegroundService.EXTRA_FOCUS_MODE,focusMode);
+   service.putExtra(LanmaoForegroundService.EXTRA_FOCUS_END_TIME,focusEndTime);
+   service.putExtra(LanmaoForegroundService.EXTRA_FOCUS_SOUND,focusSound);
+   service.putExtra(LanmaoForegroundService.EXTRA_FOCUS_LABEL,focusLabel);
+   if(Build.VERSION.SDK_INT>=26)startForegroundService(service);
+   else startService(service);
+  }else{
+   stopService(service);
+  }
+ }
+ private void requestNotificationPermissionOnce(){
+  if(Build.VERSION.SDK_INT>=33&&!notificationPrompted){
+   notificationPrompted=true;
+   if(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
+    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},REQ_NOTIFY_PERMISSION);
+   }
+  }
+ }
+ @Override protected void onResume(){
+  super.onResume();
+  foreground=true;
+  if(webView!=null){
+   webView.onResume();
+   webView.evaluateJavascript("window.LanmaoNativeBridge&&window.LanmaoNativeBridge.syncTheme()",null);
+  }
+ }
+ @Override protected void onPause(){
+  foreground=false;
+  super.onPause();
+ }
+ @Override public void onConfigurationChanged(Configuration newConfig){
+  super.onConfigurationChanged(newConfig);
+  if(webView!=null){
+   webView.evaluateJavascript("window.LanmaoNativeBridge&&window.LanmaoNativeBridge.syncTheme()",null);
+  }else{
+   applySystemBars(isSystemNight(),null);
+  }
  }
  private void respond(String type){
   if(reply==null||saveId==null)return;
@@ -165,8 +348,8 @@ public class MainActivity extends Activity {
    catch(Exception e){abortSave("无法写入所选位置，请重新选择。");}
   }
  }
- @Override public void onBackPressed(){
-  webView.evaluateJavascript("(function(){var d=document.querySelector('dialog[open]');if(d){d.close();return true;}var p=document.getElementById('pomodoro-panel');if(p&&!p.hidden){document.getElementById('pomodoro-close').click();return true;}var drawer=document.querySelector('.reader-drawer:not([hidden])');if(drawer){drawer.hidden=true;var b=document.getElementById('reader-backdrop');if(b)b.hidden=true;return true;}return false;})()",value->{if(!"true".equals(value)){if(webView.canGoBack())webView.goBack();else finish();}});
+ @Override @SuppressWarnings("deprecation") public void onBackPressed(){
+  webView.evaluateJavascript("(function(){var d=document.querySelector('dialog[open]');if(d){d.close();return true;}if(document.body&&document.body.classList.contains('focus-zen-active')){var z=document.getElementById('focus-zen-close');if(z){z.click();return true;}}var p=document.getElementById('pomodoro-panel');if(p&&!p.hidden){document.getElementById('pomodoro-close').click();return true;}var drawer=document.querySelector('.reader-drawer:not([hidden])');if(drawer){drawer.hidden=true;var b=document.getElementById('reader-backdrop');if(b)b.hidden=true;return true;}var vr=document.getElementById('view-reader');if(vr&&!vr.hidden){var back=document.getElementById('btn-back-shelf');if(back){back.click();return true;}}return false;})()",value->{if(!"true".equals(value)){if(webView.canGoBack())webView.goBack();else finish();}});
  }
  @Override public boolean dispatchKeyEvent(android.view.KeyEvent event){
   if(event.getAction()==android.view.KeyEvent.ACTION_DOWN){
@@ -179,6 +362,14 @@ public class MainActivity extends Activity {
   return super.dispatchKeyEvent(event);
  }
  @Override protected void onDestroy(){
+  foreground=false;
+  if(pauseReceiver!=null){
+   try{unregisterReceiver(pauseReceiver);}catch(IllegalArgumentException ignored){}
+   pauseReceiver=null;
+  }
+  if(isFinishing()){
+   stopService(new Intent(this,LanmaoForegroundService.class));
+  }
   if(fileCallback!=null)fileCallback.onReceiveValue(null);
   try{if(output!=null)output.close();}catch(Exception ignored){}
   if(webView!=null)webView.destroy();super.onDestroy();

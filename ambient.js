@@ -11,14 +11,23 @@ if (play) {
     let startedByFocus = false;
     let mixer;
     let session;
+    function publishNativeAmbient(playing, label = '') {
+        const detail = {playing: Boolean(playing), label: String(label || '')};
+        try {
+            (window.__lanmaoNativeState ??= {}).ambient = detail;
+            if (typeof CustomEvent === 'function') window.dispatchEvent?.(new CustomEvent('lanmao-native-ambient', {detail}));
+        } catch {}
+    }
     const player = new AmbientPlayer({
         createContext: () => new (window.AudioContext || window.webkitAudioContext)(),
         onState: ({state, id, message}) => {
             const sound = AMBIENT_SOUNDS.find(item => item.id === id);
             mixer?.sync();
-            if (state === 'loading' || state === 'playing') session?.active((document.getElementById('study-form') ? '学习区' : '首页') + ' · ' + (byId('ambient-mix')?.querySelector?.('[data-main-title]')?.textContent || sound.title));
-            else session?.release();
+            const ambientLabel = (document.getElementById('study-form') ? '学习区' : '首页') + ' · ' + (byId('ambient-mix')?.querySelector?.('[data-main-title]')?.textContent || sound.title);
             const active = state === 'playing' || state === 'loading';
+            if (active) session?.active(ambientLabel);
+            else session?.release();
+            publishNativeAmbient(active, ambientLabel);
             byId('ambient-current-title').textContent = sound.title;
             byId('ambient-current-status').textContent = message || (state === 'loading' ? '正在加载声音，再点一次可取消…' : state === 'playing' ? sound.desc : '已暂停 · 点击播放，轻声陪伴');
             byId('ambient-play-label').textContent = state === 'loading' ? '取消加载' : state === 'playing' ? '暂停声音' : state === 'error' ? '重试播放' : '开启声音';
@@ -134,8 +143,15 @@ if (play) {
     window.addEventListener('pagehide', () => {
         clearTimer();
         startedByFocus = false;
+        publishNativeAmbient(false, '');
         player.dispose();
         mixer?.dispose();
+    });
+    window.addEventListener('lanmao-native-pause-ambient', () => {
+        if (isActive()) {
+            startedByFocus = false;
+            player.pause();
+        }
     });
 
     const STORAGE_KEY_AMBIENT_SYNC = 'lanmao_ambient_sync_v1';

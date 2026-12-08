@@ -70,7 +70,7 @@ function pages() {
     const out = [];
     const walk = dir => {
         for (const name of readdirSync(dir)) {
-            if (['.git', 'node_modules', 'dist', 'coverage'].includes(name)) continue;
+            if (['.git', 'node_modules', 'dist', 'coverage', 'build', '.gradle'].includes(name)) continue;
             const full = join(dir, name);
             if (statSync(full).isDirectory()) walk(full);
             else if (name.endsWith('.html')) out.push('/' + relative(rootDir, full).replaceAll('\\', '/'));

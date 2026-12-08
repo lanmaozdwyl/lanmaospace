@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['android/**','.github/workflows/build-apk.yml']
+    paths: ['android/**','.github/workflows/build-apk.yml','scripts/sync-android-web.mjs']
 permissions:
   contents: write
 concurrency:
@@ -21,6 +21,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Sync bundled web and audio assets
+        run: node scripts/sync-android-web.mjs
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
         with:
           gradle-version: '8.2'
@@ -51,7 +56,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/lanmao-release.p12
           ANDROID_VERSION_CODE: ${{ github.run_number }}
-          ANDROID_VERSION_NAME: 1.1.${{ github.run_number }}
+          ANDROID_VERSION_NAME: 1.2.${{ github.run_number }}
         run: |
           export ANDROID_VERSION_CODE="$((ANDROID_VERSION_CODE + 100))"
           umask 077
@@ -66,13 +71,16 @@ jobs:
         if: steps.signing.outputs.ready == 'true'
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
         with:
-          tag_name: v1.1.${{ github.run_number }}
+          tag_name: v1.2.${{ github.run_number }}
           target_commitish: ${{ github.sha }}
-          name: 蓝昴空间 Android 1.1.${{ github.run_number }}
+          name: 蓝昴空间 Android 1.2.${{ github.run_number }}
           body: |
-            修复安卓本地书籍文件选择：规范 MIME 类型、系统文档选择器及兼容回退；保留稳定签名和现有导出能力。
-            从旧版调试签名 APK 首次迁移可能需要卸载旧版。请先导出本机需要保留的内容；卸载会清除 App 本地登录状态和专注记录。
-            后续同一签名版本可覆盖更新。锁屏/后台定时提醒受 Android 系统限制。
+            v1.2 安卓原生壳升级：
+            - 新增媒体播放前台服务与唤醒锁，锁屏及后台保持自然伴读声音与专注倒计时；
+            - 新增锁屏专注倒计时通知、通知栏“暂停”控制与定时结束高优先级提醒通知；
+            - 状态栏与导航栏支持随全站深浅色主题动态切换；
+            - 内置完整网页运行时与 12 套自然声景音频包：断网仍可使用阅读器、学习空间（不含云同步/登录/备忘录）、专注钟与自然声音，有网自动回源最新线上版；
+            - 优化阅读正文返回书架及禅定模式的系统返回键层级体验；沿用稳定签名，可直接覆盖升级。
           files: |
             lanmaospace.apk
             lanmaospace.apk.sha256

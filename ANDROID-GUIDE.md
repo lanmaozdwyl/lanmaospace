@@ -1,21 +1,38 @@
 # 安卓与手机端维护
-核对日期：2026-11-03；以远程 main 和实际构建/发布结果为准。
+核对日期：2026-12-08；以远程 main 和实际构建/发布结果为准。
 
 ## 手机网页
-底部五项：首页、商店、工具、我的、更多。更多包含首页各栏目、专注钟、账号、头像、店主备忘录、帮助、外观及退出。820px以下显示，桌面保留原导航。菜单使用原生dialog，支持返回/关闭和焦点恢复；表单输入导致视窗缩小时隐藏底部栏，预留手势安全间距。
-专注数据以账号为命名空间，只保存在当前浏览器，不是跨设备同步；不自动迁移旧版所有账号共用的计时记录。今日次数按本机日期，累计分钟保留。后台/锁屏不保证准时响铃，返回页面按结束时间校正；提示音需要用户点击启动。
-离线只提供提示页和静态装饰缓存，不提供离线登录、备忘录或云端内容；升级时清理本应用旧缓存。
+底部四项主入口及更多菜单：首页（`/`）、阅读（`/reader.html`）、专注/学习空间（`/study/`）、我的（`/space.html`）与“更多”（自然声音、留言板、账号安全、设置头像、店主备忘录、明暗切换及退出）。820px 以下显示，桌面保留原导航。菜单使用原生 `dialog`，支持返回/关闭和焦点恢复；表单输入导致视窗缩小时隐藏底部栏，预留手势安全间距。
 
-## Android
-原生WebView只在应用内打开正式站HTTPS，外部HTTPS/QQ/邮箱链接交给系统应用；拒绝HTTP和其他未支持协议，不允许混合内容或本地文件访问。保留系统状态栏/手势区域。
-文件上传走系统文件选择器，不申请全部文件访问权限。导出由正式站顶层页面与来源白名单限定的WebMessage通信，选择保存位置后分块写入，单次最多64MB，不写入应用公共临时目录。只有写入完成后原生提示保存成功；取消、页面切换、断开或字节数不符停止保存，失败可能留下不完整文件。更大备份请使用系统浏览器。
-真实手机文件选择、导出、QQ外链、手势返回和锁屏仍需真机验收。旧系统WebView不支持WebMessage时提示更新或使用浏览器。未实现安卓后台前台服务，不宣称系统后台闹钟能力。
+专注数据与学习记录以账号为命名空间，只保存在当前浏览器（WebView），不提供跨设备同步；今日次数按本机日期，累计分钟保留。网页 `sw.js` 保持最小壳缓存（离线提示与图标/主样式），不缓存登录链接或用户数据。
 
-## 稳定签名
-release不再回退调试签名。GitHub工作流先编译debug验证；四个签名Secrets齐备后才生成并发布签名APK。未配置时只编译，不发布旧/未签名安装包。
-本机准备：安装Python cryptography、GitHub CLI，运行 gh auth login。执行：
-python scripts/setup-android-signing.py
-脚本把签名放在仓库之外的 LOCALAPPDATA/LanmaoSpace/signing，限制Windows文件权限；密码由Windows用户级DPAPI加密，不打印私钥、密码或Base64。仅上传当前仓库的ANDROID_KEYSTORE_BASE64、ANDROID_STORE_PASSWORD、ANDROID_KEY_ALIAS、ANDROID_KEY_PASSWORD到GitHub Secrets；不要放到聊天、文档或代码。
-签名目录必须妥善保留；DPAPI恢复依赖当前Windows用户。重装系统、删除用户或换电脑前需在原用户下安全导出并备份，不能只复制DPAPI文件就假定可恢复。不可每次重新生成签名替换Secrets，否则无法覆盖更新。
-首次从旧调试签名App迁移到正式签名App可能需要卸载旧App。卸载前先备份本机内容；会清除本机登录和专注记录，云端数据不因此删除。
-新版使用递增versionCode和独立发布标签；下载地址 /lanmaospace.apk 302跳到GitHub最新Release。APK与SHA256同发，源码仓库内旧APK不再打包进dist。更改安卓源码后必须确认Android工作流编译、签名及Release状态，不能把网页上线当作APK已经更新。
+## Android 原生壳（v1.2+）
+1. **安全与 origin 隔离**：原生 WebView 仅在应用内打开 `https://lanmaospace.pages.dev`（仍保持在线与离线同一 Origin，不破坏原有 `localStorage`/`IndexedDB` 书架与学习记录），外部 HTTPS/QQ/邮箱链接交给系统应用；拒绝 HTTP 和其他未支持协议，禁止混合内容与本地 `file://` 访问。导出桥 `LanmaoFiles` 保留 64MB 分块与白名单校验。
+2. **后台伴读播放与专注倒计时前台服务**：
+   - 通过独立通道 `LanmaoNative` 将网页主题、专注钟与伴读状态同步到原生 `LanmaoForegroundService`（`foregroundServiceType="mediaPlayback"`），在播放自然声或进行专注计时时申请 `PARTIAL_WAKE_LOCK`（最长 4 小时兜底超时）并在通知栏展示原生倒计时与“暂停”操作按钮。
+   - 使用 `FocusAlarmReceiver` 结合 `AlarmManager` 调度后台/锁屏结束提醒（按 `endTime` 去重，前台已由网页发声时不重复响铃）；兼容 Android 13+ `POST_NOTIFICATIONS` 运行时权限与 Android 14 动态广播 `RECEIVER_NOT_EXPORTED`。
+3. **动态深浅色系统栏与返回键层级**：
+   - `native-bridge.js` 监听 `data-theme` 与系统 `prefers-color-scheme`，实时把实际页面背景色与深浅模式回传 `MainActivity` 调整状态栏和导航栏色彩及图标亮度。
+   - 系统返回键按顺序关闭：弹窗 `dialog` -> 专注禅定模式 -> 悬浮番茄钟 -> 阅读抽屉 -> 阅读正文返回书架 -> 网页历史后退 / 退出应用。
+4. **内置离线资源兜底与音频零延迟加速**：
+   - 构建前运行 `node scripts/sync-android-web.mjs` 将网站运行时文件与 12 套伴读音频打包到 `android/app/build/generated/webAssets/web`。
+   - `OfflineAssetResolver` 同时接管 `WebViewClient` 与 `ServiceWorkerControllerCompat`：在线时 `/audio/*.mp3`（非 `Range` 请求）直接走内置包零延迟秒播；离线时（除 `/login`、`/memo`、`/account`、`/profile` 等必须联网路由映射回 `offline.html` 外）自动从内置资产响应首页、阅读器、学习空间、工具导航与脚本/样式，确保断网也能阅读本地书籍、学习复习与听白噪音。
+
+## 本地打包前置命令
+```powershell
+node scripts/sync-android-web.mjs
+cd android
+gradle :app:assembleDebug --no-daemon
+```
+
+## 稳定签名与发布
+release 不再回退调试签名。GitHub 工作流（`.github/workflows/build-apk.yml`）先执行 `node scripts/sync-android-web.mjs` 与 debug 编译，四个签名 Secrets 齐备后才生成并发布签名 APK（`v1.2.<run_number>`，递增 `versionCode`）。
+
+本机准备与 Secrets 管理方式不变：执行 `python scripts/setup-android-signing.py` 生成受 Windows DPAPI 保护的密钥库；不可每次重新生成密钥，否则无法覆盖更新。
+
+## 真机验收清单
+- 首次开始专注或播放白噪音时正常弹出通知权限申请（Android 13+），授权后通知栏显示倒计时与“暂停”按钮；点击“暂停”能正确同步暂停网页计时与声音。
+- 锁屏状态下等待小憩/专注结束，能收到后台提醒通知；切回前台不重复响铃。
+- 飞行模式下打开 App：首页、`/reader`、`/study/` 与 12 套自然声音可正常打开使用；访问 `/memo` 或 `/login` 时安全显示离线提示页。
+- 明暗外观切换时状态栏与底部手势栏颜色及图标对比度同步变化。
+- 书架文件导入（TXT/EPUB/PDF）、备份导出（`LanmaoFiles` 分块写入）、外部 QQ 链接与阅读器返回书架物理返回键工作正常。

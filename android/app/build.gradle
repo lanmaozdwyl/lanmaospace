@@ -1,10 +1,15 @@
 plugins { id 'com.android.application' }
 def signingReady = System.getenv('ANDROID_KEYSTORE_PATH') && System.getenv('ANDROID_STORE_PASSWORD') && System.getenv('ANDROID_KEY_ALIAS') && System.getenv('ANDROID_KEY_PASSWORD')
 def appVersionCode = (System.getenv('ANDROID_VERSION_CODE') ?: '100').toInteger()
-def appVersionName = System.getenv('ANDROID_VERSION_NAME') ?: '1.1.0'
+def appVersionName = System.getenv('ANDROID_VERSION_NAME') ?: '1.2.0'
 android {
  namespace 'space.lanmao.app'
  compileSdk 34
+ sourceSets {
+  main {
+   assets.srcDirs += ["$buildDir/generated/webAssets"]
+  }
+ }
  defaultConfig {
   applicationId "space.lanmao.app"
   minSdk 21

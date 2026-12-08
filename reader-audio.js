@@ -16,13 +16,21 @@ if (panel) {
     let lastActiveTrigger = trigger;
 
     let session;
+    function publishNativeAmbient(playing, label = '') {
+        const detail = {playing: Boolean(playing), label: String(label || '')};
+        try {
+            (window.__lanmaoNativeState ??= {}).ambient = detail;
+            if (typeof CustomEvent === 'function') window.dispatchEvent?.(new CustomEvent('lanmao-native-ambient', {detail}));
+        } catch {}
+    }
     const player = new ReaderScene({
         createContext: () => new (window.AudioContext || window.webkitAudioContext)(),
         onState: ({state, message, id}) => {
             const title = sceneNames[id];
-            if (state === 'loading' || state === 'playing') session?.active('阅读器 · ' + title);
-            else session?.release();
             const active = ['loading', 'playing'].includes(state);
+            if (active) session?.active('阅读器 · ' + title);
+            else session?.release();
+            publishNativeAmbient(active, '阅读器 · ' + title);
             const st = byId('reader-noise-state');
             if (st) st.textContent = state === 'playing' ? '开' : state === 'loading' ? '载入' : '关';
             const shelfBadge = byId('shelf-noise-badge');
@@ -137,6 +145,12 @@ if (panel) {
     window.addEventListener('pageshow', event => {
         if (event.persisted) { restorePreferences(); session?.refresh(); }
     });
-    window.addEventListener('pagehide', () => player.dispose());
+    window.addEventListener('pagehide', () => {
+        publishNativeAmbient(false, '');
+        player.dispose();
+    });
+    window.addEventListener('lanmao-native-pause-ambient', () => {
+        if (['playing', 'loading'].includes(player.state)) player.pause();
+    });
     restorePreferences();
 }
