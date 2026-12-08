@@ -60,24 +60,27 @@ public class LanmaoForegroundService extends Service {
     }
 
     private void acquireWakeLock() {
-        if (wakeLock == null) {
-            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-            if (pm != null) {
-                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "space.lanmao.app:SessionWakeLock");
-                wakeLock.setReferenceCounted(false);
+        try {
+            if (wakeLock == null) {
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                if (pm != null) {
+                    wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "space.lanmao.app:SessionWakeLock");
+                    wakeLock.setReferenceCounted(false);
+                }
             }
-        }
-        if (wakeLock != null && !wakeLock.isHeld()) {
-            wakeLock.acquire(WAKELOCK_TIMEOUT_MS);
+            if (wakeLock != null && !wakeLock.isHeld()) {
+                wakeLock.acquire(WAKELOCK_TIMEOUT_MS);
+            }
+        } catch (Throwable ignored) {
         }
     }
 
     private void releaseWakeLock() {
-        if (wakeLock != null && wakeLock.isHeld()) {
-            try {
+        try {
+            if (wakeLock != null && wakeLock.isHeld()) {
                 wakeLock.release();
-            } catch (RuntimeException ignored) {
             }
+        } catch (Throwable ignored) {
         }
     }
 
@@ -88,71 +91,89 @@ public class LanmaoForegroundService extends Service {
         }
     }
 
-    private void startForegroundCompat(Notification notification) {
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(ONGOING_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-        } else {
-            startForeground(ONGOING_ID, notification);
+    private boolean startForegroundCompat(Notification notification) {
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(ONGOING_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } else {
+                startForeground(ONGOING_ID, notification);
+            }
+            return true;
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 
     private void stopForegroundCompat() {
-        if (Build.VERSION.SDK_INT >= 24) {
-            stopForeground(STOP_FOREGROUND_REMOVE);
-        } else {
-            @SuppressWarnings("deprecation")
-            boolean remove = true;
-            stopForeground(remove);
+        try {
+            if (Build.VERSION.SDK_INT >= 24) {
+                stopForeground(STOP_FOREGROUND_REMOVE);
+            } else {
+                @SuppressWarnings("deprecation")
+                boolean remove = true;
+                stopForeground(remove);
+            }
+        } catch (Throwable ignored) {
         }
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        ensureChannel();
-        String action = intent != null ? intent.getAction() : null;
+        try {
+            ensureChannel();
+            String action = intent != null ? intent.getAction() : null;
 
-        if (ACTION_PAUSE_FROM_NOTIFICATION.equals(action)) {
-            Intent pause = new Intent(ACTION_INTERNAL_PAUSE_BROADCAST);
-            pause.setPackage(getPackageName());
-            sendBroadcast(pause);
-            FocusAlarmReceiver.cancel(this);
-            ambientPlaying = false;
-            focusRunning = false;
-            focusEndTime = 0L;
-            cancelScheduledCompletion();
+            if (ACTION_PAUSE_FROM_NOTIFICATION.equals(action)) {
+                Intent pause = new Intent(ACTION_INTERNAL_PAUSE_BROADCAST);
+                pause.setPackage(getPackageName());
+                sendBroadcast(pause);
+                FocusAlarmReceiver.cancel(this);
+                ambientPlaying = false;
+                focusRunning = false;
+                focusEndTime = 0L;
+                cancelScheduledCompletion();
+                releaseWakeLock();
+                startForegroundCompat(buildOngoingNotification());
+                stopForegroundCompat();
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+
+            if (intent != null && ACTION_UPDATE.equals(action)) {
+                ambientPlaying = intent.getBooleanExtra(EXTRA_AMBIENT_PLAYING, false);
+                String aLabel = intent.getStringExtra(EXTRA_AMBIENT_LABEL);
+                ambientLabel = aLabel != null ? aLabel : "";
+                focusRunning = intent.getBooleanExtra(EXTRA_FOCUS_RUNNING, false);
+                String fMode = intent.getStringExtra(EXTRA_FOCUS_MODE);
+                focusMode = fMode != null ? fMode : "focus";
+                focusEndTime = intent.getLongExtra(EXTRA_FOCUS_END_TIME, 0L);
+                focusSound = intent.getBooleanExtra(EXTRA_FOCUS_SOUND, true);
+                String fLabel = intent.getStringExtra(EXTRA_FOCUS_LABEL);
+                focusLabel = fLabel != null ? fLabel : "";
+            }
+
+            if (!ambientPlaying && !focusRunning) {
+                cancelScheduledCompletion();
+                releaseWakeLock();
+                startForegroundCompat(buildOngoingNotification());
+                stopForegroundCompat();
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+
+            acquireWakeLock();
+            if (!startForegroundCompat(buildOngoingNotification())) {
+                releaseWakeLock();
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+            scheduleCompletionIfNeeded();
+            return START_NOT_STICKY;
+        } catch (Throwable ignored) {
             releaseWakeLock();
-            startForegroundCompat(buildOngoingNotification());
-            stopForegroundCompat();
-            stopSelf();
+            try { stopSelf(); } catch (Throwable ignored2) {}
             return START_NOT_STICKY;
         }
-
-        if (intent != null && ACTION_UPDATE.equals(action)) {
-            ambientPlaying = intent.getBooleanExtra(EXTRA_AMBIENT_PLAYING, false);
-            String aLabel = intent.getStringExtra(EXTRA_AMBIENT_LABEL);
-            ambientLabel = aLabel != null ? aLabel : "";
-            focusRunning = intent.getBooleanExtra(EXTRA_FOCUS_RUNNING, false);
-            String fMode = intent.getStringExtra(EXTRA_FOCUS_MODE);
-            focusMode = fMode != null ? fMode : "focus";
-            focusEndTime = intent.getLongExtra(EXTRA_FOCUS_END_TIME, 0L);
-            focusSound = intent.getBooleanExtra(EXTRA_FOCUS_SOUND, true);
-            String fLabel = intent.getStringExtra(EXTRA_FOCUS_LABEL);
-            focusLabel = fLabel != null ? fLabel : "";
-        }
-
-        if (!ambientPlaying && !focusRunning) {
-            cancelScheduledCompletion();
-            releaseWakeLock();
-            startForegroundCompat(buildOngoingNotification());
-            stopForegroundCompat();
-            stopSelf();
-            return START_NOT_STICKY;
-        }
-
-        acquireWakeLock();
-        startForegroundCompat(buildOngoingNotification());
-        scheduleCompletionIfNeeded();
-        return START_NOT_STICKY;
     }
 
     private void scheduleCompletionIfNeeded() {

@@ -212,6 +212,13 @@ test('Android 清单、原生类、构建脚本与 CI 工作流具备全部 v1.2
     assert.ok(mainActivity.includes('native-bridge.js'));
     assert.ok(mainActivity.includes('download.js'));
     assert.ok(mainActivity.includes('btn-back-shelf'));
+    const onCreateBody = mainActivity.slice(mainActivity.indexOf('protected void onCreate('));
+    assert.ok(onCreateBody.indexOf('setContentView(webView)') !== -1);
+    assert.ok(onCreateBody.indexOf('applySystemBars(') > onCreateBody.indexOf('setContentView(webView)'), 'onCreate 必须先 setContentView 再调用 applySystemBars，防止 Android 11-14 OEM 空指针闪退');
+    assert.ok(mainActivity.includes('class Api30'), 'WindowInsetsController 必须隔离在 Api30 内部类以兼容旧 ART 验证器');
+    assert.ok(mainActivity.includes('installCrashRecorder') && mainActivity.includes('showLastCrashIfAny'), '必须包含本地异常日志采集与查看弹窗');
+    assert.match(mainActivity, /ServiceWorkerControllerCompat[\s\S]*catch\s*\(Throwable/, 'ServiceWorkerControllerCompat 初始化必须捕获 Throwable 兜底');
+    assert.match(mainActivity, /syncForegroundService\(\)[\s\S]*catch\s*\(Throwable/, 'syncForegroundService 必须捕获 Throwable 兜底');
 
     const resolver = read('android/app/src/main/java/space/lanmao/app/OfflineAssetResolver.java');
     for (const route of ['/login', '/memo', '/account', '/profile', '/sbproxy']) {
@@ -219,6 +226,8 @@ test('Android 清单、原生类、构建脚本与 CI 工作流具备全部 v1.2
     }
     assert.ok(resolver.includes('application/javascript'), '.js/.mjs 必须返回 application/javascript 以确保 ES Module 离线执行');
     assert.ok(resolver.includes('range'), '必须跳过 Range 请求以避免音频分片异常');
+    assert.match(resolver, /isOnline\(\)\s*\{[\s\S]*catch\s*\(Throwable/, 'isOnline 必须捕获 Android 11-13 ConnectivityManager 异常');
+    assert.match(resolver, /shouldInterceptRequest\([^)]*\)\s*\{[\s\S]*catch\s*\(Throwable/, 'shouldInterceptRequest 必须捕获 Throwable 防止 IO 线程崩溃');
 
     const service = read('android/app/src/main/java/space/lanmao/app/LanmaoForegroundService.java');
     assert.ok(service.includes('FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK'));

@@ -28,34 +28,37 @@ public class FocusAlarmReceiver extends BroadcastReceiver {
     private static final String EXTRA_LABEL = "label";
 
     public static void ensureChannels(Context context) {
-        if (Build.VERSION.SDK_INT < 26) return;
-        NotificationManager nm = context.getSystemService(NotificationManager.class);
-        if (nm == null) return;
+        try {
+            if (Build.VERSION.SDK_INT < 26) return;
+            NotificationManager nm = context.getSystemService(NotificationManager.class);
+            if (nm == null) return;
 
-        NotificationChannel alert = new NotificationChannel(
-                CHANNEL_ALERT,
-                "专注计时提醒",
-                NotificationManager.IMPORTANCE_HIGH
-        );
-        alert.setDescription("专注与休息倒计时结束提醒");
-        Uri soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-        AudioAttributes attrs = new AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build();
-        alert.setSound(soundUri, attrs);
-        alert.enableVibration(true);
-        nm.createNotificationChannel(alert);
+            NotificationChannel alert = new NotificationChannel(
+                    CHANNEL_ALERT,
+                    "专注计时提醒",
+                    NotificationManager.IMPORTANCE_HIGH
+            );
+            alert.setDescription("专注与休息倒计时结束提醒");
+            Uri soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+            AudioAttributes attrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build();
+            alert.setSound(soundUri, attrs);
+            alert.enableVibration(true);
+            nm.createNotificationChannel(alert);
 
-        NotificationChannel silent = new NotificationChannel(
-                CHANNEL_ALERT_SILENT,
-                "专注计时提醒（静音）",
-                NotificationManager.IMPORTANCE_HIGH
-        );
-        silent.setDescription("静音模式下的专注结束视觉提醒");
-        silent.setSound(null, null);
-        silent.enableVibration(true);
-        nm.createNotificationChannel(silent);
+            NotificationChannel silent = new NotificationChannel(
+                    CHANNEL_ALERT_SILENT,
+                    "专注计时提醒（静音）",
+                    NotificationManager.IMPORTANCE_HIGH
+            );
+            silent.setDescription("静音模式下的专注结束视觉提醒");
+            silent.setSound(null, null);
+            silent.enableVibration(true);
+            nm.createNotificationChannel(silent);
+        } catch (Throwable ignored) {
+        }
     }
 
     private static PendingIntent alarmIntent(Context context, long endTime, String mode, boolean sound, String label, int extraFlags) {
@@ -70,97 +73,108 @@ public class FocusAlarmReceiver extends BroadcastReceiver {
     }
 
     public static void schedule(Context context, long endTime, String mode, boolean sound, String label) {
-        if (endTime <= System.currentTimeMillis()) {
-            cancel(context);
-            return;
-        }
-        ensureChannels(context);
-        AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-        if (am == null) return;
-        PendingIntent pi = alarmIntent(context, endTime, mode, sound, label, PendingIntent.FLAG_UPDATE_CURRENT);
         try {
-            if (Build.VERSION.SDK_INT >= 31) {
-                if (am.canScheduleExactAlarms()) {
+            if (endTime <= System.currentTimeMillis()) {
+                cancel(context);
+                return;
+            }
+            ensureChannels(context);
+            AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return;
+            PendingIntent pi = alarmIntent(context, endTime, mode, sound, label, PendingIntent.FLAG_UPDATE_CURRENT);
+            try {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    if (am.canScheduleExactAlarms()) {
+                        am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endTime, pi);
+                    } else {
+                        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endTime, pi);
+                    }
+                } else if (Build.VERSION.SDK_INT >= 23) {
                     am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endTime, pi);
                 } else {
-                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endTime, pi);
+                    am.setExact(AlarmManager.RTC_WAKEUP, endTime, pi);
                 }
-            } else if (Build.VERSION.SDK_INT >= 23) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endTime, pi);
-            } else {
-                am.setExact(AlarmManager.RTC_WAKEUP, endTime, pi);
+            } catch (SecurityException ignored) {
+                if (Build.VERSION.SDK_INT >= 23) {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endTime, pi);
+                } else {
+                    am.set(AlarmManager.RTC_WAKEUP, endTime, pi);
+                }
             }
-        } catch (SecurityException ignored) {
-            if (Build.VERSION.SDK_INT >= 23) {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, endTime, pi);
-            } else {
-                am.set(AlarmManager.RTC_WAKEUP, endTime, pi);
-            }
+        } catch (Throwable ignored) {
         }
     }
 
     public static void cancel(Context context) {
-        AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-        PendingIntent pi = alarmIntent(context, 0L, "focus", true, "", PendingIntent.FLAG_NO_CREATE);
-        if (am != null && pi != null) {
-            am.cancel(pi);
-            pi.cancel();
+        try {
+            AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+            PendingIntent pi = alarmIntent(context, 0L, "focus", true, "", PendingIntent.FLAG_NO_CREATE);
+            if (am != null && pi != null) {
+                am.cancel(pi);
+                pi.cancel();
+            }
+        } catch (Throwable ignored) {
         }
     }
 
     public static synchronized void fireOnce(Context context, long endTime, String mode, boolean sound, String label, boolean appInForeground) {
-        if (endTime <= 0) return;
-        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        if (prefs.getLong(KEY_LAST_FIRED, 0L) == endTime) return;
-        prefs.edit().putLong(KEY_LAST_FIRED, endTime).apply();
+        try {
+            if (endTime <= 0) return;
+            SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            if (prefs.getLong(KEY_LAST_FIRED, 0L) == endTime) return;
+            prefs.edit().putLong(KEY_LAST_FIRED, endTime).apply();
 
-        if (appInForeground) return;
+            if (appInForeground) return;
 
-        ensureChannels(context);
-        boolean isBreak = "short-break".equals(mode) || "long-break".equals(mode);
-        String title = isBreak ? "☕ 休息时间到！" : "🎯 深度专注达成！";
-        String body;
-        if (isBreak) {
-            body = "精力已蓄满，准备好开启下一轮专注了吗？";
-        } else if (label != null && !label.isEmpty()) {
-            body = label + " 已达成，开始一段轻松小憩吧 ↗";
-        } else {
-            body = "本次专注目标已达成！开始一段轻松小憩吧 ↗";
-        }
-
-        String channelId = sound ? CHANNEL_ALERT : CHANNEL_ALERT_SILENT;
-        Notification.Builder builder = Build.VERSION.SDK_INT >= 26
-                ? new Notification.Builder(context, channelId)
-                : new Notification.Builder(context);
-
-        builder.setSmallIcon(R.drawable.ic_stat_lanmao)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setAutoCancel(true)
-                .setWhen(System.currentTimeMillis())
-                .setCategory(Notification.CATEGORY_ALARM)
-                .setVisibility(Notification.VISIBILITY_PUBLIC);
-
-        if (Build.VERSION.SDK_INT < 26) {
-            builder.setDefaults(sound
-                    ? (Notification.DEFAULT_SOUND | Notification.DEFAULT_VIBRATE)
-                    : Notification.DEFAULT_VIBRATE);
-            @SuppressWarnings("deprecation")
-            int highPriority = Notification.PRIORITY_HIGH;
-            builder.setPriority(highPriority);
-        }
-
-        Intent open = new Intent(context, MainActivity.class);
-        open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        int openFlags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
-        builder.setContentIntent(PendingIntent.getActivity(context, 1, open, openFlags));
-
-        NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm != null) {
-            try {
-                nm.notify(ALERT_NOTIFICATION_ID, builder.build());
-            } catch (SecurityException ignored) {
+            ensureChannels(context);
+            boolean isBreak = "short-break".equals(mode) || "long-break".equals(mode);
+            String title = isBreak ? "☕ 休息时间到！" : "🎯 深度专注达成！";
+            String body;
+            if (isBreak) {
+                body = "精力已蓄满，准备好开启下一轮专注了吗？";
+            } else if (label != null && !label.isEmpty()) {
+                body = label + " 已达成，开始一段轻松小憩吧 ↗";
+            } else {
+                body = "本次专注目标已达成！开始一段轻松小憩吧 ↗";
             }
+
+            String channelId = sound ? CHANNEL_ALERT : CHANNEL_ALERT_SILENT;
+            Notification.Builder builder = Build.VERSION.SDK_INT >= 26
+                    ? new Notification.Builder(context, channelId)
+                    : new Notification.Builder(context);
+
+            builder.setSmallIcon(R.drawable.ic_stat_lanmao)
+                    .setContentTitle(title)
+                    .setContentText(body)
+                    .setAutoCancel(true)
+                    .setWhen(System.currentTimeMillis())
+                    .setCategory(Notification.CATEGORY_ALARM)
+                    .setVisibility(Notification.VISIBILITY_PUBLIC);
+
+            if (Build.VERSION.SDK_INT < 26) {
+                @SuppressWarnings("deprecation")
+                int defaults = sound
+                        ? (Notification.DEFAULT_SOUND | Notification.DEFAULT_VIBRATE)
+                        : Notification.DEFAULT_VIBRATE;
+                builder.setDefaults(defaults);
+                @SuppressWarnings("deprecation")
+                int highPriority = Notification.PRIORITY_HIGH;
+                builder.setPriority(highPriority);
+            }
+
+            Intent open = new Intent(context, MainActivity.class);
+            open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            int openFlags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+            builder.setContentIntent(PendingIntent.getActivity(context, 1, open, openFlags));
+
+            NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                try {
+                    nm.notify(ALERT_NOTIFICATION_ID, builder.build());
+                } catch (SecurityException ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
         }
     }
 

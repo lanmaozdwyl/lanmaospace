@@ -3,10 +3,14 @@ package space.lanmao.app;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -15,6 +19,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.util.Base64;
 import android.view.View;
+import android.view.Window;
 import android.view.WindowInsetsController;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -39,9 +44,22 @@ import org.json.JSONObject;
 public class MainActivity extends Activity {
  private static final String HOME="https://lanmaospace.pages.dev/";
  private static final int PICK_FILE=41,SAVE_FILE=42,REQ_NOTIFY_PERMISSION=43;
+ private static final String CRASH_PREFS="lanmao_crash_diag",CRASH_KEY="last_trace";
  private static volatile boolean foreground=false;
+ private static volatile boolean crashHandlerInstalled=false;
 
  public static boolean isForeground(){return foreground;}
+
+ private static final class Api30 {
+  static boolean setLightBars(Window window,boolean dark){
+   if(Build.VERSION.SDK_INT<30||window==null)return false;
+   WindowInsetsController wic=window.getInsetsController();
+   if(wic==null)return false;
+   int lightBars=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+   wic.setSystemBarsAppearance(dark?0:lightBars,lightBars);
+   return true;
+  }
+ }
 
  private WebView webView;
  private OfflineAssetResolver assetResolver;
@@ -70,48 +88,103 @@ public class MainActivity extends Activity {
   try{startActivity(new Intent(Intent.ACTION_VIEW,uri));}catch(Exception e){note("没有可打开此链接的应用。");}
  }
  private boolean navigate(Uri uri){if(trusted(uri))return false;external(uri);return true;}
+ private void installCrashRecorder(){
+  if(crashHandlerInstalled)return;
+  crashHandlerInstalled=true;
+  final Context appCtx=getApplicationContext();
+  final Thread.UncaughtExceptionHandler prev=Thread.getDefaultUncaughtExceptionHandler();
+  Thread.setDefaultUncaughtExceptionHandler((thread,throwable)->{
+   try{
+    StringBuilder sb=new StringBuilder();
+    sb.append(throwable.getClass().getName());
+    String msg=throwable.getMessage();
+    if(msg!=null&&!msg.isEmpty())sb.append(": ").append(msg);
+    StackTraceElement[] frames=throwable.getStackTrace();
+    int limit=Math.min(frames.length,8);
+    for(int i=0;i<limit;i++){
+     sb.append("\n  at ").append(frames[i]);
+    }
+    Throwable cause=throwable.getCause();
+    if(cause!=null){
+     sb.append("\nCaused by: ").append(cause.getClass().getName());
+     if(cause.getMessage()!=null)sb.append(": ").append(cause.getMessage());
+    }
+    appCtx.getSharedPreferences(CRASH_PREFS,Context.MODE_PRIVATE).edit().putString(CRASH_KEY,sb.toString()).commit();
+   }catch(Throwable ignored){}
+   if(prev!=null)prev.uncaughtException(thread,throwable);
+  });
+ }
+ private void showLastCrashIfAny(){
+  try{
+   SharedPreferences prefs=getSharedPreferences(CRASH_PREFS,Context.MODE_PRIVATE);
+   String trace=prefs.getString(CRASH_KEY,null);
+   if(trace==null||trace.isEmpty())return;
+   prefs.edit().remove(CRASH_KEY).apply();
+   new AlertDialog.Builder(this)
+    .setTitle("上次启动发生异常")
+    .setMessage(trace)
+    .setPositiveButton("复制日志",(d,w)->{
+     try{
+      ClipboardManager cm=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+      if(cm!=null){
+       cm.setPrimaryClip(ClipData.newPlainText("lanmao-crash",trace));
+       note("异常日志已复制。");
+      }
+     }catch(Throwable ignored){}
+    })
+    .setNegativeButton("关闭",null)
+    .show();
+  }catch(Throwable ignored){}
+ }
  private boolean isSystemNight(){
-  int mask=getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK;
-  return mask==Configuration.UI_MODE_NIGHT_YES;
+  try{
+   int mask=getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK;
+   return mask==Configuration.UI_MODE_NIGHT_YES;
+  }catch(Throwable ignored){
+   return false;
+  }
  }
  private void applySystemBars(boolean dark,String hexBg){
-  int fallback=dark?Color.rgb(29,29,31):Color.rgb(251,251,253);
-  int barColor=fallback;
-  if(hexBg!=null&&hexBg.matches("#[0-9a-fA-F]{6}")){
-   try{barColor=Color.parseColor(hexBg);}catch(IllegalArgumentException ignored){}
-  }
-  int darkFallback=Color.rgb(29,29,31);
-  if(Build.VERSION.SDK_INT>=23)getWindow().setStatusBarColor(barColor);
-  else getWindow().setStatusBarColor(darkFallback);
-  if(Build.VERSION.SDK_INT>=26)getWindow().setNavigationBarColor(barColor);
-  else getWindow().setNavigationBarColor(darkFallback);
-  if(Build.VERSION.SDK_INT>=30){
-   WindowInsetsController wic=getWindow().getInsetsController();
-   if(wic!=null){
-    int lightBars=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-    wic.setSystemBarsAppearance(dark?0:lightBars,lightBars);
+  try{
+   int fallback=dark?Color.rgb(29,29,31):Color.rgb(251,251,253);
+   int barColor=fallback;
+   if(hexBg!=null&&hexBg.matches("#[0-9a-fA-F]{6}")){
+    try{barColor=Color.parseColor(hexBg);}catch(IllegalArgumentException ignored){}
    }
-  }else{
-   @SuppressWarnings("deprecation") View decor=getWindow().getDecorView();
-   @SuppressWarnings("deprecation") int flags=decor.getSystemUiVisibility();
-   if(Build.VERSION.SDK_INT>=23){
-    if(dark)flags&=~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-    else flags|=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+   int darkFallback=Color.rgb(29,29,31);
+   if(Build.VERSION.SDK_INT>=23)getWindow().setStatusBarColor(barColor);
+   else getWindow().setStatusBarColor(darkFallback);
+   if(Build.VERSION.SDK_INT>=26)getWindow().setNavigationBarColor(barColor);
+   else getWindow().setNavigationBarColor(darkFallback);
+   boolean applied=false;
+   if(Build.VERSION.SDK_INT>=30){
+    try{applied=Api30.setLightBars(getWindow(),dark);}catch(Throwable ignored){}
    }
-   if(Build.VERSION.SDK_INT>=26){
-    if(dark)flags&=~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-    else flags|=View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+   if(!applied){
+    @SuppressWarnings("deprecation") View decor=getWindow().getDecorView();
+    if(decor!=null){
+     @SuppressWarnings("deprecation") int flags=decor.getSystemUiVisibility();
+     if(Build.VERSION.SDK_INT>=23){
+      if(dark)flags&=~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+      else flags|=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+     }
+     if(Build.VERSION.SDK_INT>=26){
+      if(dark)flags&=~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+      else flags|=View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+     }
+     @SuppressWarnings("deprecation") int updated=flags;
+     decor.setSystemUiVisibility(updated);
+    }
    }
-   @SuppressWarnings("deprecation") int updated=flags;
-   decor.setSystemUiVisibility(updated);
-  }
+  }catch(Throwable ignored){}
  }
  @Override @SuppressLint("SetJavaScriptEnabled") protected void onCreate(Bundle state){
   super.onCreate(state);
-  applySystemBars(isSystemNight(),null);
+  installCrashRecorder();
   assetResolver=new OfflineAssetResolver(this);
   // 保留系统状态栏与手势区，由系统处理真实边缘间距，避免 WebView 内容被遮挡。
   webView=new WebView(this);setContentView(webView);
+  applySystemBars(isSystemNight(),null);
   WebSettings settings=webView.getSettings();
   settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);
   settings.setAllowFileAccess(false);settings.setAllowContentAccess(true);
@@ -119,30 +192,37 @@ public class MainActivity extends Activity {
   settings.setMediaPlaybackRequiresUserGesture(false);
   settings.setUseWideViewPort(true);settings.setLoadWithOverviewMode(true);
   settings.setSupportZoom(true);settings.setBuiltInZoomControls(true);settings.setDisplayZoomControls(false);
-  if(WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE)
-     &&WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST)){
-   ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(new ServiceWorkerClientCompat(){
-    @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request){
-     return assetResolver.shouldInterceptRequest(request);
-    }
-   });
-  }
+  try{
+   if(WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE)
+      &&WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST)){
+    ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(new ServiceWorkerClientCompat(){
+     @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request){
+      try{return assetResolver.shouldInterceptRequest(request);}catch(Throwable ignored){return null;}
+     }
+    });
+   }
+  }catch(Throwable ignored){}
   bridgeReady=WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER);
   if(bridgeReady){
    WebViewCompat.addWebMessageListener(webView,"LanmaoFiles",Collections.singleton("https://lanmaospace.pages.dev"),(view,message,origin,mainFrame,proxy)->{
     if(!mainFrame||!trusted(origin)||!trusted(Uri.parse(view.getUrl()==null?"":view.getUrl())))return;
     receive(message.getData(),proxy);
    });
-   WebViewCompat.addWebMessageListener(webView,"LanmaoNative",Collections.singleton("https://lanmaospace.pages.dev"),(view,message,origin,mainFrame,proxy)->{
-    if(!mainFrame||!trusted(origin)||!trusted(Uri.parse(view.getUrl()==null?"":view.getUrl())))return;
-    receiveNativeMessage(message.getData());
-   });
+   try{
+    WebViewCompat.addWebMessageListener(webView,"LanmaoNative",Collections.singleton("https://lanmaospace.pages.dev"),(view,message,origin,mainFrame,proxy)->{
+     if(!mainFrame||!trusted(origin)||!trusted(Uri.parse(view.getUrl()==null?"":view.getUrl())))return;
+     receiveNativeMessage(message.getData());
+    });
+   }catch(Throwable ignored){}
   }
   registerPauseReceiver();
   webView.setWebViewClient(new WebViewClient(){
    @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request){
-    WebResourceResponse res=assetResolver.shouldInterceptRequest(request);
-    return res!=null?res:super.shouldInterceptRequest(view,request);
+    try{
+     WebResourceResponse res=assetResolver.shouldInterceptRequest(request);
+     if(res!=null)return res;
+    }catch(Throwable ignored){}
+    return super.shouldInterceptRequest(view,request);
    }
    @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){return navigate(request.getUrl());}
    @Override @SuppressWarnings("deprecation") public boolean shouldOverrideUrlLoading(WebView view,String url){return navigate(Uri.parse(url));}
@@ -193,6 +273,7 @@ public class MainActivity extends Activity {
    }else external(Uri.parse(url));
   });
   webView.loadUrl(HOME);
+  showLastCrashIfAny();
  }
  private void injectAssetScript(WebView view,String assetName,String errorNotice){
   try(InputStream in=getAssets().open(assetName);ByteArrayOutputStream bytes=new ByteArrayOutputStream()){
@@ -203,19 +284,23 @@ public class MainActivity extends Activity {
   }
  }
  private void registerPauseReceiver(){
-  pauseReceiver=new BroadcastReceiver(){
-   @Override public void onReceive(Context context,Intent intent){
-    ambientPlaying=false;focusRunning=false;focusEndTime=0L;
-    if(webView!=null){
-     webView.evaluateJavascript("window.LanmaoNativeBridge&&window.LanmaoNativeBridge.pauseFromNotification()",null);
+  try{
+   pauseReceiver=new BroadcastReceiver(){
+    @Override public void onReceive(Context context,Intent intent){
+     ambientPlaying=false;focusRunning=false;focusEndTime=0L;
+     if(webView!=null){
+      webView.evaluateJavascript("window.LanmaoNativeBridge&&window.LanmaoNativeBridge.pauseFromNotification()",null);
+     }
     }
+   };
+   IntentFilter filter=new IntentFilter(LanmaoForegroundService.ACTION_INTERNAL_PAUSE_BROADCAST);
+   if(Build.VERSION.SDK_INT>=33){
+    registerReceiver(pauseReceiver,filter,Context.RECEIVER_NOT_EXPORTED);
+   }else{
+    registerReceiver(pauseReceiver,filter);
    }
-  };
-  IntentFilter filter=new IntentFilter(LanmaoForegroundService.ACTION_INTERNAL_PAUSE_BROADCAST);
-  if(Build.VERSION.SDK_INT>=33){
-   registerReceiver(pauseReceiver,filter,Context.RECEIVER_NOT_EXPORTED);
-  }else{
-   registerReceiver(pauseReceiver,filter);
+  }catch(Throwable ignored){
+   pauseReceiver=null;
   }
  }
  private void receiveNativeMessage(String raw){
@@ -257,40 +342,46 @@ public class MainActivity extends Activity {
      syncForegroundService();
     });
    }
-  }catch(Exception ignored){}
+  }catch(Throwable ignored){}
  }
  private void syncForegroundService(){
-  Intent service=new Intent(this,LanmaoForegroundService.class);
-  if(ambientPlaying||focusRunning){
-   service.setAction(LanmaoForegroundService.ACTION_UPDATE);
-   service.putExtra(LanmaoForegroundService.EXTRA_AMBIENT_PLAYING,ambientPlaying);
-   service.putExtra(LanmaoForegroundService.EXTRA_AMBIENT_LABEL,ambientLabel);
-   service.putExtra(LanmaoForegroundService.EXTRA_FOCUS_RUNNING,focusRunning);
-   service.putExtra(LanmaoForegroundService.EXTRA_FOCUS_MODE,focusMode);
-   service.putExtra(LanmaoForegroundService.EXTRA_FOCUS_END_TIME,focusEndTime);
-   service.putExtra(LanmaoForegroundService.EXTRA_FOCUS_SOUND,focusSound);
-   service.putExtra(LanmaoForegroundService.EXTRA_FOCUS_LABEL,focusLabel);
-   if(Build.VERSION.SDK_INT>=26)startForegroundService(service);
-   else startService(service);
-  }else{
-   stopService(service);
-  }
+  try{
+   Intent service=new Intent(this,LanmaoForegroundService.class);
+   if(ambientPlaying||focusRunning){
+    service.setAction(LanmaoForegroundService.ACTION_UPDATE);
+    service.putExtra(LanmaoForegroundService.EXTRA_AMBIENT_PLAYING,ambientPlaying);
+    service.putExtra(LanmaoForegroundService.EXTRA_AMBIENT_LABEL,ambientLabel);
+    service.putExtra(LanmaoForegroundService.EXTRA_FOCUS_RUNNING,focusRunning);
+    service.putExtra(LanmaoForegroundService.EXTRA_FOCUS_MODE,focusMode);
+    service.putExtra(LanmaoForegroundService.EXTRA_FOCUS_END_TIME,focusEndTime);
+    service.putExtra(LanmaoForegroundService.EXTRA_FOCUS_SOUND,focusSound);
+    service.putExtra(LanmaoForegroundService.EXTRA_FOCUS_LABEL,focusLabel);
+    if(Build.VERSION.SDK_INT>=26)startForegroundService(service);
+    else startService(service);
+   }else{
+    stopService(service);
+   }
+  }catch(Throwable ignored){}
  }
  private void requestNotificationPermissionOnce(){
-  if(Build.VERSION.SDK_INT>=33&&!notificationPrompted){
-   notificationPrompted=true;
-   if(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
-    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},REQ_NOTIFY_PERMISSION);
+  try{
+   if(Build.VERSION.SDK_INT>=33&&!notificationPrompted){
+    notificationPrompted=true;
+    if(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
+     requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},REQ_NOTIFY_PERMISSION);
+    }
    }
-  }
+  }catch(Throwable ignored){}
  }
  @Override protected void onResume(){
   super.onResume();
   foreground=true;
-  if(webView!=null){
-   webView.onResume();
-   webView.evaluateJavascript("window.LanmaoNativeBridge&&window.LanmaoNativeBridge.syncTheme()",null);
-  }
+  try{
+   if(webView!=null){
+    webView.onResume();
+    webView.evaluateJavascript("window.LanmaoNativeBridge&&window.LanmaoNativeBridge.syncTheme()",null);
+   }
+  }catch(Throwable ignored){}
  }
  @Override protected void onPause(){
   foreground=false;
@@ -298,11 +389,13 @@ public class MainActivity extends Activity {
  }
  @Override public void onConfigurationChanged(Configuration newConfig){
   super.onConfigurationChanged(newConfig);
-  if(webView!=null){
-   webView.evaluateJavascript("window.LanmaoNativeBridge&&window.LanmaoNativeBridge.syncTheme()",null);
-  }else{
-   applySystemBars(isSystemNight(),null);
-  }
+  try{
+   if(webView!=null){
+    webView.evaluateJavascript("window.LanmaoNativeBridge&&window.LanmaoNativeBridge.syncTheme()",null);
+   }else{
+    applySystemBars(isSystemNight(),null);
+   }
+  }catch(Throwable ignored){}
  }
  private void respond(String type){
   if(reply==null||saveId==null)return;
@@ -364,11 +457,11 @@ public class MainActivity extends Activity {
  @Override protected void onDestroy(){
   foreground=false;
   if(pauseReceiver!=null){
-   try{unregisterReceiver(pauseReceiver);}catch(IllegalArgumentException ignored){}
+   try{unregisterReceiver(pauseReceiver);}catch(Throwable ignored){}
    pauseReceiver=null;
   }
   if(isFinishing()){
-   stopService(new Intent(this,LanmaoForegroundService.class));
+   try{stopService(new Intent(this,LanmaoForegroundService.class));}catch(Throwable ignored){}
   }
   if(fileCallback!=null)fileCallback.onReceiveValue(null);
   try{if(output!=null)output.close();}catch(Exception ignored){}
