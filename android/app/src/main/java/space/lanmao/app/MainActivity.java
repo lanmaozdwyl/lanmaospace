@@ -79,6 +79,7 @@ public class MainActivity extends Activity {
  private long focusEndTime=0L;
  private boolean focusSound=true;
  private String focusLabel="";
+ private boolean foregroundServicePending=false;
 
  private void note(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
  private boolean trusted(Uri u){return u!=null&&"https".equals(u.getScheme())&&"lanmaospace.pages.dev".equals(u.getHost())&&(u.getPort()==-1||u.getPort()==443);}
@@ -346,8 +347,8 @@ public class MainActivity extends Activity {
  }
  private void syncForegroundService(){
   try{
-   Intent service=new Intent(this,LanmaoForegroundService.class);
    if(ambientPlaying||focusRunning){
+    Intent service=new Intent(this,LanmaoForegroundService.class);
     service.setAction(LanmaoForegroundService.ACTION_UPDATE);
     service.putExtra(LanmaoForegroundService.EXTRA_AMBIENT_PLAYING,ambientPlaying);
     service.putExtra(LanmaoForegroundService.EXTRA_AMBIENT_LABEL,ambientLabel);
@@ -356,10 +357,21 @@ public class MainActivity extends Activity {
     service.putExtra(LanmaoForegroundService.EXTRA_FOCUS_END_TIME,focusEndTime);
     service.putExtra(LanmaoForegroundService.EXTRA_FOCUS_SOUND,focusSound);
     service.putExtra(LanmaoForegroundService.EXTRA_FOCUS_LABEL,focusLabel);
-    if(Build.VERSION.SDK_INT>=26)startForegroundService(service);
-    else startService(service);
-   }else{
-    stopService(service);
+    if(LanmaoForegroundService.isRunning()){
+     startService(service);
+    }else if(Build.VERSION.SDK_INT>=26){
+     if(foreground){
+      foregroundServicePending=true;
+      startForegroundService(service);
+     }
+    }else{
+     startService(service);
+    }
+   }else if(LanmaoForegroundService.isRunning()||foregroundServicePending){
+    Intent stop=new Intent(this,LanmaoForegroundService.class);
+    stop.setAction(LanmaoForegroundService.ACTION_STOP);
+    startService(stop);
+    foregroundServicePending=false;
    }
   }catch(Throwable ignored){}
  }
@@ -376,6 +388,9 @@ public class MainActivity extends Activity {
  @Override protected void onResume(){
   super.onResume();
   foreground=true;
+  if((ambientPlaying||focusRunning)&&!LanmaoForegroundService.isRunning()){
+   syncForegroundService();
+  }
   try{
    if(webView!=null){
     webView.onResume();
@@ -461,7 +476,18 @@ public class MainActivity extends Activity {
    pauseReceiver=null;
   }
   if(isFinishing()){
-   try{stopService(new Intent(this,LanmaoForegroundService.class));}catch(Throwable ignored){}
+   if(LanmaoForegroundService.isRunning()||foregroundServicePending){
+    try{
+     Intent stop=new Intent(this,LanmaoForegroundService.class);
+     stop.setAction(LanmaoForegroundService.ACTION_STOP);
+     startService(stop);
+    }catch(Throwable ignored){
+     if(LanmaoForegroundService.isForegroundPromoted()){
+      try{stopService(new Intent(this,LanmaoForegroundService.class));}catch(Throwable ignored2){}
+     }
+    }
+    foregroundServicePending=false;
+   }
   }
   if(fileCallback!=null)fileCallback.onReceiveValue(null);
   try{if(output!=null)output.close();}catch(Exception ignored){}

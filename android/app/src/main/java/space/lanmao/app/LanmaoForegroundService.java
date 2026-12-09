@@ -18,6 +18,7 @@ public class LanmaoForegroundService extends Service {
     public static final String CHANNEL_ONGOING = "lanmao_ongoing_session";
     public static final int ONGOING_ID = 2001;
     public static final String ACTION_UPDATE = "space.lanmao.app.SERVICE_UPDATE";
+    public static final String ACTION_STOP = "space.lanmao.app.SERVICE_STOP";
     public static final String ACTION_PAUSE_FROM_NOTIFICATION = "space.lanmao.app.PAUSE_FROM_NOTIFICATION";
     public static final String ACTION_INTERNAL_PAUSE_BROADCAST = "space.lanmao.app.INTERNAL_PAUSE";
 
@@ -30,6 +31,17 @@ public class LanmaoForegroundService extends Service {
     public static final String EXTRA_FOCUS_LABEL = "focus_label";
 
     private static final long WAKELOCK_TIMEOUT_MS = 4L * 60L * 60L * 1000L;
+
+    private static volatile boolean running = false;
+    private static volatile boolean foregroundPromoted = false;
+
+    public static boolean isRunning() {
+        return running;
+    }
+
+    public static boolean isForegroundPromoted() {
+        return foregroundPromoted;
+    }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable completionRunnable;
@@ -118,22 +130,38 @@ public class LanmaoForegroundService extends Service {
     }
 
     @Override
-    public int onStartCommand(Intent intent, int flags, int startId) {
+    public void onCreate() {
+        super.onCreate();
+        running = true;
         try {
             ensureChannel();
+            foregroundPromoted = startForegroundCompat(buildOngoingNotification());
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        try {
+            running = true;
+            ensureChannel();
+            if (!foregroundPromoted) {
+                foregroundPromoted = startForegroundCompat(buildOngoingNotification());
+            }
             String action = intent != null ? intent.getAction() : null;
 
-            if (ACTION_PAUSE_FROM_NOTIFICATION.equals(action)) {
-                Intent pause = new Intent(ACTION_INTERNAL_PAUSE_BROADCAST);
-                pause.setPackage(getPackageName());
-                sendBroadcast(pause);
-                FocusAlarmReceiver.cancel(this);
+            if (ACTION_STOP.equals(action) || ACTION_PAUSE_FROM_NOTIFICATION.equals(action)) {
+                if (ACTION_PAUSE_FROM_NOTIFICATION.equals(action)) {
+                    Intent pause = new Intent(ACTION_INTERNAL_PAUSE_BROADCAST);
+                    pause.setPackage(getPackageName());
+                    sendBroadcast(pause);
+                    FocusAlarmReceiver.cancel(this);
+                }
                 ambientPlaying = false;
                 focusRunning = false;
                 focusEndTime = 0L;
                 cancelScheduledCompletion();
                 releaseWakeLock();
-                startForegroundCompat(buildOngoingNotification());
                 stopForegroundCompat();
                 stopSelf();
                 return START_NOT_STICKY;
@@ -155,14 +183,24 @@ public class LanmaoForegroundService extends Service {
             if (!ambientPlaying && !focusRunning) {
                 cancelScheduledCompletion();
                 releaseWakeLock();
-                startForegroundCompat(buildOngoingNotification());
                 stopForegroundCompat();
                 stopSelf();
                 return START_NOT_STICKY;
             }
 
             acquireWakeLock();
-            if (!startForegroundCompat(buildOngoingNotification())) {
+            Notification notification = buildOngoingNotification();
+            if (foregroundPromoted) {
+                NotificationManager nm = Build.VERSION.SDK_INT >= 23
+                        ? getSystemService(NotificationManager.class)
+                        : (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null) {
+                    nm.notify(ONGOING_ID, notification);
+                }
+            } else {
+                foregroundPromoted = startForegroundCompat(notification);
+            }
+            if (!foregroundPromoted) {
                 releaseWakeLock();
                 stopSelf();
                 return START_NOT_STICKY;
@@ -256,11 +294,9 @@ public class LanmaoForegroundService extends Service {
         openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         builder.setContentIntent(PendingIntent.getActivity(this, 0, openIntent, piFlags));
 
-        Intent pauseIntent = new Intent(this, LanmaoForegroundService.class);
+        Intent pauseIntent = new Intent(this, FocusAlarmReceiver.class);
         pauseIntent.setAction(ACTION_PAUSE_FROM_NOTIFICATION);
-        PendingIntent pausePi = Build.VERSION.SDK_INT >= 26
-                ? PendingIntent.getForegroundService(this, 1, pauseIntent, piFlags)
-                : PendingIntent.getService(this, 1, pauseIntent, piFlags);
+        PendingIntent pausePi = PendingIntent.getBroadcast(this, 1, pauseIntent, piFlags);
         Notification.Action pauseAction = new Notification.Action.Builder(0, "暂停", pausePi).build();
         builder.addAction(pauseAction);
 
@@ -281,6 +317,8 @@ public class LanmaoForegroundService extends Service {
 
     @Override
     public void onDestroy() {
+        running = false;
+        foregroundPromoted = false;
         cancelScheduledCompletion();
         releaseWakeLock();
         super.onDestroy();

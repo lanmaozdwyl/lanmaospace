@@ -261,4 +261,20 @@ test('网站专注钟与伴读引擎暴露原生桥接事件并监听通知栏�
     assert.ok(readerAudioJs.includes('publishNativeAmbient'));
     assert.ok(readerAudioJs.includes('lanmao-native-ambient'));
     assert.ok(readerAudioJs.includes('lanmao-native-pause-ambient'));
+
+    assert.ok(ambientJs.includes("publishNativeAmbient(state === 'playing'"), 'ambient.js 仅在 playing 态拉起原生保活，避免 loading 瞬态竞态');
+    assert.ok(readerAudioJs.includes("publishNativeAmbient(state === 'playing'"), 'reader-audio.js 仅在 playing 态拉起原生保活');
+
+    const service = read('android/app/src/main/java/space/lanmao/app/LanmaoForegroundService.java');
+    assert.ok(service.includes('public void onCreate()'), 'LanmaoForegroundService 必须在 onCreate 中第一时间提升前台');
+    assert.ok(service.includes('ACTION_STOP'), '必须定义 ACTION_STOP 以安全停止服务');
+    assert.ok(service.includes('PendingIntent.getBroadcast'), '通知栏暂停按钮必须走广播而非冷启动前台服务');
+    assert.equal(service.includes('PendingIntent.getForegroundService'), false, '禁止用 getForegroundService 触发暂停动作');
+
+    const receiver = read('android/app/src/main/java/space/lanmao/app/FocusAlarmReceiver.java');
+    assert.ok(receiver.includes('ACTION_PAUSE_FROM_NOTIFICATION'), 'FocusAlarmReceiver 必须处理通知栏暂停广播');
+
+    const mainActivity = read('android/app/src/main/java/space/lanmao/app/MainActivity.java');
+    assert.ok(mainActivity.includes('if(foreground){') && mainActivity.includes('startForegroundService(service)'), 'MainActivity 仅在前台时才调用 startForegroundService');
+    assert.ok(mainActivity.includes('LanmaoForegroundService.ACTION_STOP'), 'MainActivity 停止服务应发送 ACTION_STOP，避免与 startForegroundService 竞态');
 });

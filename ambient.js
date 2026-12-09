@@ -31,7 +31,7 @@ if (play) {
             const active = state === 'playing' || state === 'loading';
             if (active) session?.active(ambientLabel);
             else session?.release();
-            publishNativeAmbient(active, ambientLabel);
+            publishNativeAmbient(state === 'playing', ambientLabel);
             byId('ambient-current-title').textContent = displayTitle;
             byId('ambient-current-status').textContent = message || (state === 'loading' ? '正在加载声音，再点一次可取消…' : state === 'playing' ? displayDesc : '已暂停 · 点击播放，轻声陪伴');
             byId('ambient-play-label').textContent = state === 'loading' ? '取消加载' : state === 'playing' ? '暂停声音' : state === 'error' ? '重试播放' : '开启声音';

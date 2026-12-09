@@ -40,7 +40,7 @@ if (panel) {
             const active = ['loading', 'playing'].includes(state);
             if (active) session?.active('阅读器 · ' + title);
             else session?.release();
-            publishNativeAmbient(active, '阅读器 · ' + title);
+            publishNativeAmbient(state === 'playing', '阅读器 · ' + title);
             const st = byId('reader-noise-state');
             if (st) st.textContent = state === 'playing' ? '开' : state === 'loading' ? '载入' : '关';
             const shelfBadge = byId('shelf-noise-badge');
