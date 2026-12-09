@@ -3957,3 +3957,48 @@ body.reader-body[data-reader-ready] > #reader-session-status { display: none; }
   .shelf-hero-card { flex-direction: row; align-items: center; text-align: left; }
 }
 @media (max-width: 380px) { .reader-back-label { display: none; } }
+
+/* ==========================================================================
+   Batch 3 · Reader Shelf Radius & 44px Mobile Shelf Dock Alignment
+   ========================================================================== */
+.book-card-item,
+.shelf-hero-card,
+.shelf-import-card {
+  border-radius: 20px;
+}
+
+@media (max-width: 640px) {
+  .shelf-header .shelf-tool-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .shelf-header .shelf-back-home {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+}
+
+@media (max-width: 380px) {
+  .shelf-header .shelf-tool-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .shelf-header .shelf-header-right {
+    gap: 4px;
+  }
+
+  .shelf-header .shelf-back-home {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 10px;
+    justify-content: center;
+  }
+}
+

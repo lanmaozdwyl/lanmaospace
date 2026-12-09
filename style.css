@@ -5289,4 +5289,45 @@ body[data-theme="dark"] {
     --ls-shadow-pop: none;
 }
 
+/* ==========================================================================
+   Batch 3 · Homepage Token Alignment (--home-* -> --ls-*) & Brand Polish
+   ========================================================================== */
+body.home-simple {
+    --home-hero-bg: var(--ls-bg);
+    --home-surface: var(--ls-surface);
+    --home-surface-subtle: var(--ls-surface-subtle);
+    --home-border: var(--ls-border);
+    --home-border-strong: var(--ls-border-strong);
+    --home-ink: var(--ls-text);
+    --home-muted: var(--ls-muted);
+    --home-accent-soft: var(--ls-accent-soft);
+}
+
+body.home-simple[data-theme="dark"] {
+    --home-hero-bg: var(--ls-bg);
+    --home-surface: var(--ls-surface);
+    --home-surface-subtle: var(--ls-surface-subtle);
+    --home-border: var(--ls-border);
+    --home-border-strong: var(--ls-border-strong);
+    --home-ink: var(--ls-text);
+    --home-muted: var(--ls-muted);
+    --home-accent-soft: var(--ls-accent-soft);
+}
+
+@media (prefers-color-scheme: dark) {
+    body.home-simple:not([data-theme="light"]) {
+        --home-hero-bg: var(--ls-bg);
+        --home-surface: var(--ls-surface);
+        --home-surface-subtle: var(--ls-surface-subtle);
+        --home-border: var(--ls-border);
+        --home-border-strong: var(--ls-border-strong);
+        --home-ink: var(--ls-text);
+        --home-muted: var(--ls-muted);
+        --home-accent-soft: var(--ls-accent-soft);
+    }
+}
+
+body.home-simple .nav-logo .logo-icon {
+    display: none;
+}
 

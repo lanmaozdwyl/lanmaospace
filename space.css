@@ -432,3 +432,375 @@ body[data-theme="dark"] .account-info-hint {
         color: #5ac8fa;
     }
 }
+
+/* ==========================================================================
+   Batch 3 · Member Space & Account Security Unification (--ls-*)
+   ========================================================================== */
+html[lang][lang] body {
+    background: var(--ls-bg);
+    color: var(--ls-text);
+}
+
+html[lang][lang] body .space-nav {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    min-height: 56px;
+    padding: calc(6px + env(safe-area-inset-top, 0px)) max(20px, calc((100% - var(--ls-max)) / 2)) 6px;
+    background: var(--ls-elevated);
+    backdrop-filter: saturate(180%) blur(16px);
+    -webkit-backdrop-filter: saturate(180%) blur(16px);
+    border-bottom: 1px solid var(--ls-border);
+}
+
+html[lang][lang] body.account-page .space-nav {
+    padding: calc(6px + env(safe-area-inset-top, 0px)) max(20px, calc((100% - var(--ls-max-narrow)) / 2)) 6px;
+}
+
+html[lang][lang] body .space-nav > a:first-child {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--ls-text);
+    text-decoration: none;
+}
+
+html[lang][lang] body .space-nav > div {
+    gap: 6px 20px;
+}
+
+html[lang][lang] body .space-nav > div a {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--ls-text-2);
+    text-decoration: none;
+    transition: color var(--ls-dur) var(--ls-ease);
+}
+
+html[lang][lang] body .space-nav > div a:hover {
+    color: var(--ls-text);
+}
+
+html[lang][lang] body .space-nav button {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--ls-text-2);
+    font-size: 14px;
+    font-weight: 500;
+    border-radius: var(--ls-r-sm);
+    padding: 0 10px;
+    margin: 0;
+    min-height: 44px;
+    transition: background var(--ls-dur) var(--ls-ease), color var(--ls-dur) var(--ls-ease);
+}
+
+html[lang][lang] body .space-nav button:hover {
+    background: var(--ls-surface-subtle);
+    color: var(--ls-text);
+}
+
+html[lang][lang] body .space-shell {
+    max-width: var(--ls-max);
+    padding: 28px max(20px, 4vw) calc(84px + env(safe-area-inset-bottom, 0px));
+    box-sizing: border-box;
+}
+
+html[lang][lang] body.account-page .space-shell {
+    max-width: var(--ls-max-narrow);
+}
+
+html[lang][lang] body .space-shell > header {
+    max-width: var(--ls-max-narrow);
+    padding: 8px 0 24px;
+}
+
+html[lang][lang] body .space-eyebrow {
+    font-size: 12px;
+    line-height: 1.4;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    color: var(--ls-muted);
+    margin: 0 0 10px;
+}
+
+html[lang][lang] body .space-shell h1 {
+    font-size: clamp(30px, 4.2vw, 42px);
+    line-height: 1.15;
+    font-weight: 650;
+    letter-spacing: -0.03em;
+    color: var(--ls-text);
+    margin: 0 0 10px;
+}
+
+html[lang][lang] body .space-shell > header > p:not(.space-eyebrow) {
+    font-size: 15px;
+    line-height: 1.65;
+    color: var(--ls-muted);
+    margin: 0;
+}
+
+html[lang][lang] body .space-card {
+    background: var(--ls-surface);
+    border: 1px solid var(--ls-border);
+    border-radius: var(--ls-r-xl);
+    padding: 24px;
+    margin: 16px 0;
+    box-shadow: none;
+    color: var(--ls-text);
+}
+
+html[lang][lang] body .space-card h2 {
+    font-size: 20px;
+    line-height: 1.3;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--ls-text);
+    margin: 0 0 10px;
+}
+
+html[lang][lang] body .space-card h3 {
+    color: var(--ls-text);
+}
+
+html[lang][lang] body .space-card p {
+    font-size: 15px;
+    line-height: 1.7;
+    color: var(--ls-text-2);
+}
+
+html[lang][lang] body .space-card label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ls-text-2);
+    margin: 12px 0 6px;
+}
+
+html[lang][lang] body .space-card :is(input:not([type="checkbox"]), textarea, select) {
+    min-height: 44px;
+    padding: 10px 14px;
+    border-radius: var(--ls-r-md);
+    border: 1px solid var(--ls-border);
+    background: var(--ls-surface-subtle);
+    color: var(--ls-text);
+    font-size: 15px;
+    transition: border-color var(--ls-dur) var(--ls-ease), background var(--ls-dur) var(--ls-ease), box-shadow var(--ls-dur) var(--ls-ease);
+}
+
+html[lang][lang] body .space-card :is(input:not([type="checkbox"]), textarea, select):focus {
+    border-color: var(--ls-accent);
+    background: var(--ls-surface);
+    box-shadow: 0 0 0 3px var(--ls-accent-soft);
+    outline: none;
+}
+
+html[lang][lang] body .space-shell button:not(.md-btn):not(.md-tab):not(.account-mask-btn) {
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: var(--ls-r-md);
+    background: var(--ls-surface);
+    border: 1px solid var(--ls-border-strong);
+    color: var(--ls-text);
+    font-size: 14px;
+    font-weight: 500;
+    margin: 6px 8px 6px 0;
+    cursor: pointer;
+    transition: background var(--ls-dur) var(--ls-ease), border-color var(--ls-dur) var(--ls-ease), color var(--ls-dur) var(--ls-ease);
+}
+
+html[lang][lang] body .space-shell button:not(.md-btn):not(.md-tab):not(.account-mask-btn):hover {
+    background: var(--ls-surface-subtle);
+}
+
+html[lang][lang] body .space-shell :is(button[type="submit"], #account-reset-password) {
+    background: var(--ls-accent);
+    border-color: transparent;
+    color: #ffffff;
+    font-size: 15px;
+}
+
+html[lang][lang] body .space-shell :is(button[type="submit"], #account-reset-password):hover {
+    background: var(--ls-accent-hover);
+}
+
+html[lang][lang] body .space-shell #account-signout-all {
+    background: var(--ls-surface);
+    border: 1px solid var(--ls-border-strong);
+    color: var(--ls-danger);
+}
+
+html[lang][lang] body .space-shell #account-signout-all:hover {
+    background: rgba(215, 0, 21, 0.06);
+    border-color: var(--ls-danger);
+}
+
+html[lang][lang] body .space-shell a {
+    color: var(--ls-accent);
+}
+
+/* Account identity card */
+html[lang][lang] body .account-identity-card {
+    background: var(--ls-surface);
+    border: 1px solid var(--ls-border);
+}
+
+html[lang][lang] body .account-identity-header {
+    border-bottom: 1px solid var(--ls-border);
+    padding-bottom: 14px;
+    margin-bottom: 16px;
+}
+
+html[lang][lang] body .account-identity-badge {
+    background: rgba(31, 138, 76, 0.10);
+    color: var(--ls-success);
+}
+
+html[lang][lang] body .account-info-label,
+html[lang][lang] body .account-identity-id,
+html[lang][lang] body .account-info-hint,
+html[lang][lang] body #space-status,
+html[lang][lang] body #account-status,
+html[lang][lang] body .space-post time {
+    color: var(--ls-muted);
+}
+
+html[lang][lang] body .account-info-value {
+    color: var(--ls-text);
+    font-size: 15px;
+    overflow-wrap: anywhere;
+}
+
+html[lang][lang] body .account-mask-btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 10px;
+    border-radius: var(--ls-r-sm);
+    background: var(--ls-surface-subtle);
+    border: 1px solid var(--ls-border);
+    color: var(--ls-text-2);
+}
+
+html[lang][lang] body .account-mask-btn:hover {
+    background: var(--ls-surface);
+    border-color: var(--ls-border-strong);
+}
+
+html[lang][lang] body #account-mask-icon {
+    filter: grayscale(1);
+    opacity: 0.72;
+}
+
+html[lang][lang] body.account-page #account-actions > section.space-card:last-child {
+    background: transparent;
+    border: 0;
+    border-top: 1px solid var(--ls-border);
+    border-radius: 0;
+    padding: 20px 2px 0;
+    margin-top: 24px;
+}
+
+html[lang][lang] body.account-page #account-actions > section.space-card:last-child h2 {
+    font-size: 14px;
+    color: var(--ls-text-2);
+    margin-bottom: 8px;
+}
+
+html[lang][lang] body.account-page #account-actions > section.space-card:last-child p {
+    font-size: 13px;
+    line-height: 1.65;
+    color: var(--ls-muted);
+    margin: 0 0 8px;
+}
+
+/* Member Space grid and posts */
+html[lang][lang] body .member-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+}
+
+html[lang][lang] body .member-grid a {
+    display: block;
+    padding: 18px;
+    border-radius: var(--ls-r-lg);
+    border: 1px solid var(--ls-border);
+    background: var(--ls-surface-subtle);
+    color: var(--ls-text);
+    text-decoration: none;
+    transition: border-color var(--ls-dur) var(--ls-ease), background var(--ls-dur) var(--ls-ease);
+}
+
+html[lang][lang] body .member-grid a:hover {
+    border-color: var(--ls-border-strong);
+    background: var(--ls-surface);
+}
+
+html[lang][lang] body .space-avatar {
+    background: var(--ls-surface-subtle);
+}
+
+html[lang][lang] body .space-post {
+    border-top-color: var(--ls-border);
+}
+
+html[lang][lang] body #edit-post-form {
+    background: var(--ls-surface-subtle);
+    border-color: var(--ls-border-strong);
+}
+
+html[lang][lang] body #edit-post-status {
+    color: var(--ls-accent);
+}
+
+@media (max-width: 820px) {
+    html[lang][lang] body .member-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    html[lang][lang] body .space-card :is(input:not([type="checkbox"]), textarea, select) {
+        font-size: 16px;
+    }
+}
+
+@media (max-width: 640px) {
+    html[lang][lang] body .space-card {
+        padding: 18px 16px;
+    }
+}
+
+@media (max-width: 600px) {
+    html[lang][lang] body .account-info-row {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 6px;
+    }
+}
+
+@media (max-width: 560px) {
+    html[lang][lang] body .member-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+html[lang][lang] body .space-shell .md-btn,
+html[lang][lang] body .space-shell .md-tab {
+    background: var(--ls-surface-subtle);
+    border: 1px solid var(--ls-border);
+    color: var(--ls-text-2);
+    border-radius: var(--ls-r-sm);
+    margin: 0;
+}
+
+html[lang][lang] body .space-shell .md-btn:hover:not(:disabled),
+html[lang][lang] body .space-shell .md-tab:hover {
+    background: var(--ls-surface);
+    border-color: var(--ls-border-strong);
+    color: var(--ls-text);
+}
+
+html[lang][lang] body .space-shell .md-tab[aria-pressed="true"] {
+    background: var(--ls-accent);
+    border-color: var(--ls-accent);
+    color: #ffffff;
+}
+
+

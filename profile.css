@@ -180,3 +180,115 @@ body[data-theme="dark"] .profile-dirty-badge {
  .memo-topbar-links { gap: 8px 14px; }
  .profile-card input { max-width: 100%; min-width: 0; font-size: 16px; }
 }
+
+/* ==========================================================================
+   Batch 3 · Profile Avatar Picker Refinement (--ls-*)
+   ========================================================================== */
+html[lang][lang] body .profile-card .avatar-preview {
+    width: 88px;
+    height: 88px;
+    font-size: 2.35rem;
+    margin: 12px auto 14px;
+}
+
+html[lang][lang] body .profile-card h2 {
+    text-align: center;
+}
+
+html[lang][lang] body .profile-card h2 + .avatar-preview + .profile-note {
+    text-align: center;
+    max-width: 44ch;
+    margin: 0 auto;
+}
+
+html[lang][lang] body .profile-card h3 {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--ls-text);
+    margin: 24px 0 10px;
+}
+
+html[lang][lang] body .profile-note,
+html[lang][lang] body .profile-status {
+    color: var(--ls-muted);
+    font-size: 14px;
+    line-height: 1.65;
+}
+
+html[lang][lang] body .avatar-presets,
+html[lang][lang] body .avatar-colors {
+    display: grid;
+    grid-template-columns: repeat(6, 48px);
+    gap: 10px;
+}
+
+html[lang][lang] body .avatar-preset,
+html[lang][lang] body .avatar-color {
+    width: 48px;
+    height: 48px;
+    min-width: 48px;
+    min-height: 48px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    transition: border-color var(--ls-dur) var(--ls-ease), box-shadow var(--ls-dur) var(--ls-ease);
+}
+
+html[lang][lang] body .avatar-preset {
+    background: var(--ls-surface-subtle);
+    border-color: var(--ls-border);
+}
+
+html[lang][lang] body .avatar-preset.is-selected,
+html[lang][lang] body .avatar-color.is-selected {
+    border-color: var(--ls-accent);
+    box-shadow: 0 0 0 2px var(--ls-surface), 0 0 0 4px var(--ls-accent);
+}
+
+html[lang][lang] body .profile-save {
+    min-height: 44px;
+    padding: 0 20px;
+    border-radius: var(--ls-r-md);
+    background: var(--ls-accent);
+    color: #ffffff;
+    border: 0;
+    font-size: 15px;
+    font-weight: 500;
+    transition: background var(--ls-dur) var(--ls-ease);
+}
+
+html[lang][lang] body .profile-save:hover {
+    background: var(--ls-accent-hover);
+}
+
+html[lang][lang] body .profile-reset {
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: var(--ls-r-md);
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--ls-text-2);
+    font-size: 14px;
+    font-weight: 500;
+    transition: background var(--ls-dur) var(--ls-ease), color var(--ls-dur) var(--ls-ease);
+}
+
+html[lang][lang] body .profile-reset:hover {
+    background: var(--ls-surface-subtle);
+    color: var(--ls-text);
+}
+
+@media (max-width: 440px) {
+    html[lang][lang] body .avatar-presets,
+    html[lang][lang] body .avatar-colors {
+        grid-template-columns: repeat(5, 48px);
+        gap: 8px;
+    }
+}
+
+@media (max-width: 340px) {
+    html[lang][lang] body .avatar-presets,
+    html[lang][lang] body .avatar-colors {
+        grid-template-columns: repeat(4, 48px);
+    }
+}
+

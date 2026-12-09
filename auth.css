@@ -131,3 +131,83 @@ body[data-theme="dark"] .password-toggle-btn {
         transition: none;
     }
 }
+
+/* ==========================================================================
+   Batch 3 · Login Page & Auth Controls Refinement (--ls-*)
+   ========================================================================== */
+html[lang][lang] body.login-page .memo-shell {
+    max-width: 440px;
+    padding-bottom: 32px;
+}
+
+html[lang][lang] body.login-page .memo-hero {
+    margin-bottom: 22px;
+}
+
+html[lang][lang] body.login-page .memo-hero h1 {
+    font-size: clamp(26px, 3.6vw, 32px);
+}
+
+html[lang][lang] body.login-page .memo-card .submit-btn {
+    width: 100%;
+    justify-content: center;
+}
+
+html[lang][lang] body.login-page .memo-footer {
+    max-width: 440px;
+    padding-bottom: calc(36px + env(safe-area-inset-bottom, 0px));
+}
+
+html[lang][lang] body .auth-links {
+    justify-content: space-between;
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--ls-border);
+}
+
+html[lang][lang] body .auth-links button {
+    min-height: 44px;
+    color: var(--ls-accent);
+    font-size: 14px;
+    font-weight: 500;
+    text-decoration: none;
+}
+
+html[lang][lang] body .auth-links button:hover {
+    text-decoration: underline;
+}
+
+html[lang][lang] body .password-toggle-btn {
+    min-width: 44px;
+    min-height: 44px;
+    color: var(--ls-muted);
+    filter: grayscale(1);
+    opacity: 0.68;
+}
+
+html[lang][lang] body .password-toggle-btn:hover {
+    opacity: 1;
+    transform: translateY(-50%);
+}
+
+html[lang][lang] body .auth-status {
+    overflow-wrap: anywhere;
+}
+
+html[lang][lang] body .auth-status:not(:empty) {
+    padding: 10px 12px;
+    border-radius: var(--ls-r-md);
+    background: var(--ls-surface-subtle);
+    border: 1px solid var(--ls-border);
+    color: var(--ls-text-2);
+    font-size: 13px;
+    line-height: 1.55;
+    margin-bottom: 14px;
+}
+
+html[lang][lang] body #login-status:not(:empty) {
+    color: var(--ls-danger);
+    border-color: rgba(215, 0, 21, 0.22);
+    background: rgba(215, 0, 21, 0.06);
+}
+
