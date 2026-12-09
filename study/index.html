@@ -267,6 +267,7 @@
                         <button type="button" data-scene="soft-fan"><strong>午后书房</strong><small>风扇 · 鸟鸣 · 溪流</small></button>
                         <button type="button" data-scene="stream"><strong>山涧清晨</strong><small>溪流 · 鸟鸣 · 小雨</small></button>
                         <button type="button" data-scene="waves"><strong>潮岸晚风</strong><small>海浪 · 风扇 · 远钟</small></button>
+                        <button type="button" data-scene="summer-coast"><strong>夏日海岸</strong><small>轻琴 · 海浪 · 鸟鸣</small></button>
                         <button type="button" data-scene="rain-medium"><strong>雨落禅院</strong><small>中雨 · 木鱼 · 远钟</small></button>
                         <button type="button" data-scene="rain-heavy"><strong>大雨围炉</strong><small>大雨 · 篝火 · 粉噪</small></button>
                         <button type="button" data-scene="pink-noise"><strong>静读时分</strong><small>粉噪 · 小雨 · 风扇</small></button>
@@ -281,7 +282,7 @@
                     </details><span role="status"></span>
                 </details>
                 <details class="ambient-library">
-                    <summary>基础白噪声 <span>12 种声音</span></summary>
+                    <summary>基础白噪声 <span>13 种声音</span></summary>
                 <div class="ambient-grid" role="radiogroup" aria-label="选择伴读声音">
                     <button type="button" class="ambient-sound-card active" data-sound="stream" role="radio" aria-checked="true" tabindex="0">
                         <span class="ambient-card-icon" aria-hidden="true">💧</span>
@@ -346,6 +347,15 @@
                         </span>
                         <span class="ambient-card-tag">自然实录</span>
                     </button>
+                    <button type="button" class="ambient-sound-card" data-sound="summer-coast" role="radio" aria-checked="false" tabindex="-1">
+                        <span class="ambient-card-icon" aria-hidden="true">🎹</span>
+                        <span class="ambient-card-info">
+                            <span class="ambient-card-title">海风轻琴</span>
+                            <span class="ambient-card-en">Summer Coast Piano</span>
+                            <span class="ambient-card-desc">柔和海风与原创轻钢琴和弦，舒缓留白</span>
+                        </span>
+                        <span class="ambient-card-tag">原创轻音乐</span>
+                    </button>
                     <button type="button" class="ambient-sound-card" data-sound="campfire" role="radio" aria-checked="false" tabindex="-1">
                         <span class="ambient-card-icon" aria-hidden="true">🔥</span>
                         <span class="ambient-card-info"><span class="ambient-card-title">营地篝火</span><span class="ambient-card-en">Campfire</span><span class="ambient-card-desc">低沉火苗中偶尔响起木柴爆裂声</span></span>
@@ -386,6 +396,22 @@
 
                 </details>
 
+                <!-- 本地伴读音乐导入 -->
+                <div class="ambient-local-bar" id="ambient-local-bar">
+                    <div class="ambient-local-info">
+                        <span class="ambient-local-badge" aria-hidden="true">🎵</span>
+                        <div class="ambient-local-text">
+                            <strong id="ambient-local-name">本地伴读音乐</strong>
+                            <small id="ambient-local-hint">可选自备纯音乐（如 MP3 / WAV / M4A / FLAC），仅在本机解码循环，不上传</small>
+                        </div>
+                    </div>
+                    <div class="ambient-local-actions">
+                        <label class="ambient-local-btn" for="ambient-local-file">选择本地音频<input type="file" id="ambient-local-file" class="ambient-local-input" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac"></label>
+                        <button type="button" class="ambient-local-play" id="ambient-local-play" hidden>播放本地</button>
+                        <button type="button" class="ambient-local-clear" id="ambient-local-clear" hidden>移除</button>
+                    </div>
+                </div>
+
                 <!-- 底部智能设置与联动 -->
                 <div class="ambient-footer-bar">
                     <label class="ambient-feature-toggle" for="ambient-pomodoro-sync">
@@ -409,7 +435,7 @@
     <script src="/memo-config.js" defer></script>
     <script type="module" src="/auth-guard.js"></script>
     <script type="module" src="/mobile-nav.js"></script>
-    <script type="module" src="/ambient.js?v=20261201b"></script>
+    <script type="module" src="/ambient.js?v=20261209a"></script>
     <script type="module" src="/focus.js?v=20261202b"></script>
     <script type="module" src="/study/study.js?v=20261203a"></script>
 </body>

@@ -142,5 +142,17 @@
     "rms": 0.06257944548342244,
     "seamDelta": 0.0015927404747344553,
     "sha256": "9630b57b68377158d38df15cba6565663cad1f859f7f7cebd0ca4a6bb28bfc9f"
+  },
+  {
+    "id": "summer-coast",
+    "file": "audio/summer-coast.mp3",
+    "bytes": 577286,
+    "seconds": 48,
+    "sampleRate": 32000,
+    "channels": 2,
+    "peak": 0.298469,
+    "rms": 0.076277,
+    "seamDelta": 0.010031,
+    "sha256": "6012f7d347e4023fdc80aa22a9d0b18ccdcee84636bfb018bec77f652dbee511"
   }
 ]

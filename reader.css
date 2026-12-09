@@ -1432,6 +1432,62 @@ html, body.reader-body {
 .reader-audio-panel details { margin-top: 18px; font-size: 12px; }
 .reader-audio-panel a { color: var(--r-active); overflow-wrap: anywhere; }
 .reader-audio-panel :focus-visible { outline: 3px solid var(--r-active); outline-offset: 3px; }
+.reader-audio-local {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 14px;
+    padding: 12px;
+    border-radius: 12px;
+    border: 1px solid var(--r-bar-border);
+    background: var(--r-card-bg);
+}
+.reader-audio-local > span {
+    font-size: 12.5px;
+    color: var(--r-text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.reader-audio-local-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.reader-audio-panel label.reader-audio-local-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    margin: 0;
+    padding: 8px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--r-bar-border);
+    background: var(--r-bg);
+    color: var(--r-text);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.reader-audio-panel label.reader-audio-local-btn:focus-within {
+    outline: 3px solid var(--r-active);
+    outline-offset: 2px;
+}
+.reader-audio-panel input.reader-audio-local-input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    opacity: 0;
+    overflow: hidden;
+}
+.reader-audio-local-actions button {
+    background: transparent;
+    color: var(--r-text);
+    border: 1px solid var(--r-bar-border);
+}
 @media (max-width: 600px) { .reader-audio-panel { margin: auto auto max(16px, env(safe-area-inset-bottom)); } }
 /* 拟真精装书书脊装订阴影与内凹边缘 */
 .reader-book-spine {

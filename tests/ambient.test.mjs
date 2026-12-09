@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {createHash} from 'node:crypto';
-import {AMBIENT_SOUNDS, AmbientPlayer, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from '../lib/ambient.mjs';
+import {AMBIENT_SOUNDS, AmbientPlayer, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from '../lib/ambient.mjs';
 const tick=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
 function fixture(o={}){
  const nodes=[],tasks=new Map();let n=0,fetches=0;
@@ -43,7 +43,7 @@ function uiFixture(o = {}){
  const f=fixture();class Player{constructor({onState}){f.player.onState=onState;return f.player;}}
  const document={getElementById:el,createElement:el,querySelectorAll:s=>s.includes('sound-card')?cards:pills,addEventListener:(k,fn)=>handlers[k]=fn};
  const code=fs.readFileSync(new URL('../ambient.js',import.meta.url),'utf8').replace(/^import .*;\s*/gm,'');
- vm.runInNewContext(code,{attachMixer:()=>null,AMBIENT_SOUNDS,AmbientPlayer:Player,document,window:{addEventListener:(k,fn)=>handlers[k]=fn},Date:{now:()=>now},setTimeout:fn=>{tasks.set(++task,fn);return task;},clearTimeout:id=>tasks.delete(id),localStorage,
+ vm.runInNewContext(code,{attachMixer:()=>null,AMBIENT_SOUNDS,AmbientPlayer:Player,LOCAL_AMBIENT_ID,document,window:{addEventListener:(k,fn)=>handlers[k]=fn},Date:{now:()=>now},setTimeout:fn=>{tasks.set(++task,fn);return task;},clearTimeout:id=>tasks.delete(id),localStorage,
   readAmbientPreferences: () => readAmbientPreferences(localStorage),
   saveAmbientSound: id => saveAmbientSound(id, localStorage),
   saveAmbientVolume: volume => saveAmbientVolume(volume, localStorage), normalizeAmbientVolume});
@@ -95,7 +95,7 @@ test('音频解锁失败时立即退出加载并取消尚未结束的请求', as
     assert.equal(f.player.state, 'error');
     assert.equal(signal.aborted, true);
 });
-test('12段音频授权、哈希、体积和雨声强弱顺序正确',()=>{const html=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8'),manifest=JSON.parse(fs.readFileSync(new URL('../audio/manifest.json',import.meta.url)));assert.equal(AMBIENT_SOUNDS.length,12);assert.equal(manifest.length,12);let bytes=0;for(const s of AMBIENT_SOUNDS){assert(html.includes(`data-sound="${s.id}"`));assert(s.credits.every(c=>c.author&&c.url.startsWith('https://')&&c.licenseUrl));const e=manifest.find(m=>m.id===s.id),data=fs.readFileSync(new URL('..'+s.url,import.meta.url));assert.equal(createHash('sha256').update(data).digest('hex'),e.sha256);assert(e.bytes<600000&&e.seconds>=40&&e.peak<.85);bytes+=data.length;}assert(bytes<6100000);const rms=id=>manifest.find(m=>m.id===id).rms;assert(rms('rain-light')<rms('rain-medium'));assert(rms('rain-medium')<rms('rain-heavy'));});
+test('13段音频授权、哈希、体积和雨声强弱顺序正确',()=>{const html=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8'),studyHtml=fs.readFileSync(new URL('../study/index.html',import.meta.url),'utf8'),manifest=JSON.parse(fs.readFileSync(new URL('../audio/manifest.json',import.meta.url)));assert.equal(AMBIENT_SOUNDS.length,13);assert.equal(manifest.length,13);let bytes=0;for(const s of AMBIENT_SOUNDS){assert(html.includes(`data-sound="${s.id}"`));assert(studyHtml.includes(`data-sound="${s.id}"`));assert(s.credits.every(c=>c.author&&c.url.startsWith('https://')&&c.licenseUrl));const e=manifest.find(m=>m.id===s.id),data=fs.readFileSync(new URL('..'+s.url,import.meta.url));assert.equal(createHash('sha256').update(data).digest('hex'),e.sha256);assert(e.bytes<600000&&e.seconds>=40&&e.peak<.85);bytes+=data.length;}assert(bytes<6700000);const rms=id=>manifest.find(m=>m.id===id).rms;assert(rms('rain-light')<rms('rain-medium'));assert(rms('rain-medium')<rms('rain-heavy'));});
 
 test('伴读声音系统升级：音量数值实时反馈、本地持久化记忆与一键静音/恢复', () => {
     const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
@@ -242,5 +242,69 @@ test('学术专注钟与伴读声音全链路双向联动：主卡片与悬浮�
     f.signal({ running: true, mode: 'focus', allowStart: true });
     await tick();
     assert.equal(f.player.state, 'paused', '关闭联动开关后，开始专注不得擅自自动播放声音');
+});
+
+test('本地伴读音频：本地解码循环、错误兜底、清除恢复与不写入偏好存储', async () => {
+    // 1. 正常导入、去扩展名、循环播放与音量/暂停/清理
+    const f = fixture();
+    await f.player.playFile({
+        name: '海鸥的夏天.mp3',
+        size: 1024,
+        arrayBuffer: async () => new ArrayBuffer(16),
+    });
+    assert.equal(f.fetches, 0, '本地音频不得触发网络请求');
+    assert.equal(f.player.state, 'playing');
+    assert.equal(f.player.current, LOCAL_AMBIENT_ID);
+    assert.equal(f.player.localName, '海鸥的夏天');
+    assert.equal(f.nodes.at(-1).loop, true);
+    f.player.setVolume(0.25);
+    assert.equal(f.player.gain.gain.value, 0.25);
+
+    f.player.pause();
+    assert.equal(f.player.state, 'paused');
+    await f.player.play(LOCAL_AMBIENT_ID);
+    assert.equal(f.player.state, 'playing');
+
+    f.player.clearLocal();
+    assert.equal(f.player.state, 'paused');
+    assert.equal(f.player.localTrack, null);
+    assert.equal(f.player.localName, '');
+
+    // 2. 空文件、超大文件(>50MB)与损坏音频均友好报错退出加载
+    await f.player.playFile({ name: 'empty.mp3', size: 0, arrayBuffer: async () => new ArrayBuffer(0) });
+    assert.equal(f.player.state, 'error');
+
+    await f.player.playFile({ name: 'huge.wav', size: 51 * 1024 * 1024, arrayBuffer: async () => new ArrayBuffer(8) });
+    assert.equal(f.player.state, 'error');
+
+    const bad = fixture({ decode: () => Promise.reject(Error('bad audio')) });
+    await bad.player.playFile({ name: 'broken.mp3', size: 128, arrayBuffer: async () => new ArrayBuffer(8) });
+    assert.equal(bad.player.state, 'error');
+
+    // 3. UI 联动：选择本地文件、播放切换、移除，且不写入 localStorage 持久化键值
+    const ui = uiFixture();
+    const input = ui.el('ambient-local-file');
+    input.value = 'C:\\fakepath\\海鸥的夏天.mp3';
+    input.files = [{ name: '海鸥的夏天.mp3', size: 2048, arrayBuffer: async () => new ArrayBuffer(16) }];
+    input.events.change({ target: input });
+    await tick();
+    assert.equal(input.value, '');
+    assert.equal(ui.player.state, 'playing');
+    assert.equal(ui.el('ambient-current-title').textContent, '海鸥的夏天');
+    assert.equal(ui.el('ambient-local-name').textContent, '本地音频：海鸥的夏天');
+    assert.equal(ui.el('ambient-local-play').hidden, false);
+    assert.equal(ui.el('ambient-local-clear').hidden, false);
+    assert.equal(ui.storage.get('lanmao_ambient_sound_v1'), undefined, '本地音频不得写入偏好持久化');
+
+    ui.el('ambient-local-play').events.click();
+    assert.equal(ui.player.state, 'paused');
+    ui.el('ambient-local-play').events.click();
+    await tick();
+    assert.equal(ui.player.state, 'playing');
+
+    ui.el('ambient-local-clear').events.click();
+    assert.equal(ui.player.state, 'paused');
+    assert.equal(ui.el('ambient-local-play').hidden, true);
+    assert.equal(ui.el('ambient-local-clear').hidden, true);
 });
 

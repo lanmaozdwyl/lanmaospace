@@ -1,6 +1,6 @@
 import {connectAmbientSession} from './lib/ambient-session.mjs';
-import {attachMixer} from './lib/ambient-mixer.mjs?v=20261201b';
-import {AMBIENT_SOUNDS, AmbientPlayer, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261130';
+import {attachMixer} from './lib/ambient-mixer.mjs?v=20261209a';
+import {AMBIENT_SOUNDS, AmbientPlayer, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261209a';
 
 const play = document.getElementById('ambient-master-play');
 if (play) {
@@ -20,16 +20,19 @@ if (play) {
     }
     const player = new AmbientPlayer({
         createContext: () => new (window.AudioContext || window.webkitAudioContext)(),
-        onState: ({state, id, message}) => {
-            const sound = AMBIENT_SOUNDS.find(item => item.id === id);
+        onState: ({state, id, message, title}) => {
+            const isLocal = id === LOCAL_AMBIENT_ID;
+            const sound = isLocal ? null : AMBIENT_SOUNDS.find(item => item.id === id);
+            const displayTitle = sound ? sound.title : (title || player.localName || '本地音频');
+            const displayDesc = sound ? sound.desc : '本地音频 · 仅本机循环播放，不上传服务器';
             mixer?.sync();
-            const ambientLabel = (document.getElementById('study-form') ? '学习区' : '首页') + ' · ' + (byId('ambient-mix')?.querySelector?.('[data-main-title]')?.textContent || sound.title);
+            const ambientLabel = (document.getElementById('study-form') ? '学习区' : '首页') + ' · ' + (byId('ambient-mix')?.querySelector?.('[data-main-title]')?.textContent || displayTitle);
             const active = state === 'playing' || state === 'loading';
             if (active) session?.active(ambientLabel);
             else session?.release();
             publishNativeAmbient(active, ambientLabel);
-            byId('ambient-current-title').textContent = sound.title;
-            byId('ambient-current-status').textContent = message || (state === 'loading' ? '正在加载声音，再点一次可取消…' : state === 'playing' ? sound.desc : '已暂停 · 点击播放，轻声陪伴');
+            byId('ambient-current-title').textContent = displayTitle;
+            byId('ambient-current-status').textContent = message || (state === 'loading' ? '正在加载声音，再点一次可取消…' : state === 'playing' ? displayDesc : '已暂停 · 点击播放，轻声陪伴');
             byId('ambient-play-label').textContent = state === 'loading' ? '取消加载' : state === 'playing' ? '暂停声音' : state === 'error' ? '重试播放' : '开启声音';
             byId('ambient-play-icon').textContent = active ? '⏸' : '▶';
             play.setAttribute('aria-label', byId('ambient-play-label').textContent);
@@ -37,11 +40,23 @@ if (play) {
             play.classList.toggle('playing', state === 'playing');
             byId('ambient-wave').classList.toggle('active', state === 'playing');
             for (const card of cards) {
-                const selected = card.dataset.sound === id;
+                const selected = !isLocal && card.dataset.sound === id;
                 card.classList.toggle('active', selected);
                 card.setAttribute('aria-checked', String(selected));
-                card.tabIndex = selected ? 0 : -1;
+                card.tabIndex = selected || (isLocal && card === cards[0]) ? 0 : -1;
             }
+            const localBar = byId('ambient-local-bar');
+            const localName = byId('ambient-local-name');
+            const localPlay = byId('ambient-local-play');
+            const localClear = byId('ambient-local-clear');
+            const hasLocal = Boolean(player.localTrack);
+            if (localBar) localBar.classList?.toggle?.('active', isLocal);
+            if (localName) localName.textContent = player.localName ? `本地音频：${player.localName}` : '本地伴读音乐';
+            if (localPlay) {
+                localPlay.hidden = !hasLocal;
+                localPlay.textContent = isLocal && state === 'playing' ? '暂停本地' : isLocal && state === 'loading' ? '取消加载' : '播放本地';
+            }
+            if (localClear) localClear.hidden = !hasLocal && !isLocal;
         },
     });
     const remoteBox = byId('ambient-remote');
@@ -61,6 +76,23 @@ if (play) {
         else player.play(id);
     }
     play.addEventListener('click', () => playManually());
+    byId('ambient-local-file')?.addEventListener('change', event => {
+        const file = event.target?.files?.[0];
+        if (event.target) event.target.value = '';
+        if (!file) return;
+        startedByFocus = false;
+        player.playFile(file);
+    });
+    byId('ambient-local-play')?.addEventListener('click', () => {
+        if (!player.localTrack) return;
+        startedByFocus = false;
+        if (player.current === LOCAL_AMBIENT_ID && isActive()) player.pause();
+        else player.play(LOCAL_AMBIENT_ID);
+    });
+    byId('ambient-local-clear')?.addEventListener('click', () => {
+        startedByFocus = false;
+        player.clearLocal();
+    });
     cards.forEach((card, index) => {
         card.addEventListener('click', () => playManually(card.dataset.sound));
         card.addEventListener('keydown', event => {

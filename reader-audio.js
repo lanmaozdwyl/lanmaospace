@@ -3,7 +3,7 @@ import {ReaderScene} from './lib/reader-scene.mjs';
 import {connectAmbientSession} from './lib/ambient-session.mjs';
 import {installViewport} from './lib/viewport.mjs';
 installViewport();
-import {AMBIENT_SOUNDS, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261130';
+import {AMBIENT_SOUNDS, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261209a';
 const byId = id => document.getElementById(id);
 const trigger = byId('reader-toggle-noise');
 const panel = byId('reader-audio-panel');
@@ -13,6 +13,9 @@ if (panel) {
     const status = byId('reader-audio-status');
     const volInput = byId('reader-audio-volume');
     const volValue = byId('reader-audio-volume-value');
+    const localFileInput = byId('reader-audio-local-file');
+    const localNameEl = byId('reader-audio-local-name');
+    const localClearBtn = byId('reader-audio-local-clear');
     let lastActiveTrigger = trigger;
 
     let session;
@@ -25,8 +28,9 @@ if (panel) {
     }
     const player = new ReaderScene({
         createContext: () => new (window.AudioContext || window.webkitAudioContext)(),
-        onState: ({state, message, id}) => {
-            const title = sceneNames[id];
+        onState: ({state, message, id, title: stateTitle}) => {
+            const isLocal = id === LOCAL_AMBIENT_ID;
+            const title = isLocal ? (stateTitle || player.localName || '本地音频') : sceneNames[id];
             const active = ['loading', 'playing'].includes(state);
             if (active) session?.active('阅读器 · ' + title);
             else session?.release();
@@ -37,7 +41,15 @@ if (panel) {
             if (shelfBadge) shelfBadge.textContent = state === 'playing' ? '开' : state === 'loading' ? '载入' : '声音';
             toggle.textContent = state === 'loading' ? '取消加载' : state === 'playing' ? '暂停声音' : state === 'error' ? '重试播放' : '播放声音';
             toggle.setAttribute('aria-pressed', String(active));
-            status.textContent = message || (state === 'playing' ? `${title} · 三层声景播放中` : state === 'loading' ? '正在加载声音…' : '已暂停 · 选择喜欢的声音，低音量开始');
+            status.textContent = message || (state === 'playing'
+                ? `${title} · ${isLocal ? '本地音频循环播放中' : '三层声景播放中'}`
+                : state === 'loading' ? '正在加载声音…' : '已暂停 · 选择喜欢的声音，低音量开始');
+            if (localNameEl) {
+                localNameEl.textContent = player.localName ? `本地音频：${player.localName}` : '本地音频：未选择（仅本机播放，不上传）';
+            }
+            if (localClearBtn) {
+                localClearBtn.hidden = !player.hasLocal && !isLocal;
+            }
         },
     });
     const remoteBox = byId('reader-remote');
@@ -114,6 +126,8 @@ if (panel) {
     toggle.addEventListener('click', () => {
         if (['playing', 'loading'].includes(player.state)) {
             player.pause();
+        } else if (player.current === LOCAL_AMBIENT_ID && player.hasLocal) {
+            player.play(LOCAL_AMBIENT_ID);
         } else {
             saveAmbientSound(select.value);
             player.play(select.value);
@@ -122,7 +136,19 @@ if (panel) {
     select.addEventListener('change', () => {
         saveAmbientSound(select.value);
         credit();
-        if (['playing', 'loading'].includes(player.state)) player.play(select.value);
+        if (['playing', 'loading'].includes(player.state) || player.current === LOCAL_AMBIENT_ID) {
+            if (['playing', 'loading'].includes(player.state)) player.play(select.value);
+            else player.current = select.value;
+        }
+    });
+    localFileInput?.addEventListener('change', event => {
+        const file = event.target?.files?.[0];
+        if (event.target) event.target.value = '';
+        if (!file) return;
+        player.playFile?.(file);
+    });
+    localClearBtn?.addEventListener('click', () => {
+        player.clearLocal?.();
     });
     function applyVolume(volume) {
         if (volInput) volInput.value = String(volume);

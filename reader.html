@@ -674,6 +674,13 @@
         <p>每组声景融合三种声音，点击播放后加载。</p>
         <label for="reader-audio-select">伴读声景</label>
         <select id="reader-audio-select"></select>
+        <div class="reader-audio-local">
+            <span id="reader-audio-local-name">本地音频：未选择（仅本机播放，不上传）</span>
+            <div class="reader-audio-local-actions">
+                <label class="reader-audio-local-btn" for="reader-audio-local-file">选择本地音频<input type="file" id="reader-audio-local-file" class="reader-audio-local-input" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac"></label>
+                <button type="button" id="reader-audio-local-clear" hidden>移除</button>
+            </div>
+        </div>
         <label for="reader-audio-volume">音量 <span id="reader-audio-volume-value">40%</span></label>
         <input id="reader-audio-volume" type="range" min="0" max="100" value="40">
         <div id="reader-remote" hidden><span></span> <button type="button" class="focus-btn focus-btn-secondary">暂停另一页声音</button></div>
@@ -720,6 +727,6 @@
     <script src="reader-gesture.js" defer></script>
     <script src="reader.js?v=20261203a" defer></script>
     <script type="module" src="/focus.js?v=20261202b"></script>
-    <script type="module" src="reader-audio.js?v=20261201d"></script>
+    <script type="module" src="reader-audio.js?v=20261209a"></script>
 </body>
 </html>
