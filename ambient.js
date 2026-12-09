@@ -1,7 +1,7 @@
 import {connectAmbientSession} from './lib/ambient-session.mjs';
-import {attachMixer} from './lib/ambient-mixer.mjs?v=20261209b';
+import {attachMixer} from './lib/ambient-mixer.mjs?v=20261209c';
 import {createAmbientCloudStore, formatBytes} from './lib/ambient-cloud.mjs?v=20261209b';
-import {AMBIENT_SOUNDS, AmbientPlayer, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261209b';
+import {AMBIENT_SOUNDS, AmbientPlayer, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261209c';
 
 const play = document.getElementById('ambient-master-play');
 if (play) {

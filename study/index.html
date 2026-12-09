@@ -262,15 +262,15 @@
                     <summary>调配我的声景<span aria-hidden="true">⌄</span></summary>
                     <div class="mix-landscape"><span>当前声景</span><strong data-main-title>山间溪流</strong><button type="button" data-mix-play aria-label="播放声景">播放</button></div>
                     <div class="mix-scenes" role="group" aria-label="一键播放声景">
-                        <button type="button" data-scene="campfire"><strong>林边营火</strong><small>篝火 · 鸟鸣 · 溪流</small></button>
-                        <button type="button" data-scene="night-train"><strong>雨夜车窗</strong><small>列车 · 小雨 · 粉噪</small></button>
-                        <button type="button" data-scene="soft-fan"><strong>午后书房</strong><small>风扇 · 鸟鸣 · 溪流</small></button>
-                        <button type="button" data-scene="stream"><strong>山涧清晨</strong><small>溪流 · 鸟鸣 · 小雨</small></button>
-                        <button type="button" data-scene="waves"><strong>潮岸晚风</strong><small>海浪 · 风扇 · 远钟</small></button>
+                        <button type="button" data-scene="campfire"><strong>林边营火</strong><small>篝火 · 木吉他 · 鸟鸣</small></button>
+                        <button type="button" data-scene="night-train"><strong>雨夜车窗</strong><small>列车 · 小雨 · 弦乐</small></button>
+                        <button type="button" data-scene="soft-fan"><strong>午后书房</strong><small>风扇 · 柔钢琴 · 鸟鸣</small></button>
+                        <button type="button" data-scene="stream"><strong>山涧清晨</strong><small>溪流 · 鸟鸣 · 木吉他</small></button>
+                        <button type="button" data-scene="waves"><strong>潮岸晚风</strong><small>海浪 · 轻琴 · 远钟</small></button>
                         <button type="button" data-scene="summer-coast"><strong>夏日海岸</strong><small>轻琴 · 海浪 · 鸟鸣</small></button>
                         <button type="button" data-scene="rain-medium"><strong>雨落禅院</strong><small>中雨 · 木鱼 · 远钟</small></button>
-                        <button type="button" data-scene="rain-heavy"><strong>大雨围炉</strong><small>大雨 · 篝火 · 粉噪</small></button>
-                        <button type="button" data-scene="pink-noise"><strong>静读时分</strong><small>粉噪 · 小雨 · 风扇</small></button>
+                        <button type="button" data-scene="rain-heavy"><strong>大雨围炉</strong><small>大雨 · 篝火 · 弦乐</small></button>
+                        <button type="button" data-scene="pink-noise"><strong>静读时分</strong><small>粉噪 · 柔钢琴 · 小雨</small></button>
                     </div>
                                         <div class="mix-favorites" data-favorites></div>
                     <details class="mix-fine"><summary>微调声景</summary>
@@ -282,7 +282,7 @@
                     </details><span role="status"></span>
                 </details>
                 <details class="ambient-library">
-                    <summary>基础白噪声 <span>13 种声音</span></summary>
+                    <summary>基础白噪声 <span>16 种声音</span></summary>
                 <div class="ambient-grid" role="radiogroup" aria-label="选择伴读声音">
                     <button type="button" class="ambient-sound-card active" data-sound="stream" role="radio" aria-checked="true" tabindex="0">
                         <span class="ambient-card-icon" aria-hidden="true">💧</span>
@@ -353,6 +353,33 @@
                             <span class="ambient-card-title">海风轻琴</span>
                             <span class="ambient-card-en">Summer Coast Piano</span>
                             <span class="ambient-card-desc">柔和海风与原创轻钢琴和弦，舒缓留白</span>
+                        </span>
+                        <span class="ambient-card-tag">原创轻音乐</span>
+                    </button>
+                    <button type="button" class="ambient-sound-card" data-sound="warm-guitar" role="radio" aria-checked="false" tabindex="-1">
+                        <span class="ambient-card-icon" aria-hidden="true">🎸</span>
+                        <span class="ambient-card-info">
+                            <span class="ambient-card-title">林间木吉他</span>
+                            <span class="ambient-card-en">Acoustic Fingerstyle</span>
+                            <span class="ambient-card-desc">温暖指弹原声吉他分解和弦，清澈舒缓</span>
+                        </span>
+                        <span class="ambient-card-tag">原创轻音乐</span>
+                    </button>
+                    <button type="button" class="ambient-sound-card" data-sound="soft-violin" role="radio" aria-checked="false" tabindex="-1">
+                        <span class="ambient-card-icon" aria-hidden="true">🎻</span>
+                        <span class="ambient-card-info">
+                            <span class="ambient-card-title">雨夜轻弦乐</span>
+                            <span class="ambient-card-en">Chamber Strings</span>
+                            <span class="ambient-card-desc">柔和慢弓小提琴与大提琴低音铺底，温润悠长</span>
+                        </span>
+                        <span class="ambient-card-tag">原创轻音乐</span>
+                    </button>
+                    <button type="button" class="ambient-sound-card" data-sound="study-piano" role="radio" aria-checked="false" tabindex="-1">
+                        <span class="ambient-card-icon" aria-hidden="true">🎼</span>
+                        <span class="ambient-card-info">
+                            <span class="ambient-card-title">午后柔钢琴</span>
+                            <span class="ambient-card-en">Felt Study Piano</span>
+                            <span class="ambient-card-desc">安静柔和的毛毡立式钢琴独奏，留白专注</span>
                         </span>
                         <span class="ambient-card-tag">原创轻音乐</span>
                     </button>
@@ -444,7 +471,7 @@
     <script src="/memo-config.js" defer></script>
     <script type="module" src="/auth-guard.js"></script>
     <script type="module" src="/mobile-nav.js"></script>
-    <script type="module" src="/ambient.js?v=20261209b"></script>
+    <script type="module" src="/ambient.js?v=20261209c"></script>
     <script type="module" src="/focus.js?v=20261202b"></script>
     <script type="module" src="/study/study.js?v=20261203a"></script>
 </body>

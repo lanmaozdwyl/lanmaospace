@@ -154,5 +154,41 @@
     "rms": 0.076277,
     "seamDelta": 0.010031,
     "sha256": "6012f7d347e4023fdc80aa22a9d0b18ccdcee84636bfb018bec77f652dbee511"
+  },
+  {
+    "id": "warm-guitar",
+    "file": "audio/warm-guitar.mp3",
+    "bytes": 577285,
+    "seconds": 48,
+    "sampleRate": 32000,
+    "channels": 2,
+    "peak": 0.436863,
+    "rms": 0.069356,
+    "seamDelta": 0.008221,
+    "sha256": "f3f02894b87ae131eeca85d3c424e5292505f0bca1b5fcfbd95142f9796df1ed"
+  },
+  {
+    "id": "soft-violin",
+    "file": "audio/soft-violin.mp3",
+    "bytes": 577285,
+    "seconds": 48,
+    "sampleRate": 32000,
+    "channels": 2,
+    "peak": 0.335875,
+    "rms": 0.066796,
+    "seamDelta": 0.000021,
+    "sha256": "d87e91b1be5c3ce09aae0cf258be07248b147660e48a387d7b57e9843e966fbe"
+  },
+  {
+    "id": "study-piano",
+    "file": "audio/study-piano.mp3",
+    "bytes": 577285,
+    "seconds": 48,
+    "sampleRate": 32000,
+    "channels": 2,
+    "peak": 0.283957,
+    "rms": 0.069102,
+    "seamDelta": 0.000062,
+    "sha256": "4b94aa193288dbb15e6b715e79e64e757f3dfe5ecd96825a7bc4678cdabd4136"
   }
 ]

@@ -4476,6 +4476,9 @@ dialog.spotlight-modal[open] {
 }
 .ambient-mix[data-tone=campfire] .mix-landscape { background-color: #714937; background-blend-mode: normal, luminosity; }
 .ambient-mix[data-tone=summer-coast] .mix-landscape { background-color: #2f5b6b; background-blend-mode: normal, soft-light; }
+.ambient-mix[data-tone=warm-guitar] .mix-landscape { background-color: #5b5239; background-blend-mode: normal, soft-light; }
+.ambient-mix[data-tone=soft-violin] .mix-landscape { background-color: #3d4860; background-blend-mode: normal, soft-light; }
+.ambient-mix[data-tone=study-piano] .mix-landscape { background-color: #3c544f; background-blend-mode: normal, soft-light; }
 .mix-landscape::before, .mix-landscape::after {
     content: ''; position: absolute; z-index: -1; inset: 0; background: #344d43;
     clip-path: polygon(0 92%, 23% 76%, 37% 80%, 58% 51%, 65% 60%, 84% 32%, 100% 47%, 100% 100%, 0 100%);

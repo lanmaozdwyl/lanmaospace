@@ -1,10 +1,10 @@
-import {sceneLayers, sceneNames} from './lib/ambient-scenes.mjs';
-import {ReaderScene} from './lib/reader-scene.mjs';
+import {sceneLayers, sceneNames} from './lib/ambient-scenes.mjs?v=20261209c';
+import {ReaderScene} from './lib/reader-scene.mjs?v=20261209c';
 import {connectAmbientSession} from './lib/ambient-session.mjs';
 import {installViewport} from './lib/viewport.mjs';
 installViewport();
 import {createAmbientCloudStore, formatBytes} from './lib/ambient-cloud.mjs?v=20261209b';
-import {AMBIENT_SOUNDS, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261209b';
+import {AMBIENT_SOUNDS, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261209c';
 const byId = id => document.getElementById(id);
 const trigger = byId('reader-toggle-noise');
 const panel = byId('reader-audio-panel');

@@ -32,4 +32,4 @@
 
 营地篝火、夜行列车、夏夜风扇及柔粉噪声为本站原创合成音色，以 CC0 提供。运行 `scripts/make-soundscapes.mjs` 并传入 ffmpeg 路径可重新生成，每段 44 秒。
 
-「海风轻琴」（`audio/summer-coast.mp3`）为本站原创海岸轻钢琴循环（48 秒，32 kHz 双声道 96 kbps MP3），以 CC0 提供，同样可通过 `scripts/make-soundscapes.mjs` 重新生成。
+「海风轻琴」（`audio/summer-coast.mp3`）、「林间木吉他」（`audio/warm-guitar.mp3`）、「雨夜轻弦乐」（`audio/soft-violin.mp3`）及「午后柔钢琴」（`audio/study-piano.mp3`）均为本站原创合成器乐循环（各 48 秒，32 kHz 双声道 96 kbps MP3），以 CC0 提供，同样可通过 `scripts/make-soundscapes.mjs` 重新生成。
