@@ -1488,6 +1488,56 @@ html, body.reader-body {
     color: var(--r-text);
     border: 1px solid var(--r-bar-border);
 }
+.reader-audio-panel label.reader-audio-cloud-btn {
+    background: var(--r-active);
+    border-color: var(--r-active);
+    color: #fff;
+}
+.reader-audio-cloud-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 8px;
+    border-top: 1px solid var(--r-bar-border);
+}
+.reader-audio-cloud-meta > span,
+.reader-audio-cloud-meta > p {
+    margin: 0;
+    font-size: 12px;
+    color: var(--r-text-muted);
+}
+.reader-audio-cloud-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.reader-audio-cloud-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.reader-audio-panel button.reader-audio-cloud-play {
+    flex: 1 1 auto;
+    min-width: 0;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    background: var(--r-bg);
+    color: var(--r-text);
+    border: 1px solid var(--r-bar-border);
+    font-size: 13px;
+}
+.reader-audio-panel button.reader-audio-cloud-play[aria-pressed="true"] {
+    border-color: var(--r-active);
+}
+.reader-audio-panel button.reader-audio-cloud-del {
+    flex-shrink: 0;
+    background: transparent;
+    color: var(--r-text-muted);
+    border: 1px solid var(--r-bar-border);
+    font-size: 12.5px;
+}
 @media (max-width: 600px) { .reader-audio-panel { margin: auto auto max(16px, env(safe-area-inset-bottom)); } }
 /* 拟真精装书书脊装订阴影与内凹边缘 */
 .reader-book-spine {

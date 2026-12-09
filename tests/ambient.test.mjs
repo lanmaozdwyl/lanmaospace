@@ -38,12 +38,14 @@ function uiFixture(o = {}){
   setItem: (k, v) => storage.set(k, String(v)),
   removeItem: k => storage.delete(k)
  };
- const el=id=>{if(!elements.has(id))elements.set(id,{value:'40',checked:true,dataset:{},events:{},textContent:'',attrs:{},classList:{toggle(){}},setAttribute(k,v){this.attrs[k]=v;},addEventListener(k,fn){this.events[k]=fn;},append(){},focus(){this.focused=true;}});return elements.get(id);};
+ const el=id=>{if(!elements.has(id))elements.set(id,{value:'40',checked:true,hidden:false,disabled:false,dataset:{},events:{},textContent:'',attrs:{},children:[],classList:{toggle(){}},setAttribute(k,v){this.attrs[k]=v;},addEventListener(k,fn){this.events[k]=fn;},append(...x){this.children.push(...x);},replaceChildren(...x){this.children=[...x];},querySelector(){return null;},querySelectorAll(){return [];},focus(){this.focused=true;}});return elements.get(id);};
  const cards=AMBIENT_SOUNDS.map(s=>Object.assign(el(s.id),{dataset:{sound:s.id}}));const pills=[0,900,1800,3600].map(n=>Object.assign(el(String(n)),{dataset:{timer:String(n)}}));
  const f=fixture();class Player{constructor({onState}){f.player.onState=onState;return f.player;}}
  const document={getElementById:el,createElement:el,querySelectorAll:s=>s.includes('sound-card')?cards:pills,addEventListener:(k,fn)=>handlers[k]=fn};
  const code=fs.readFileSync(new URL('../ambient.js',import.meta.url),'utf8').replace(/^import .*;\s*/gm,'');
  vm.runInNewContext(code,{attachMixer:()=>null,AMBIENT_SOUNDS,AmbientPlayer:Player,LOCAL_AMBIENT_ID,document,window:{addEventListener:(k,fn)=>handlers[k]=fn},Date:{now:()=>now},setTimeout:fn=>{tasks.set(++task,fn);return task;},clearTimeout:id=>tasks.delete(id),localStorage,
+  createAmbientCloudStore: o.cloudStore || (() => ({load: async () => ({signedIn: false, ready: true, tracks: [], quota: null}), subscribeAuth: async () => () => {}, clearCache: async () => {}})),
+  formatBytes: b => `${b} B`,
   readAmbientPreferences: () => readAmbientPreferences(localStorage),
   saveAmbientSound: id => saveAmbientSound(id, localStorage),
   saveAmbientVolume: volume => saveAmbientVolume(volume, localStorage), normalizeAmbientVolume});
@@ -291,7 +293,7 @@ test('本地伴读音频：本地解码循环、错误兜底、清除恢复与�
     assert.equal(input.value, '');
     assert.equal(ui.player.state, 'playing');
     assert.equal(ui.el('ambient-current-title').textContent, '海鸥的夏天');
-    assert.equal(ui.el('ambient-local-name').textContent, '本地音频：海鸥的夏天');
+    assert.equal(ui.el('ambient-local-name').textContent, '自备音频：海鸥的夏天');
     assert.equal(ui.el('ambient-local-play').hidden, false);
     assert.equal(ui.el('ambient-local-clear').hidden, false);
     assert.equal(ui.storage.get('lanmao_ambient_sound_v1'), undefined, '本地音频不得写入偏好持久化');

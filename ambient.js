@@ -1,6 +1,7 @@
 import {connectAmbientSession} from './lib/ambient-session.mjs';
-import {attachMixer} from './lib/ambient-mixer.mjs?v=20261209a';
-import {AMBIENT_SOUNDS, AmbientPlayer, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261209a';
+import {attachMixer} from './lib/ambient-mixer.mjs?v=20261209b';
+import {createAmbientCloudStore, formatBytes} from './lib/ambient-cloud.mjs?v=20261209b';
+import {AMBIENT_SOUNDS, AmbientPlayer, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261209b';
 
 const play = document.getElementById('ambient-master-play');
 if (play) {
@@ -51,12 +52,13 @@ if (play) {
             const localClear = byId('ambient-local-clear');
             const hasLocal = Boolean(player.localTrack);
             if (localBar) localBar.classList?.toggle?.('active', isLocal);
-            if (localName) localName.textContent = player.localName ? `本地音频：${player.localName}` : '本地伴读音乐';
+            if (localName) localName.textContent = player.localName ? `自备音频：${player.localName}` : '自备伴读音乐（本机 / 云端）';
             if (localPlay) {
                 localPlay.hidden = !hasLocal;
                 localPlay.textContent = isLocal && state === 'playing' ? '暂停本地' : isLocal && state === 'loading' ? '取消加载' : '播放本地';
             }
             if (localClear) localClear.hidden = !hasLocal && !isLocal;
+            syncCloudButtons?.();
         },
     });
     const remoteBox = byId('ambient-remote');
@@ -93,6 +95,153 @@ if (play) {
         startedByFocus = false;
         player.clearLocal();
     });
+
+    const cloudPanel = byId('ambient-cloud-panel');
+    const cloudQuotaEl = byId('ambient-cloud-quota');
+    const cloudStatusEl = byId('ambient-cloud-status');
+    const cloudListEl = byId('ambient-cloud-list');
+    const cloudFileInput = byId('ambient-cloud-file');
+    const cloudStore = createAmbientCloudStore();
+    let cloudState = {signedIn: false, ready: true, tracks: [], quota: null, busy: false};
+
+    function syncCloudButtons() {
+        if (!cloudListEl) return;
+        for (const btn of cloudListEl.querySelectorAll?.('[data-cloud-play]') || []) {
+            const active = player.current === LOCAL_AMBIENT_ID && player.activeCloudId === btn.dataset.cloudPlay && ['playing', 'loading'].includes(player.state);
+            btn.setAttribute('aria-pressed', String(active));
+            const icon = btn.querySelector?.('[data-cloud-icon]');
+            if (icon) icon.textContent = active && player.state === 'playing' ? '⏸' : active ? '⏳' : '▶';
+        }
+    }
+
+    function renderCloudLibrary(note = '') {
+        if (!cloudPanel) return;
+        if (!cloudState.signedIn) {
+            cloudPanel.hidden = true;
+            if (cloudListEl) cloudListEl.replaceChildren();
+            return;
+        }
+        cloudPanel.hidden = false;
+        const q = cloudState.quota || {isOwner: false, maxTracks: 10, maxFileBytes: 20 * 1024 * 1024, maxTotalBytes: 100 * 1024 * 1024};
+        const usedBytes = cloudState.tracks.reduce((sum, item) => sum + (Number(item?.size_bytes) || 0), 0);
+        if (cloudQuotaEl) {
+            cloudQuotaEl.textContent = `已用 ${cloudState.tracks.length}/${q.maxTracks} 首 · ${formatBytes(usedBytes)}/${formatBytes(q.maxTotalBytes)}（单首 ≤ ${formatBytes(q.maxFileBytes)}${q.isOwner ? ' · 店主扩容' : ''}）`;
+        }
+        if (cloudStatusEl) {
+            cloudStatusEl.textContent = note || (cloudState.setupNeeded
+                ? '云端曲库尚未初始化：请店主在 Supabase 后台执行 supabase/ambient-tracks.sql。'
+                : cloudState.tracks.length === 0 ? '暂无云端曲目 · 可点击上方「上传到云端」跨设备同步收听。' : '');
+        }
+        if (!cloudListEl) return;
+        cloudListEl.replaceChildren();
+        for (const track of cloudState.tracks) {
+            const row = document.createElement('div');
+            row.className = 'ambient-cloud-item';
+            const playBtn = document.createElement('button');
+            playBtn.type = 'button';
+            playBtn.className = 'ambient-cloud-play';
+            playBtn.dataset.cloudPlay = track.id;
+            const icon = document.createElement('span');
+            icon.dataset.cloudIcon = '1';
+            icon.setAttribute('aria-hidden', 'true');
+            icon.textContent = '▶';
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'ambient-cloud-title';
+            nameSpan.textContent = track.title;
+            const sizeSpan = document.createElement('small');
+            sizeSpan.textContent = formatBytes(track.size_bytes);
+            playBtn.append(icon, nameSpan, sizeSpan);
+            playBtn.addEventListener('click', () => {
+                startedByFocus = false;
+                if (player.current === LOCAL_AMBIENT_ID && player.activeCloudId === track.id && isActive()) {
+                    player.pause();
+                    return;
+                }
+                player.playCloudTrack(track, async t => {
+                    const {arrayBuffer} = await cloudStore.download(t);
+                    return arrayBuffer;
+                });
+            });
+
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'ambient-cloud-del';
+            delBtn.textContent = '删除';
+            delBtn.setAttribute('aria-label', `删除云端曲目 ${track.title}`);
+            delBtn.addEventListener('click', async () => {
+                if (cloudState.busy) return;
+                if (typeof globalThis.confirm === 'function' && !globalThis.confirm(`确定从云端删除「${track.title}」吗？`)) return;
+                cloudState.busy = true;
+                if (cloudStatusEl) cloudStatusEl.textContent = `正在删除「${track.title}」…`;
+                try {
+                    await cloudStore.remove(track);
+                    if (player.activeCloudId === track.id) player.clearLocal();
+                    cloudState.tracks = cloudState.tracks.filter(item => item.id !== track.id);
+                    renderCloudLibrary(`已从云端删除「${track.title}」`);
+                } catch (err) {
+                    renderCloudLibrary(`删除失败：${err?.message || '请稍后重试'}`);
+                } finally {
+                    cloudState.busy = false;
+                }
+            });
+            row.append(playBtn, delBtn);
+            cloudListEl.append(row);
+        }
+        syncCloudButtons();
+    }
+
+    async function refreshCloudLibrary() {
+        if (!cloudPanel) return;
+        try {
+            const result = await cloudStore.load();
+            cloudState = {...cloudState, ...result};
+            renderCloudLibrary();
+        } catch {
+            cloudState = {signedIn: false, ready: false, tracks: [], quota: null, busy: false};
+            renderCloudLibrary();
+        }
+    }
+
+    cloudFileInput?.addEventListener('change', async event => {
+        const file = event.target?.files?.[0];
+        if (event.target) event.target.value = '';
+        if (!file || cloudState.busy) return;
+        if (!cloudState.signedIn) {
+            if (cloudStatusEl) cloudStatusEl.textContent = '请先登录后再上传到云端。';
+            return;
+        }
+        cloudState.busy = true;
+        cloudFileInput.disabled = true;
+        if (cloudPanel) cloudPanel.hidden = false;
+        if (cloudStatusEl) cloudStatusEl.textContent = `正在上传「${file.name}」到私人云端…`;
+        try {
+            const created = await cloudStore.upload(file, cloudState.tracks, cloudState.quota);
+            cloudState.tracks = [created, ...cloudState.tracks];
+            renderCloudLibrary(`已上传到云端：${created.title}`);
+            startedByFocus = false;
+            player.playCloudTrack(created, async t => {
+                const {arrayBuffer} = await cloudStore.download(t);
+                return arrayBuffer;
+            });
+        } catch (err) {
+            renderCloudLibrary(`上传失败：${err?.message || '请检查登录状态或文件大小'}`);
+        } finally {
+            cloudState.busy = false;
+            cloudFileInput.disabled = false;
+        }
+    });
+
+    cloudStore.subscribeAuth?.(event => {
+        if (event === 'SIGNED_OUT') {
+            cloudState = {signedIn: false, ready: true, tracks: [], quota: null, busy: false};
+            cloudStore.clearCache?.();
+            if (player.activeCloudId) player.clearLocal();
+            renderCloudLibrary();
+        } else if (event === 'SIGNED_IN') {
+            refreshCloudLibrary();
+        }
+    });
+    refreshCloudLibrary();
     cards.forEach((card, index) => {
         card.addEventListener('click', () => playManually(card.dataset.sound));
         card.addEventListener('keydown', event => {

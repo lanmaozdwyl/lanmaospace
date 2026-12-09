@@ -3,7 +3,8 @@ import {ReaderScene} from './lib/reader-scene.mjs';
 import {connectAmbientSession} from './lib/ambient-session.mjs';
 import {installViewport} from './lib/viewport.mjs';
 installViewport();
-import {AMBIENT_SOUNDS, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261209a';
+import {createAmbientCloudStore, formatBytes} from './lib/ambient-cloud.mjs?v=20261209b';
+import {AMBIENT_SOUNDS, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261209b';
 const byId = id => document.getElementById(id);
 const trigger = byId('reader-toggle-noise');
 const panel = byId('reader-audio-panel');
@@ -16,6 +17,11 @@ if (panel) {
     const localFileInput = byId('reader-audio-local-file');
     const localNameEl = byId('reader-audio-local-name');
     const localClearBtn = byId('reader-audio-local-clear');
+    const cloudFileInput = byId('reader-audio-cloud-file');
+    const cloudMetaEl = byId('reader-audio-cloud-meta');
+    const cloudQuotaEl = byId('reader-audio-cloud-quota');
+    const cloudStatusEl = byId('reader-audio-cloud-status');
+    const cloudListEl = byId('reader-audio-cloud-list');
     let lastActiveTrigger = trigger;
 
     let session;
@@ -45,11 +51,12 @@ if (panel) {
                 ? `${title} · ${isLocal ? '本地音频循环播放中' : '三层声景播放中'}`
                 : state === 'loading' ? '正在加载声音…' : '已暂停 · 选择喜欢的声音，低音量开始');
             if (localNameEl) {
-                localNameEl.textContent = player.localName ? `本地音频：${player.localName}` : '本地音频：未选择（仅本机播放，不上传）';
+                localNameEl.textContent = player.localName ? `自备音频：${player.localName}` : '自备音频：未选择（支持上传到私人云端）';
             }
             if (localClearBtn) {
                 localClearBtn.hidden = !player.hasLocal && !isLocal;
             }
+            syncCloudButtons?.();
         },
     });
     const remoteBox = byId('reader-remote');
@@ -150,6 +157,134 @@ if (panel) {
     localClearBtn?.addEventListener('click', () => {
         player.clearLocal?.();
     });
+
+    const cloudStore = createAmbientCloudStore();
+    let cloudState = {signedIn: false, ready: true, tracks: [], quota: null, busy: false};
+
+    function syncCloudButtons() {
+        if (!cloudListEl) return;
+        for (const btn of cloudListEl.querySelectorAll?.('[data-cloud-play]') || []) {
+            const active = player.current === LOCAL_AMBIENT_ID && player.activeCloudId === btn.dataset.cloudPlay && ['playing', 'loading'].includes(player.state);
+            btn.setAttribute('aria-pressed', String(active));
+        }
+    }
+
+    function renderCloudLibrary(note = '') {
+        if (!cloudMetaEl) return;
+        if (!cloudState.signedIn) {
+            cloudMetaEl.hidden = true;
+            if (cloudListEl) cloudListEl.replaceChildren();
+            return;
+        }
+        cloudMetaEl.hidden = false;
+        const q = cloudState.quota || {isOwner: false, maxTracks: 10, maxFileBytes: 20 * 1024 * 1024, maxTotalBytes: 100 * 1024 * 1024};
+        const usedBytes = cloudState.tracks.reduce((sum, item) => sum + (Number(item?.size_bytes) || 0), 0);
+        if (cloudQuotaEl) {
+            cloudQuotaEl.textContent = `云端 ${cloudState.tracks.length}/${q.maxTracks} 首 · ${formatBytes(usedBytes)}/${formatBytes(q.maxTotalBytes)}${q.isOwner ? '（店主扩容）' : ''}`;
+        }
+        if (cloudStatusEl) {
+            cloudStatusEl.textContent = note || (cloudState.setupNeeded
+                ? '云端曲库尚未初始化：请店主执行 supabase/ambient-tracks.sql。'
+                : cloudState.tracks.length === 0 ? '暂无云端曲目' : '');
+        }
+        if (!cloudListEl) return;
+        cloudListEl.replaceChildren();
+        for (const track of cloudState.tracks) {
+            const row = document.createElement('div');
+            row.className = 'reader-audio-cloud-item';
+            const playBtn = document.createElement('button');
+            playBtn.type = 'button';
+            playBtn.className = 'reader-audio-cloud-play';
+            playBtn.dataset.cloudPlay = track.id;
+            playBtn.textContent = `${track.title}（${formatBytes(track.size_bytes)}）`;
+            playBtn.addEventListener('click', () => {
+                if (player.current === LOCAL_AMBIENT_ID && player.activeCloudId === track.id && ['playing', 'loading'].includes(player.state)) {
+                    player.pause();
+                    return;
+                }
+                player.playCloudTrack?.(track, async t => {
+                    const {arrayBuffer} = await cloudStore.download(t);
+                    return arrayBuffer;
+                });
+            });
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'reader-audio-cloud-del';
+            delBtn.textContent = '删除';
+            delBtn.setAttribute('aria-label', `删除云端曲目 ${track.title}`);
+            delBtn.addEventListener('click', async () => {
+                if (cloudState.busy) return;
+                if (typeof globalThis.confirm === 'function' && !globalThis.confirm(`确定从云端删除「${track.title}」吗？`)) return;
+                cloudState.busy = true;
+                try {
+                    await cloudStore.remove(track);
+                    if (player.activeCloudId === track.id) player.clearLocal?.();
+                    cloudState.tracks = cloudState.tracks.filter(item => item.id !== track.id);
+                    renderCloudLibrary(`已删除「${track.title}」`);
+                } catch (err) {
+                    renderCloudLibrary(`删除失败：${err?.message || '请重试'}`);
+                } finally {
+                    cloudState.busy = false;
+                }
+            });
+            row.append(playBtn, delBtn);
+            cloudListEl.append(row);
+        }
+        syncCloudButtons();
+    }
+
+    async function refreshCloudLibrary() {
+        if (!cloudMetaEl) return;
+        try {
+            const result = await cloudStore.load();
+            cloudState = {...cloudState, ...result};
+            renderCloudLibrary();
+        } catch {
+            cloudState = {signedIn: false, ready: false, tracks: [], quota: null, busy: false};
+            renderCloudLibrary();
+        }
+    }
+
+    cloudFileInput?.addEventListener('change', async event => {
+        const file = event.target?.files?.[0];
+        if (event.target) event.target.value = '';
+        if (!file || cloudState.busy) return;
+        if (!cloudState.signedIn) {
+            if (cloudMetaEl) cloudMetaEl.hidden = false;
+            if (cloudStatusEl) cloudStatusEl.textContent = '请先登录后再上传到云端。';
+            return;
+        }
+        cloudState.busy = true;
+        cloudFileInput.disabled = true;
+        if (cloudMetaEl) cloudMetaEl.hidden = false;
+        if (cloudStatusEl) cloudStatusEl.textContent = `正在上传「${file.name}」…`;
+        try {
+            const created = await cloudStore.upload(file, cloudState.tracks, cloudState.quota);
+            cloudState.tracks = [created, ...cloudState.tracks];
+            renderCloudLibrary(`已上传：${created.title}`);
+            player.playCloudTrack?.(created, async t => {
+                const {arrayBuffer} = await cloudStore.download(t);
+                return arrayBuffer;
+            });
+        } catch (err) {
+            renderCloudLibrary(`上传失败：${err?.message || '请稍后重试'}`);
+        } finally {
+            cloudState.busy = false;
+            cloudFileInput.disabled = false;
+        }
+    });
+
+    cloudStore.subscribeAuth?.(event => {
+        if (event === 'SIGNED_OUT') {
+            cloudState = {signedIn: false, ready: true, tracks: [], quota: null, busy: false};
+            cloudStore.clearCache?.();
+            if (player.activeCloudId) player.clearLocal?.();
+            renderCloudLibrary();
+        } else if (event === 'SIGNED_IN') {
+            refreshCloudLibrary();
+        }
+    });
+    refreshCloudLibrary();
     function applyVolume(volume) {
         if (volInput) volInput.value = String(volume);
         if (volValue) volValue.textContent = `${volume}%`;

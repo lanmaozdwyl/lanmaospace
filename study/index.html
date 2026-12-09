@@ -396,19 +396,28 @@
 
                 </details>
 
-                <!-- 本地伴读音乐导入 -->
+                <!-- 本地伴读音乐导入与云端曲库 -->
                 <div class="ambient-local-bar" id="ambient-local-bar">
                     <div class="ambient-local-info">
                         <span class="ambient-local-badge" aria-hidden="true">🎵</span>
                         <div class="ambient-local-text">
-                            <strong id="ambient-local-name">本地伴读音乐</strong>
-                            <small id="ambient-local-hint">可选自备纯音乐（如 MP3 / WAV / M4A / FLAC），仅在本机解码循环，不上传</small>
+                            <strong id="ambient-local-name">自备伴读音乐（本机 / 云端）</strong>
+                            <small id="ambient-local-hint">上传至本人私有云端可跨设备同步收听；也可仅本机临时解码循环</small>
                         </div>
                     </div>
                     <div class="ambient-local-actions">
-                        <label class="ambient-local-btn" for="ambient-local-file">选择本地音频<input type="file" id="ambient-local-file" class="ambient-local-input" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac"></label>
+                        <label class="ambient-local-btn ambient-cloud-upload-btn" for="ambient-cloud-file">上传到云端<input type="file" id="ambient-cloud-file" class="ambient-local-input" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac"></label>
+                        <label class="ambient-local-btn" for="ambient-local-file">仅本机播放<input type="file" id="ambient-local-file" class="ambient-local-input" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac"></label>
                         <button type="button" class="ambient-local-play" id="ambient-local-play" hidden>播放本地</button>
                         <button type="button" class="ambient-local-clear" id="ambient-local-clear" hidden>移除</button>
+                    </div>
+                    <div class="ambient-cloud-panel" id="ambient-cloud-panel" hidden>
+                        <div class="ambient-cloud-head">
+                            <span>我的云端伴读曲库</span>
+                            <span class="ambient-cloud-quota" id="ambient-cloud-quota"></span>
+                        </div>
+                        <p class="ambient-cloud-status" id="ambient-cloud-status" role="status" aria-live="polite"></p>
+                        <div class="ambient-cloud-list" id="ambient-cloud-list"></div>
                     </div>
                 </div>
 
@@ -435,7 +444,7 @@
     <script src="/memo-config.js" defer></script>
     <script type="module" src="/auth-guard.js"></script>
     <script type="module" src="/mobile-nav.js"></script>
-    <script type="module" src="/ambient.js?v=20261209a"></script>
+    <script type="module" src="/ambient.js?v=20261209b"></script>
     <script type="module" src="/focus.js?v=20261202b"></script>
     <script type="module" src="/study/study.js?v=20261203a"></script>
 </body>

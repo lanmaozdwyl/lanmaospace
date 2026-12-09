@@ -3901,6 +3901,95 @@ body[data-theme="dark"].focus-zen-active .focus-zen-close-btn:hover {
     opacity: 0;
     overflow: hidden;
 }
+.ambient-cloud-upload-btn {
+    background: var(--ls-accent);
+    border-color: var(--ls-accent);
+    color: #fff;
+}
+.ambient-cloud-panel {
+    flex-basis: 100%;
+    padding-top: 12px;
+    border-top: 1px solid var(--ls-border);
+}
+.ambient-cloud-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ls-text);
+}
+.ambient-cloud-quota {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ls-muted);
+}
+.ambient-cloud-status {
+    margin: 6px 0 0;
+    font-size: 12px;
+    color: var(--ls-muted);
+    min-height: 0;
+}
+.ambient-cloud-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 10px;
+}
+.ambient-cloud-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.ambient-cloud-play {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 14px;
+    border-radius: 12px;
+    border: 1px solid var(--ls-border);
+    background: var(--ls-surface);
+    color: var(--ls-text);
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+}
+.ambient-cloud-play[aria-pressed="true"] {
+    border-color: var(--ls-accent);
+    background: var(--ls-accent-soft);
+}
+.ambient-cloud-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+}
+.ambient-cloud-play small {
+    flex-shrink: 0;
+    font-size: 11.5px;
+    color: var(--ls-muted);
+}
+.ambient-cloud-del {
+    flex-shrink: 0;
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 12px;
+    border: 1px solid var(--ls-border-strong);
+    background: transparent;
+    color: var(--ls-danger);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
 
 .ambient-footer-bar {
     display: flex;
