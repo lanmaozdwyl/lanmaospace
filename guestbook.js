@@ -248,6 +248,12 @@ async function loadMessages() {
 const STORAGE_KEY_GUESTBOOK_DRAFT = 'lanmao_guestbook_draft_v1';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+function getAccountDraftKey(userId) {
+    return typeof userId === "string" && userId
+        ? `${STORAGE_KEY_GUESTBOOK_DRAFT}:account:${encodeURIComponent(userId)}`
+        : null;
+}
+
 function buildSubmissionSnapshot(name, email, message) {
     return JSON.stringify({
         name: String(name || "").trim(),
@@ -277,6 +283,8 @@ function initGuestbookEnhancements() {
     // 将幂等提交编号绑定到当前发送内容快照：同内容重试沿用编号，内容变更则重建编号，
     // 防止上次请求已入库但回包丢失时，修改后重发误命中旧编号而丢掉新编辑。
     let submissionAttempt = null;
+    // 草稿按已确认的登录用户隔离；身份确认前不自动恢复旧的无归属草稿，避免共用浏览器串账号。
+    let activeUserId = null;
 
     function updateCharCount() {
         if (!messageInput || !countEl) return;
@@ -315,8 +323,11 @@ function initGuestbookEnhancements() {
             if (submissionAttempt && submissionAttempt.snapshot !== snapshot) {
                 submissionAttempt = null;
             }
+            const key = getAccountDraftKey(activeUserId);
+            if (!key) return;
             if (nameVal || emailVal || msgVal.trim()) {
                 const payload = {
+                    userId: activeUserId,
                     name: nameVal,
                     email: emailVal,
                     message: msgVal,
@@ -326,10 +337,10 @@ function initGuestbookEnhancements() {
                     payload.submissionId = submissionAttempt.id;
                     payload.submissionSnapshot = submissionAttempt.snapshot;
                 }
-                localStorage.setItem(STORAGE_KEY_GUESTBOOK_DRAFT, JSON.stringify(payload));
+                localStorage.setItem(key, JSON.stringify(payload));
             } else {
                 submissionAttempt = null;
-                localStorage.removeItem(STORAGE_KEY_GUESTBOOK_DRAFT);
+                localStorage.removeItem(key);
             }
         } catch (_) {}
     }
@@ -337,18 +348,52 @@ function initGuestbookEnhancements() {
     function clearDraft() {
         try {
             submissionAttempt = null;
-            localStorage.removeItem(STORAGE_KEY_GUESTBOOK_DRAFT);
+            const key = getAccountDraftKey(activeUserId);
+            if (key) localStorage.removeItem(key);
             if (draftNotice) draftNotice.hidden = true;
             if (retryBtn) retryBtn.hidden = true;
         } catch (_) {}
     }
 
+    function clearDraftForSnapshot(submittedSnapshot) {
+        const liveSnapshot = currentSnapshot();
+        if (submissionAttempt && submissionAttempt.snapshot === submittedSnapshot) {
+            submissionAttempt = null;
+        }
+        if (draftNotice) draftNotice.hidden = true;
+        if (retryBtn) retryBtn.hidden = true;
+        if (liveSnapshot === submittedSnapshot) {
+            try {
+                const key = getAccountDraftKey(activeUserId);
+                if (key) localStorage.removeItem(key);
+            } catch (_) {}
+            return true;
+        }
+        // 等待响应期间用户又输入了新文字：保留当前输入与对应本地草稿，不误清空新内容。
+        try {
+            const key = getAccountDraftKey(activeUserId);
+            if (key) {
+                const raw = localStorage.getItem(key);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    const storedSnap = buildSubmissionSnapshot(parsed?.name, parsed?.email, parsed?.message);
+                    if (storedSnap === submittedSnapshot) localStorage.removeItem(key);
+                }
+            }
+        } catch (_) {}
+        saveDraft();
+        return false;
+    }
+
     function restoreDraft() {
         try {
-            const raw = localStorage.getItem(STORAGE_KEY_GUESTBOOK_DRAFT);
+            const key = getAccountDraftKey(activeUserId);
+            if (!key) return;
+            const raw = localStorage.getItem(key);
             if (!raw) return;
             const draft = JSON.parse(raw);
             if (!draft || typeof draft !== "object") return;
+            if (draft.userId && draft.userId !== activeUserId) return;
             let restored = false;
             if (draft.name && nameInput && !nameInput.value) {
                 nameInput.value = draft.name;
@@ -386,6 +431,32 @@ function initGuestbookEnhancements() {
         } catch (_) {}
     }
 
+    function setActiveUser(nextUserId, form) {
+        const uid = typeof nextUserId === "string" && nextUserId ? nextUserId : null;
+        if (uid === activeUserId) return;
+        if (activeUserId && activeUserId !== uid) {
+            submissionAttempt = null;
+            form?.reset?.();
+            updateCharCount();
+            if (draftNotice) draftNotice.hidden = true;
+            if (retryBtn) retryBtn.hidden = true;
+        }
+        const wasNull = activeUserId === null;
+        activeUserId = uid;
+        if (uid) {
+            const hasLiveInput = Boolean(
+                (nameInput && nameInput.value.trim()) ||
+                (emailInput && emailInput.value.trim()) ||
+                (messageInput && messageInput.value.trim())
+            );
+            if (wasNull && hasLiveInput) {
+                saveDraft();
+            } else {
+                restoreDraft();
+            }
+        }
+    }
+
     if (nameInput) nameInput.addEventListener("input", saveDraft);
     if (emailInput) emailInput.addEventListener("input", saveDraft);
     if (messageInput) {
@@ -395,7 +466,6 @@ function initGuestbookEnhancements() {
         });
     }
 
-    restoreDraft();
     updateCharCount();
 
     quickTags.forEach(pill => {
@@ -413,16 +483,53 @@ function initGuestbookEnhancements() {
         });
     });
 
-    return { updateCharCount, saveDraft, clearDraft, getSubmissionId };
+    return {
+        updateCharCount,
+        saveDraft,
+        clearDraft,
+        clearDraftForSnapshot,
+        restoreDraft,
+        getSubmissionId,
+        setActiveUser,
+        getActiveUser: () => activeUserId,
+    };
 }
 
 async function init() {
     const form = document.getElementById("messageForm");
     if (!form) return;
-    const { updateCharCount, saveDraft, clearDraft, getSubmissionId } = initGuestbookEnhancements();
+    const {
+        updateCharCount,
+        saveDraft,
+        clearDraftForSnapshot,
+        getSubmissionId,
+        setActiveUser,
+        getActiveUser,
+    } = initGuestbookEnhancements();
     let supabaseLoading = false;
     let waitingForInit = false;
     let submitting = false;
+    let authListenerBound = false;
+
+    function bindAuthListener() {
+        if (authListenerBound || typeof supabase?.auth?.onAuthStateChange !== "function") return;
+        authListenerBound = true;
+        supabase.auth.onAuthStateChange((event, session) => {
+            if (event === "SIGNED_OUT") {
+                setActiveUser(null, form);
+                return;
+            }
+            setActiveUser(session?.user?.id || null, form);
+        });
+    }
+
+    async function syncSessionUser() {
+        if (!supabase?.auth?.getSession) return;
+        try {
+            const { data } = await supabase.auth.getSession();
+            setActiveUser(data?.session?.user?.id || null, form);
+        } catch (_) {}
+    }
 
     // 同步绑定事件监听，确保弱网下刚打开首页就点发送也不会走浏览器原生提交刷新页面。
     // 事件委托：列表每次刷新都整体 replaceChildren，逐条绑监听会越绑越多。
@@ -512,15 +619,20 @@ async function init() {
         try {
             if (!supabase) {
                 supabase = await getSupabase();
+                bindAuthListener();
                 void loadMessages();
             }
             const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
             if (sessionError) throw sessionError;
             if (!sessionData.session) {
-                saveDraft();
+                setActiveUser(null, form);
                 window.location.replace(`login.html?next=${encodeURIComponent(window.location.pathname)}`);
                 return;
             }
+            if (sessionData.session.user?.id && sessionData.session.user.id !== getActiveUser()) {
+                setActiveUser(sessionData.session.user.id, form);
+            }
+            saveDraft();
             let submitError = null;
             try {
                 const { error } = await supabase.rpc("guestbook_submit", {
@@ -547,10 +659,14 @@ async function init() {
                 if (insertError) throw insertError;
             }
             lastSubmitAt = Date.now();
-            clearDraft();
-            form.reset();
-            updateCharCount();
-            setStatus("留言已提交，店主审核通过后才会公开显示，感谢你的留言！");
+            if (clearDraftForSnapshot(snapshot)) {
+                form.reset();
+                updateCharCount();
+                setStatus("留言已提交，店主审核通过后才会公开显示，感谢你的留言！");
+            } else {
+                updateCharCount();
+                setStatus("留言已提交，店主审核通过后才会公开显示；等待期间新输入的内容已为你保留。");
+            }
         } catch (error) {
             console.error(error);
             saveDraft();
@@ -592,6 +708,8 @@ async function init() {
     } finally {
         supabaseLoading = false;
     }
+    bindAuthListener();
+    await syncSessionUser();
     if (waitingForInit) {
         waitingForInit = false;
         setStatus("留言功能已就绪，请点击发送留言。");

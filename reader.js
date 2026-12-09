@@ -570,7 +570,7 @@
             delete state.highlights[bookId];
             highlightsChanged = true;
         }
-        if (bookmarksChanged) saveBookmarks();
+        if (bookmarksChanged) saveBookmarks({ deleteBookId: bookId });
         if (highlightsChanged) saveHighlights();
 
         // 5. 若删除的书恰好是当前活跃书籍，重置为默认书《小王子》并清理路由参数
@@ -602,21 +602,100 @@
 
     // ===== 4.8 珍藏书签管理引擎 =====
     function loadBookmarks() {
+        let nextMap = {};
+        let hasValid = false;
         try {
             const raw = readerStorage.getItem(STORAGE_KEY_BOOKMARKS);
             if (raw) {
                 const map = JSON.parse(raw);
-                if (map && typeof map === 'object') {
-                    state.bookmarks = map;
+                if (map && typeof map === 'object' && !Array.isArray(map)) {
+                    nextMap = map;
+                    hasValid = true;
                 }
             }
         } catch (_) {}
+        if (hasValid) {
+            state.bookmarks = nextMap;
+        } else if (state.bookmarks && typeof state.bookmarks === 'object' && !Array.isArray(state.bookmarks)) {
+            for (const key of Object.keys(state.bookmarks)) {
+                delete state.bookmarks[key];
+            }
+        } else {
+            state.bookmarks = {};
+        }
+        const synced = getSyncedBookmarkIds();
+        synced.clear();
+        for (const list of Object.values(state.bookmarks)) {
+            if (!Array.isArray(list)) continue;
+            for (const bm of list) {
+                if (bm && typeof bm.id === 'string') synced.add(bm.id);
+            }
+        }
     }
 
-    function saveBookmarks() {
+    function saveBookmarks(change = null) {
+        let diskMap = {};
+        try {
+            const raw = readerStorage.getItem(STORAGE_KEY_BOOKMARKS);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                    diskMap = parsed;
+                }
+            }
+        } catch (_) {}
+
+        const synced = getSyncedBookmarkIds();
+        const memMap = state.bookmarks && typeof state.bookmarks === 'object' && !Array.isArray(state.bookmarks)
+            ? state.bookmarks
+            : {};
+        const deleteBookId = change && typeof change.deleteBookId === 'string' ? change.deleteBookId : null;
+        const changeBookId = change && typeof change.bookId === 'string' ? change.bookId : null;
+        const removeId = change && typeof change.removeId === 'string' ? change.removeId : null;
+        const addId = change && change.add && typeof change.add.id === 'string' ? change.add.id : null;
+
+        const mergedMap = {};
+        const allBookIds = new Set([...Object.keys(diskMap), ...Object.keys(memMap)]);
+        for (const bookId of allBookIds) {
+            if (!bookId || Object.hasOwn(Object.prototype, bookId) || bookId === deleteBookId) continue;
+            const diskList = Array.isArray(diskMap[bookId]) ? diskMap[bookId] : [];
+            const memList = Array.isArray(memMap[bookId]) ? memMap[bookId] : [];
+            const diskIds = new Set(diskList.map(bm => bm && typeof bm.id === 'string' ? bm.id : null).filter(Boolean));
+            const bookRemoveId = (!changeBookId || changeBookId === bookId) ? removeId : null;
+            const seen = new Set();
+            const mergedList = [];
+
+            for (const bm of memList) {
+                if (!bm || typeof bm !== 'object' || typeof bm.id !== 'string') continue;
+                if (bm.id === bookRemoveId || seen.has(bm.id)) continue;
+                // 只保留仍在磁盘上或本标签页新增的书签；已在其他标签页删除且曾同步过的条目不再复活。
+                const keepLocal = diskIds.has(bm.id) || !synced.has(bm.id) || bm.id === addId;
+                if (!keepLocal) continue;
+                seen.add(bm.id);
+                mergedList.push(bm);
+            }
+            for (const bm of diskList) {
+                if (!bm || typeof bm !== 'object' || typeof bm.id !== 'string') continue;
+                if (bm.id === bookRemoveId || seen.has(bm.id)) continue;
+                seen.add(bm.id);
+                mergedList.push(bm);
+            }
+            if (mergedList.length > 0 || bookId === state.currentBookId) {
+                mergedMap[bookId] = mergedList;
+            }
+        }
+
         let saved = true;
         try {
-            readerStorage.setItem(STORAGE_KEY_BOOKMARKS, JSON.stringify(state.bookmarks));
+            readerStorage.setItem(STORAGE_KEY_BOOKMARKS, JSON.stringify(mergedMap));
+            state.bookmarks = mergedMap;
+            synced.clear();
+            for (const list of Object.values(mergedMap)) {
+                if (!Array.isArray(list)) continue;
+                for (const bm of list) {
+                    if (bm && typeof bm.id === 'string') synced.add(bm.id);
+                }
+            }
         } catch (_) {
             saved = false;
         }
@@ -625,25 +704,92 @@
         return saved;
     }
 
+    function getSyncedBookmarkIds() {
+        if (!(state._syncedBookmarkIds instanceof Set)) {
+            Object.defineProperty(state, '_syncedBookmarkIds', {
+                value: new Set(),
+                writable: true,
+                enumerable: false,
+                configurable: true,
+            });
+        }
+        return state._syncedBookmarkIds;
+    }
+
     function getBookBookmarks(bookId) {
         bookId = bookId || state.currentBookId || 'prince';
         if (!state.bookmarks[bookId]) state.bookmarks[bookId] = [];
         return state.bookmarks[bookId];
     }
 
+    function getScrollBookmarkAnchor(chapterIndex) {
+        const viewport = document.getElementById?.('reader-viewport');
+        const section = document.getElementById?.('scroll-chapter-' + chapterIndex);
+        const paras = section?.querySelectorAll ? section.querySelectorAll('p') : [];
+        if (!viewport || !paras || !paras.length) {
+            return { paragraphIndex: 0, paragraphText: '' };
+        }
+        const sectionTop = typeof section.offsetTop === 'number' ? section.offsetTop : 0;
+        if (viewport.scrollTop <= sectionTop + 8) {
+            return {
+                paragraphIndex: 0,
+                paragraphText: String(paras[0]?.textContent || '').replace(/\s+/g, ' ').trim()
+            };
+        }
+        let hit = -1;
+        const triggerTop = viewport.scrollTop + 16;
+        for (let i = 0; i < paras.length; i++) {
+            const top = typeof paras[i].offsetTop === 'number' ? paras[i].offsetTop : 0;
+            const height = typeof paras[i].offsetHeight === 'number' ? paras[i].offsetHeight : 0;
+            if (height > 0) {
+                if (top + height > triggerTop) {
+                    hit = i;
+                    break;
+                }
+            } else if (top <= viewport.scrollTop + 24) {
+                hit = i;
+            }
+        }
+        const paragraphIndex = hit >= 0 ? hit : Math.max(0, paras.length - 1);
+        return {
+            paragraphIndex,
+            paragraphText: String(paras[paragraphIndex]?.textContent || '').replace(/\s+/g, ' ').trim()
+        };
+    }
+
     function isCurrentPageBookmarked() {
         const list = getBookBookmarks(state.currentBookId);
+        if (!list.some(b => b.chapterIndex === state.currentChapterIndex)) return false;
+        if (state.settings?.mode === 'scroll' && !state.isPdfMode) {
+            const { paragraphIndex } = getScrollBookmarkAnchor(state.currentChapterIndex);
+            return list.some(b =>
+                b.chapterIndex === state.currentChapterIndex &&
+                (Number.isInteger(b.paragraphIndex)
+                    ? b.paragraphIndex === paragraphIndex
+                    : (b.page === 1 && paragraphIndex === 0))
+            );
+        }
         return list.some(b => b.chapterIndex === state.currentChapterIndex && b.page === state.currentPage);
     }
 
     function toggleBookmark() {
         const bookId = state.currentBookId;
         const list = getBookBookmarks(bookId);
-        const existingIdx = list.findIndex(b => b.chapterIndex === state.currentChapterIndex && b.page === state.currentPage);
+        const isScroll = state.settings?.mode === 'scroll' && !state.isPdfMode;
+        const anchor = isScroll ? getScrollBookmarkAnchor(state.currentChapterIndex) : null;
+        const existingIdx = list.findIndex(b => {
+            if (b.chapterIndex !== state.currentChapterIndex) return false;
+            if (isScroll) {
+                return Number.isInteger(b.paragraphIndex)
+                    ? b.paragraphIndex === anchor.paragraphIndex
+                    : (b.page === 1 && anchor.paragraphIndex === 0);
+            }
+            return b.page === state.currentPage;
+        });
 
         if (existingIdx >= 0) {
             const [removed] = list.splice(existingIdx, 1);
-            if (!saveBookmarks()) {
+            if (!saveBookmarks({ bookId, removeId: removed.id })) {
                 list.splice(existingIdx, 0, removed);
                 updateBookmarkCountBadge();
                 updateBookmarkButtonState();
@@ -651,27 +797,35 @@
                 return;
             }
             renderBookmarksList();
-            showToast('已移除当前页书签');
+            showToast(isScroll ? '已移除当前位置书签' : '已移除当前页书签');
         } else {
-            let excerpt = '';
+            let excerpt = anchor?.paragraphText ? anchor.paragraphText.slice(0, 70) : '';
             const content = document.getElementById('reader-content');
-            if (content) {
+            if (!excerpt && content) {
                 const text = content.textContent || '';
                 excerpt = text.replace(/\s+/g, ' ').trim().slice(0, 70);
             }
             if (!excerpt && state.currentBook && state.currentBook.chapters && state.currentBook.chapters[state.currentChapterIndex]) {
                 const ch = state.currentBook.chapters[state.currentChapterIndex];
-                const raw = Array.isArray(ch.content) ? ch.content[0] : (typeof ch.content === 'string' ? ch.content.slice(0, 70) : '');
+                const raw = Array.isArray(ch.content)
+                    ? (ch.content[isScroll ? anchor.paragraphIndex : 0] || ch.content[0])
+                    : (typeof ch.content === 'string' ? ch.content.slice(0, 70) : '');
                 excerpt = (raw || '').replace(/\s+/g, ' ').trim().slice(0, 70);
             }
 
             const chapterTitle = (state.currentBook && state.currentBook.chapters && state.currentBook.chapters[state.currentChapterIndex])
                 ? state.currentBook.chapters[state.currentChapterIndex].title
                 : `第 ${state.currentChapterIndex + 1} 章`;
-            const isScroll = state.settings.mode === 'scroll';
             const vp = document.getElementById('reader-viewport');
-            const totalScroll = vp ? (vp.scrollHeight - vp.clientHeight) : 0;
-            const scrollRatio = (isScroll && totalScroll > 0) ? (vp.scrollTop / totalScroll) : 0;
+            let scrollRatio = 0;
+            if (isScroll && vp) {
+                if (typeof getChapterScrollAnchor === 'function') {
+                    scrollRatio = getChapterScrollAnchor(vp).scrollRatio;
+                } else {
+                    const totalScroll = vp.scrollHeight - vp.clientHeight;
+                    scrollRatio = totalScroll > 0 ? (vp.scrollTop / totalScroll) : 0;
+                }
+            }
             const pct = calculateReadingProgress(state.currentBook, state.currentChapterIndex, state.currentPage, state.totalPages, scrollRatio, isScroll);
 
             const newBookmark = {
@@ -683,8 +837,12 @@
                 excerpt: excerpt || '无摘要内容',
                 timestamp: Date.now()
             };
+            if (isScroll) {
+                newBookmark.paragraphIndex = anchor.paragraphIndex;
+                newBookmark.scrollRatio = scrollRatio;
+            }
             list.unshift(newBookmark);
-            if (!saveBookmarks()) {
+            if (!saveBookmarks({ bookId, add: newBookmark })) {
                 list.shift();
                 updateBookmarkCountBadge();
                 updateBookmarkButtonState();
@@ -697,11 +855,12 @@
     }
 
     function removeBookmark(bookmarkId) {
-        const list = getBookBookmarks(state.currentBookId);
+        const bookId = state.currentBookId;
+        const list = getBookBookmarks(bookId);
         const idx = list.findIndex(b => b.id === bookmarkId);
         if (idx >= 0) {
             const [removed] = list.splice(idx, 1);
-            if (!saveBookmarks()) {
+            if (!saveBookmarks({ bookId, removeId: removed.id })) {
                 list.splice(idx, 0, removed);
                 updateBookmarkCountBadge();
                 updateBookmarkButtonState();
@@ -730,6 +889,59 @@
         badge.textContent = String(list.length);
     }
 
+    function scrollViewportToBookmark(bm) {
+        const viewport = document.getElementById('reader-viewport');
+        const section = document.getElementById('scroll-chapter-' + bm.chapterIndex);
+        if (!viewport || !section) return false;
+        const sectionTop = typeof section.offsetTop === 'number' ? section.offsetTop : 0;
+        const paras = section.querySelectorAll ? section.querySelectorAll('p') : [];
+        if (Number.isInteger(bm.paragraphIndex) && paras && paras[bm.paragraphIndex]) {
+            if (bm.paragraphIndex === 0) {
+                viewport.scrollTop = sectionTop <= 16 ? 0 : sectionTop;
+            } else {
+                const paraTop = typeof paras[bm.paragraphIndex].offsetTop === 'number' ? paras[bm.paragraphIndex].offsetTop : sectionTop;
+                viewport.scrollTop = paraTop >= 16 ? paraTop - 16 : paraTop;
+            }
+            return true;
+        }
+        if (typeof bm.scrollRatio === 'number' && Number.isFinite(bm.scrollRatio)) {
+            const maxScroll = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+            const target = sectionTop + Math.round((section.offsetHeight || maxScroll) * Math.max(0, Math.min(1, bm.scrollRatio)));
+            viewport.scrollTop = Math.min(maxScroll, Math.max(0, target));
+            return true;
+        }
+        viewport.scrollTop = sectionTop <= 16 ? 0 : sectionTop;
+        return true;
+    }
+
+    function jumpToBookmark(bm) {
+        if (!bm || !state.currentBook) return;
+        if (state.settings.mode === 'scroll' && !state.isPdfMode) {
+            const section = document.getElementById('scroll-chapter-' + bm.chapterIndex);
+            if (section) {
+                state.currentChapterIndex = bm.chapterIndex;
+                const headerChapter = document.getElementById('reader-header-chapter');
+                if (headerChapter && state.currentBook.chapters?.[bm.chapterIndex]) {
+                    headerChapter.textContent = state.currentBook.chapters[bm.chapterIndex].title;
+                }
+                scrollViewportToBookmark(bm);
+                highlightActiveToc();
+                updateChapterNavButtons();
+                updateFooterInfo();
+                updateSlider();
+                saveProgress();
+                return;
+            }
+            renderChapter(bm.chapterIndex, { bookmark: bm });
+            return;
+        }
+        if (Number.isInteger(bm.paragraphIndex) && bm.paragraphIndex > 0 && (!bm.page || bm.page === 1) && !state.isPdfMode) {
+            renderChapter(bm.chapterIndex, { bookmark: bm });
+            return;
+        }
+        goToChapter(bm.chapterIndex, bm.page || 1);
+    }
+
     function renderBookmarksList() {
         const listEl = document.getElementById('reader-bookmarks-list');
         if (!listEl) return;
@@ -750,18 +962,20 @@
         list.forEach(bm => {
             const card = document.createElement('div');
             card.className = 'bookmark-card';
+            const isScrollBm = Number.isInteger(bm.paragraphIndex) && (state.settings?.mode === 'scroll' || !bm.page || bm.page === 1);
+            const metaText = isScrollBm ? `第 ${bm.paragraphIndex + 1} 段 · ${bm.percent}%` : `第 ${bm.page} 页 · ${bm.percent}%`;
             card.innerHTML = `
                 <div class="bookmark-info">
                     <div class="bookmark-header">
                         <span class="bookmark-chapter">${escapeHtml(bm.chapterTitle)}</span>
-                        <span class="bookmark-meta">第 ${bm.page} 页 · ${bm.percent}%</span>
+                        <span class="bookmark-meta">${metaText}</span>
                     </div>
                     <p class="bookmark-excerpt">${escapeHtml(bm.excerpt)}</p>
                 </div>
                 <button type="button" class="bookmark-del-btn" title="删除此书签" aria-label="删除书签">✕</button>
             `;
             card.addEventListener('click', () => {
-                goToChapter(bm.chapterIndex, bm.page);
+                jumpToBookmark(bm);
                 closeAllDrawers();
             });
             const delBtn = card.querySelector('.bookmark-del-btn');
@@ -2689,20 +2903,41 @@
         requestAnimationFrame(() => {
             updatePaginationMetrics();
             if (state.settings.mode === 'scroll') {
-                // 滚动模式恢复章内垂直滚动位置
-                const saved = loadBookProgress(state.currentBookId) || loadSavedProgress();
-                if (saved && saved.chapterIndex === chapterIndex && viewport) {
-                    if (saved.scrollAnchorVersion === 2 && Number.isFinite(saved.scrollRatio)) {
-                        const section = content.querySelector('.scroll-chapter-section');
-                        viewport.scrollTop = Math.min(Math.max(0, viewport.scrollHeight - viewport.clientHeight), (section ? section.offsetHeight : viewport.scrollHeight) * Math.max(0, Math.min(1, saved.scrollRatio)));
-                    } else if (typeof saved.scrollRatio === 'number' && saved.scrollRatio > 0) {
-                        const maxScroll = viewport.scrollHeight - viewport.clientHeight;
-                        viewport.scrollTop = Math.round(maxScroll * saved.scrollRatio);
-                    } else if (typeof saved.scrollY === 'number' && saved.scrollY > 0) {
-                        viewport.scrollTop = saved.scrollY;
+                if (pageTarget && typeof pageTarget === 'object' && pageTarget.bookmark) {
+                    scrollViewportToBookmark(pageTarget.bookmark);
+                    updateFooterInfo();
+                    updateSlider();
+                    saveProgress();
+                } else {
+                    // 滚动模式恢复章内垂直滚动位置
+                    const saved = loadBookProgress(state.currentBookId) || loadSavedProgress();
+                    if (saved && saved.chapterIndex === chapterIndex && viewport) {
+                        if (saved.scrollAnchorVersion === 2 && Number.isFinite(saved.scrollRatio)) {
+                            const section = content.querySelector('.scroll-chapter-section');
+                            viewport.scrollTop = Math.min(Math.max(0, viewport.scrollHeight - viewport.clientHeight), (section ? section.offsetHeight : viewport.scrollHeight) * Math.max(0, Math.min(1, saved.scrollRatio)));
+                        } else if (typeof saved.scrollRatio === 'number' && saved.scrollRatio > 0) {
+                            const maxScroll = viewport.scrollHeight - viewport.clientHeight;
+                            viewport.scrollTop = Math.round(maxScroll * saved.scrollRatio);
+                        } else if (typeof saved.scrollY === 'number' && saved.scrollY > 0) {
+                            viewport.scrollTop = saved.scrollY;
+                        }
                     }
+                    updateFooterInfo();
                 }
-                updateFooterInfo();
+            } else if (pageTarget && typeof pageTarget === 'object' && pageTarget.bookmark) {
+                const bm = pageTarget.bookmark;
+                const paras = content.querySelectorAll('p');
+                if (Number.isInteger(bm.paragraphIndex) && paras[bm.paragraphIndex] && (!bm.page || bm.page === 1)) {
+                    const colWidth = parseFloat(content.style.columnWidth) || viewport.clientWidth;
+                    const colGap = window.innerWidth >= 900 ? 60 : 48;
+                    const step = colWidth + colGap;
+                    const pRect = paras[bm.paragraphIndex].getBoundingClientRect();
+                    const cRect = content.getBoundingClientRect();
+                    const rel = Math.max(0, pRect.left - cRect.left);
+                    goToPage(step > 0 ? Math.floor(rel / step) + 1 : 1);
+                } else {
+                    goToPage(Number(bm.page) || 1);
+                }
             } else {
                 if (pageTarget === 'last') {
                     goToPage(state.totalPages);
@@ -2712,6 +2947,7 @@
             }
             updateChapterNavButtons();
             highlightActiveToc();
+            updateBookmarkButtonState();
         });
     }
 
@@ -5967,7 +6203,16 @@
             window.screen.orientation.addEventListener('change', handleViewportResize);
         }
 
-
+        // 跨标签页书签同步：别的标签页增删书签后，本标签页同步刷新列表与状态。
+        window.addEventListener('storage', (e) => {
+            if (!readerSessionActive || !readerUserId) return;
+            const accountBookmarkKey = `${STORAGE_KEY_BOOKMARKS}:account:${encodeURIComponent(readerUserId)}`;
+            if (e.key && e.key !== accountBookmarkKey) return;
+            loadBookmarks();
+            updateBookmarkCountBadge();
+            updateBookmarkButtonState();
+            renderBookmarksList();
+        });
     }
 
     // ===== 13.5 浏览器历史与手机侧滑返回手势监听 (SPA 核心路由回退支持) =====

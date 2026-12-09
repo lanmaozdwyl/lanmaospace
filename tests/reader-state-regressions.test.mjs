@@ -414,3 +414,166 @@ test('朗读切换后旧回调不能跳过新段落，同一回调也不能重�
  current.onend();assert.equal(c.state.tts.currentParaIndex,2);assert.equal(spoken.length,3);
  current.onend();assert.equal(c.state.tts.currentParaIndex,2);assert.equal(spoken.length,3);
 });
+
+test('双标签页分别增删不同书籍与同书书签时按编号合并，不互相覆盖也不复活已删项', () => {
+    const sharedDisk = new Map();
+    const sharedStorage = {
+        getItem: key => sharedDisk.get(key) ?? null,
+        setItem: (key, value) => sharedDisk.set(key, value),
+    };
+    const makeTab = () => {
+        const notices = [];
+        const ctx = {
+            state: { books: {}, bookmarks: {}, highlights: {}, settings: { mode: 'flip' }, isPdfMode: false, currentPage: 1, totalPages: 3 },
+            readerStorage: readerAccountStorage(sharedStorage, 'user-sync'),
+            STORAGE_KEY_BOOKMARKS: 'bookmarks',
+            document: { getElementById: () => null },
+            showToast: msg => notices.push(msg),
+            updateBookmarkCountBadge() {},
+            updateBookmarkButtonState() {},
+            renderBookmarksList() {},
+            calculateReadingProgress: () => 12,
+            escapeHtml: String,
+            closeAllDrawers() {},
+            highlightActiveToc() {},
+            updateChapterNavButtons() {},
+            updateFooterInfo() {},
+            updateSlider() {},
+            saveProgress() {},
+            renderChapter() {},
+            goToChapter() {},
+        };
+        vm.createContext(ctx);
+        vm.runInContext(source.slice(source.indexOf('    function loadBookmarks('), source.indexOf('    // ===== 4.9 ')), ctx);
+        return { ctx, notices };
+    };
+
+    const seed = makeTab();
+    seed.ctx.readerStorage.setItem('bookmarks', JSON.stringify({
+        prince: [{ id: 'bm_shared', chapterIndex: 0, page: 1, percent: 5, chapterTitle: '第一章', excerpt: '原有书签', timestamp: 1 }],
+    }));
+
+    const tab1 = makeTab();
+    const tab2 = makeTab();
+    tab1.ctx.loadBookmarks();
+    tab2.ctx.loadBookmarks();
+
+    // 标签页 1 在《小王子》第 2 页新增书签
+    tab1.ctx.state.currentBookId = 'prince';
+    tab1.ctx.state.currentBook = { chapters: [{ title: '第一章', content: ['王子正文'] }] };
+    tab1.ctx.state.currentChapterIndex = 0;
+    tab1.ctx.state.currentPage = 2;
+    tab1.ctx.toggleBookmark();
+
+    // 标签页 2 内存中还是旧快照：新增《百年孤独》书签，并删除原有书签 bm_shared
+    tab2.ctx.state.currentBookId = 'solitude';
+    tab2.ctx.state.currentBook = { chapters: [{ title: '第一章', content: ['孤独正文'] }] };
+    tab2.ctx.state.currentChapterIndex = 0;
+    tab2.ctx.state.currentPage = 1;
+    tab2.ctx.toggleBookmark();
+    tab2.ctx.state.currentBookId = 'prince';
+    tab2.ctx.removeBookmark('bm_shared');
+
+    // 重新读取持久化数据验证合并结果
+    const tab3 = makeTab();
+    tab3.ctx.loadBookmarks();
+    assert.equal(tab3.ctx.state.bookmarks.solitude?.length, 1, '标签页 2 新增书籍的书签必须保留');
+    assert.equal(tab3.ctx.state.bookmarks.prince?.length, 1, '标签页 1 新增书签必须保留且标签页 2 删除的 bm_shared 不得复活');
+    assert.notEqual(tab3.ctx.state.bookmarks.prince[0].id, 'bm_shared');
+});
+
+test('连续滚动模式下同一章不同段落可分别收藏书签并按段落精准跳转', () => {
+    const storage = new Map();
+    const notices = [];
+    const paras = [
+        { offsetTop: 40, offsetHeight: 120, textContent: '第一段内容' },
+        { offsetTop: 320, offsetHeight: 140, textContent: '第二段内容' },
+        { offsetTop: 680, offsetHeight: 160, textContent: '第三段内容' },
+    ];
+    const viewport = { scrollTop: 0, scrollHeight: 1600, clientHeight: 400 };
+    const section = { offsetTop: 20, offsetHeight: 1200, querySelectorAll: sel => (sel === 'p' ? paras : []) };
+    const listEl = {
+        _html: '',
+        children: [],
+        get innerHTML() { return this._html; },
+        set innerHTML(val) { this._html = val; if (!val) this.children = []; },
+        appendChild(node) { this.children.push(node); },
+    };
+    const nodes = {
+        'reader-viewport': viewport,
+        'scroll-chapter-0': section,
+        'reader-bookmarks-list': listEl,
+        'bookmark-count-badge': { textContent: '0' },
+        'reader-header-chapter': { textContent: '' },
+    };
+    const ctx = {
+        state: {
+            books: {},
+            bookmarks: {},
+            highlights: {},
+            settings: { mode: 'scroll' },
+            isPdfMode: false,
+            currentBookId: 'prince',
+            currentChapterIndex: 0,
+            currentPage: 1,
+            totalPages: 1,
+            currentBook: { chapters: [{ title: '第一章', content: ['第一段内容', '第二段内容', '第三段内容'] }] },
+        },
+        readerStorage: { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) },
+        STORAGE_KEY_BOOKMARKS: 'bookmarks',
+        document: {
+            getElementById: id => nodes[id] ?? null,
+            querySelector: sel => (sel === '.scroll-chapter-section[data-chapter-index="0"]' ? section : null),
+            createElement: () => {
+                const listeners = {};
+                return {
+                    className: '',
+                    innerHTML: '',
+                    addEventListener: (ev, fn) => { listeners[ev] = fn; },
+                    querySelector: () => ({ addEventListener() {} }),
+                    trigger: ev => listeners[ev]?.(),
+                };
+            },
+        },
+        showToast: msg => notices.push(msg),
+        calculateReadingProgress: (_book, _ch, _page, _total, ratio) => Math.round((ratio || 0) * 100),
+        escapeHtml: String,
+        closeAllDrawers() {},
+        highlightActiveToc() {},
+        updateChapterNavButtons() {},
+        updateFooterInfo() {},
+        updateSlider() {},
+        saveProgress() {},
+        renderChapter() {},
+        goToChapter() {},
+    };
+    vm.createContext(ctx);
+    vm.runInContext(source.slice(source.indexOf('    function getChapterScrollAnchor('), source.indexOf('    function saveProgress(')), ctx);
+    vm.runInContext(source.slice(source.indexOf('    function loadBookmarks('), source.indexOf('    // ===== 4.9 ')), ctx);
+
+    // 1. 第一段加书签
+    viewport.scrollTop = 0;
+    ctx.toggleBookmark();
+    assert.equal(ctx.state.bookmarks.prince.length, 1);
+    assert.equal(ctx.state.bookmarks.prince[0].paragraphIndex, 0);
+    assert.equal(ctx.state.bookmarks.prince[0].excerpt, '第一段内容');
+    assert.equal(ctx.isCurrentPageBookmarked(), true);
+
+    // 2. 向下滚动到第二段，状态应识别为未收藏，再点书签应新增第 2 条而非删掉第 1 条
+    viewport.scrollTop = 340;
+    assert.equal(ctx.isCurrentPageBookmarked(), false);
+    ctx.toggleBookmark();
+    assert.equal(ctx.state.bookmarks.prince.length, 2, '同一章不同滚动位置应保留两个独立书签');
+    assert.deepEqual(Array.from(ctx.state.bookmarks.prince, b => b.paragraphIndex), [1, 0]);
+    assert.deepEqual(Array.from(ctx.state.bookmarks.prince, b => b.excerpt), ['第二段内容', '第一段内容']);
+    assert.match(listEl.children[0].innerHTML, /第 2 段/);
+    assert.match(listEl.children[1].innerHTML, /第 1 段/);
+
+    // 3. 滚远后点击两个书签，应分别精准跳转到对应段落位置
+    viewport.scrollTop = 700;
+    ctx.jumpToBookmark(ctx.state.bookmarks.prince[0]);
+    assert.equal(viewport.scrollTop, 304);
+    ctx.jumpToBookmark(ctx.state.bookmarks.prince[1]);
+    assert.equal(viewport.scrollTop, 20);
+});
+

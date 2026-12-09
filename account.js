@@ -2,7 +2,7 @@ import {getSupabase} from './lib/supabase-client.js';
 import {currentAccount,sendAccountReset,signOutEverywhere} from './lib/account-security.mjs';
 
 const $=id=>document.getElementById(id);
-let client,user,busy=false,ended=false,resetAt=0,cooldownTimer=null,emailMasked=true;
+let client,user,busy=false,ended=false,resetAt=0,cooldownTimer=null,cooldownExpireMs=0,emailMasked=true;
 const COOLDOWN_KEY_PREFIX='lanmao_account_reset_cooldown_';
 
 function maskEmail(email){
@@ -35,14 +35,17 @@ function getCooldownKey(uid){
  return COOLDOWN_KEY_PREFIX+(uid||(user&&user.id)||'guest');
 }
 
-function stopCooldown(resetText=true){
+function stopCooldown(resetText=true,clearStorage=true){
  if(cooldownTimer){
   clearInterval(cooldownTimer);
   cooldownTimer=null;
  }
- try{
-  if(user?.id)localStorage.removeItem(getCooldownKey(user.id));
- }catch{}
+ if(clearStorage){
+  cooldownExpireMs=0;
+  try{
+   if(user?.id)localStorage.removeItem(getCooldownKey(user.id));
+  }catch{}
+ }
  const btn=$('account-reset-password');
  if(btn&&resetText){
   btn.textContent='发送修改密码邮件';
@@ -51,21 +54,22 @@ function stopCooldown(resetText=true){
 }
 
 function startCooldown(remainingSec,totalExpireMs){
- stopCooldown(false);
+ stopCooldown(false,false);
  const expireMs=totalExpireMs||(Date.now()+remainingSec*1000);
+ cooldownExpireMs=expireMs;
  try{
   if(user?.id)localStorage.setItem(getCooldownKey(user.id),String(expireMs));
  }catch{}
  const btn=$('account-reset-password');
  function tick(){
   if(ended){
-   stopCooldown(false);
+   stopCooldown(false,false);
    return;
   }
   const now=Date.now();
   const left=Math.max(0,Math.ceil((expireMs-now)/1000));
   if(left<=0){
-   stopCooldown(true);
+   stopCooldown(true,true);
   }else{
    if(btn){
     btn.textContent=left+' 秒后可重新发送';
@@ -78,20 +82,19 @@ function startCooldown(remainingSec,totalExpireMs){
 }
 
 function restoreCooldown(){
- if(!user?.id)return;
+ if(!user?.id||ended)return;
+ let saved=null;
  try{
-  const saved=localStorage.getItem(getCooldownKey(user.id));
-  if(saved){
-   const expireMs=Number(saved);
-   const left=Math.max(0,Math.ceil((expireMs-Date.now())/1000));
-   if(left>0&&left<=60){
-    resetAt=expireMs-60000;
-    startCooldown(left,expireMs);
-   }else{
-    localStorage.removeItem(getCooldownKey(user.id));
-   }
-  }
+  saved=localStorage.getItem(getCooldownKey(user.id));
  }catch{}
+ const expireMs=saved?Number(saved):cooldownExpireMs;
+ const left=Number.isFinite(expireMs)&&expireMs>0?Math.max(0,Math.ceil((expireMs-Date.now())/1000)):0;
+ if(left>0&&left<=60){
+  resetAt=expireMs-60000;
+  startCooldown(left,expireMs);
+ }else{
+  stopCooldown(true,true);
+ }
 }
 
 function controls(disabled){
@@ -133,7 +136,7 @@ $('account-signout-all').onclick=async()=>{
   await currentAccount(client,user.id);
   await signOutEverywhere(client);
   ended=true;
-  stopCooldown(false);
+  stopCooldown(false,false);
   window.location.replace('/login.html');
  }catch{
   if(!ended)$('account-signout-status').textContent='退出请求失败，请重试；不能确认其他设备已退出。';
@@ -150,7 +153,11 @@ if($('account-toggle-mask')){
  };
 }
 
-window.addEventListener('pagehide',()=>stopCooldown(false));
+window.addEventListener('pagehide',()=>stopCooldown(false,false));
+window.addEventListener('pageshow',()=>{if(!ended&&user?.id)restoreCooldown();});
+if(typeof document.addEventListener==='function'){
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!ended&&user?.id)restoreCooldown();});
+}
 
 async function init(){
  try{
@@ -159,7 +166,7 @@ async function init(){
   client.auth.onAuthStateChange((event,session)=>{
    if(event==='SIGNED_OUT'||session?.user?.id&&session.user.id!==user.id){
     ended=true;
-    stopCooldown(false);
+    stopCooldown(false,false);
     $('account-actions').replaceChildren();
     $('account-actions').hidden=true;
     $('account-status').textContent='登录身份已变化，请重新登录。';

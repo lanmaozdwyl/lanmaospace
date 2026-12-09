@@ -134,7 +134,7 @@ async function loadPosts(){
  const rows=await result(client.from('space_posts').select('id,user_id,body,archived,created_at,updated_at,edited_at,moderation_hidden').eq('user_id',target).eq('archived',archived).order('created_at',{ascending:false}).order('id',{ascending:false}).range(postOffset,postOffset+19));
  const list=$('post-list');list.replaceChildren();
  for(const item of rows||[]){
-  const article=node('article');article.className='space-post';article.dataset={postId:item.id};article.setAttribute('data-post-id',item.id);
+  const article=node('article');article.className='space-post';article.dataset.postId=item.id;article.setAttribute('data-post-id',item.id);
   if(editPost&&editPost.id===item.id){if(article.classList?.add)article.classList.add('space-post-editing');else article.className+=' space-post-editing';}
   const time=node('time',new Date(item.created_at).toLocaleString('zh-CN'));time.dateTime=item.created_at;const text=node('div');text.className='space-text md-rendered';text.replaceChildren(...renderMarkdown(document,item.body));article.append(time,text);if(item.edited_at)article.append(node('p','已编辑 · '+new Date(item.edited_at).toLocaleString('zh-CN')));if(item.moderation_hidden)article.append(node('p','这条动态已被店主隐藏，其他成员不可见。'));
   if(own){const editButton=node('button','编辑动态');editButton.type='button';editButton.onclick=()=>{

@@ -1,17 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import {readFileSync} from 'node:fs';
+import http from 'node:http';
+import {execFile, spawnSync} from 'node:child_process';
+import {promisify} from 'node:util';
+import {readFileSync, existsSync} from 'node:fs';
+import {join, extname} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {cleanSpace,cleanPost,memberId} from '../lib/space.mjs';
 import {applyFormat,renderMarkdown} from '../lib/space-md.mjs';
 import {exportOwnSpace,readSpaceUsage} from '../lib/space-export.mjs';
 import {avatarDisplay,fallbackAvatarDisplay} from '../lib/avatar.mjs';
+const execFileAsync=promisify(execFile);
 test('个人资料整理保留合法链接并去除空白',()=>{assert.deepEqual(cleanSpace({display_name:' member ',bio:' hello ',links:[{label:' Blog ',url:' https://example.invalid/ '}]}),{display_name:'member',bio:'hello',links:[{label:'Blog',url:'https://example.invalid/'}]});});
 test('拒绝脚本地址、登录凭据、过多链接和超长资料',()=>{for(const url of ['javascript:alert(1)','data:text/html,x','https://name:password@example.invalid/'])assert.throws(()=>cleanSpace({display_name:'name',links:[{label:'x',url}]}));for(const v of [{display_name:''},{display_name:'x'.repeat(41)},{display_name:'x',bio:'x'.repeat(601)},{display_name:'x',links:Array(7).fill({label:'x',url:'https://example.invalid/'})}])assert.throws(()=>cleanSpace(v));});
 test('动态长度和成员地址校验',()=>{assert.equal(cleanPost(' hello '),'hello');assert.throws(()=>cleanPost(' '));assert.throws(()=>cleanPost('x'.repeat(2001)));assert.equal(memberId('not-an-id'),null);assert.equal(memberId('00000000-0000-4000-8000-000000000001'),'00000000-0000-4000-8000-000000000001');});
 class El{
- constructor(){this.hidden=false;this.value='';this.children=[];this.style={};this.textContent='';this.className='';this.dataset={};this.attrs={};this.scrolled=false;this.focused=false;}
- append(...nodes){this.children.push(...nodes);}replaceChildren(...nodes){this.children=nodes;}setAttribute(k,v){this.attrs[k]=String(v);}click(){this.clicked=true;}remove(){this.removed=true;}focus(){this.focused=true;}scrollIntoView(){this.scrolled=true;}querySelectorAll(){return [];}
+ constructor(){this.hidden=false;this.value='';this._children=[];this.style={};this.textContent='';this.className='';this._dataset={};this.attrs={};this.scrolled=false;this.focused=false;}
+ get dataset(){return this._dataset;}
+ get children(){return this._children;}
+ append(...nodes){this._children.push(...nodes);}replaceChildren(...nodes){this._children=nodes;}setAttribute(k,v){this.attrs[k]=String(v);}click(){this.clicked=true;}remove(){this.removed=true;}focus(){this.focused=true;}scrollIntoView(){this.scrolled=true;}querySelectorAll(){return [];}
  get classList(){
   return{
    add:(...classes)=>{const set=new Set(this.className.split(/\s+/).filter(Boolean));classes.forEach(c=>set.add(c));this.className=[...set].join(' ');},
@@ -189,3 +197,109 @@ test('成员空间主页编辑：简介 0/600 实时字数统计、未保存修�
     f.get('space-form').oninput();
     assert.equal(f.get('space-dirty-badge').hidden, true);
 });
+
+test('真实浏览器渲染：成员空间有一条动态时正常渲染卡片，不触发只读属性 TypeError', async (t) => {
+    const chromeBin = ['google-chrome', 'chromium', 'chromium-browser'].find(bin => {
+        const res = spawnSync(bin, ['--version'], { stdio: 'ignore' });
+        return res.status === 0;
+    });
+    if (!chromeBin) {
+        t.skip('环境未安装 Chrome/Chromium，跳过真实浏览器测试');
+        return;
+    }
+
+    const rootDir = fileURLToPath(new URL('../', import.meta.url));
+    const mimeTypes = {
+        '.html': 'text/html; charset=utf-8',
+        '.js': 'application/javascript; charset=utf-8',
+        '.mjs': 'application/javascript; charset=utf-8',
+        '.css': 'text/css; charset=utf-8',
+        '.json': 'application/json; charset=utf-8',
+        '.png': 'image/png',
+    };
+    const mockSupabaseJs = `
+const uid = '00000000-0000-4000-8000-000000000001';
+const post = {
+    id: 'post-chrome-1',
+    user_id: uid,
+    body: '**真实浏览器**渲染测试',
+    archived: false,
+    created_at: '2026-12-09T00:00:00Z',
+    updated_at: '2026-12-09T00:00:00Z',
+    edited_at: null,
+    moderation_hidden: false,
+};
+const client = {
+    auth: {
+        getSession: async () => ({ data: { session: { user: { id: uid } } }, error: null }),
+        getUser: async () => ({ data: { user: { id: uid } }, error: null }),
+        onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+    },
+    rpc: async (name) => {
+        if (name === 'member_spaces') {
+            return { data: [{ user_id: uid, display_name: '真实浏览器测试成员', bio: '简介', links: [], updated_at: '2026-12-09T00:00:00Z' }], error: null };
+        }
+        return { data: [], error: null };
+    },
+    from: (table) => {
+        const q = {
+            select: () => q,
+            eq: () => q,
+            order: () => q,
+            range: () => q,
+            maybeSingle: () => q,
+            then: (resolve) => resolve(
+                table === 'space_posts'
+                    ? { count: 1, data: [post], error: null }
+                    : { count: 0, data: [], error: null }
+            ),
+        };
+        return q;
+    },
+};
+export function isConfigured() { return false; }
+export async function getSupabase() { return client; }
+`;
+    const server = http.createServer((req, res) => {
+        const reqPath = new URL(req.url, 'http://127.0.0.1').pathname;
+        if (reqPath === '/lib/supabase-client.js') {
+            res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+            res.end(mockSupabaseJs);
+            return;
+        }
+        if (reqPath === '/memo-config.js') {
+            res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+            res.end('window.LANMAO_MEMO_CONFIG={url:"https://example.supabase.co",anonKey:"mock-anon-key-1234567890",ownerUid:"owner"};');
+            return;
+        }
+        const rel = reqPath === '/' ? 'space.html' : reqPath.replace(/^\/+/, '');
+        const full = join(rootDir, rel);
+        if (!full.startsWith(rootDir) || !existsSync(full)) {
+            res.writeHead(404);
+            res.end('');
+            return;
+        }
+        res.writeHead(200, { 'Content-Type': mimeTypes[extname(full)] || 'application/octet-stream' });
+        res.end(readFileSync(full));
+    });
+
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+        const { port } = server.address();
+        const { stdout } = await execFileAsync(chromeBin, [
+            '--headless',
+            '--no-sandbox',
+            '--disable-gpu',
+            '--virtual-time-budget=3000',
+            '--dump-dom',
+            `http://127.0.0.1:${port}/space.html`,
+        ], { timeout: 15000 });
+        assert.match(stdout, /class="space-post"/, '真实浏览器应渲染出动态卡片');
+        assert.match(stdout, /data-post-id="post-chrome-1"/, '真实浏览器中卡片必须保留 data-post-id 属性');
+        assert.match(stdout, /<strong>真实浏览器<\/strong>/, '真实浏览器应正确渲染 Markdown 动态正文');
+        assert.doesNotMatch(stdout, /操作失败|个人空间暂不可用|TypeError/, '真实浏览器渲染一条动态时不能报错');
+    } finally {
+        server.close();
+    }
+});
+

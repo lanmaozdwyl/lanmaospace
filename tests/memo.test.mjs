@@ -134,12 +134,12 @@ test('下载链接不会被未保存提醒拦截，普通离站链接仍被阻�
     h.events.click({target:{closest:()=>a},preventDefault(){prevented=true;}});assert.equal(prevented,false);
     delete a.attrs.download;h.events.click({target:{closest:()=>a},preventDefault(){prevented=true;}});assert(prevented);
 });
-test('跨设备更新必须匹配密文版本，过期更新拒绝且不覆盖',async()=>{
+test('跨设备更新必须匹配短版本号，过期更新拒绝且不覆盖',async()=>{
     const h=context();const cipher=await core.seal(testKey,sample);const row={id:'n',user_id:'owner',...cipher,created_at:'2026',updated_at:'2026'};h.tables.memos.push(row);
     h.ctx.row={...row,note:sample};h.ctx.changed={...sample,body:'latest'};
     const updated=await h.run('writeNote(row,changed)');assert.notEqual(updated.ciphertext,cipher.ciphertext);
     await assert.rejects(h.run('writeNote(row,changed)'),/另一台设备/);
-    assert(h.calls.some(c=>c.action==='update'&&c.filters.some(([k])=>k==='ciphertext')));
+    assert(h.calls.some(c=>c.action==='update'&&c.filters.some(([k])=>k==='iv')&&!c.filters.some(([k])=>k==='ciphertext')));
     assert.equal((await core.open(testKey,h.tables.memos[0])).body,'latest');
 });
 test('回收站和置顶状态都在加密载荷中',async()=>{
@@ -603,4 +603,88 @@ test('读取待清理队列失败时明确提示记录已删除、文件待清�
     assert.equal(h.tables.memo_file_deletions.length, 0, 'online 事件应自动排空待清理队列');
     assert.deepEqual(h.storageRemoveCalls, [['owner/q1.bin'], ['owner/q2.bin']]);
 });
+
+test('长备忘录编辑、置顶与移入回收站时更新过滤条件不携带长密文，避免超过 16 KB URL 限制', async () => {
+    const h = context();
+    const longBody = '觉'.repeat(5000);
+    h.run('openEditor(null)');
+    h.get('note-title').value = '长文测试';
+    h.get('note-body').value = longBody;
+    await h.run('save()');
+
+    assert.equal(h.tables.memos.length, 1);
+    assert.ok(h.tables.memos[0].ciphertext.length > 18000, '5000 字备忘录密文应显著超过 16 KB');
+
+    // 1. 再次编辑长备忘录并保存
+    h.run('openEditor(notes[0])');
+    h.get('note-body').value = longBody + '（第二次修改）';
+    await h.run('save()');
+
+    // 2. 置顶与移入回收站同样走 writeNote 更新路径
+    await h.run('changeNote(notes[0], { pinned: true })');
+    await h.run('changeNote(notes[0], { trashedAt: "2026-12-09T00:00:00Z" })');
+
+    const updates = h.calls.filter(c => c.table === 'memos' && c.action === 'update');
+    assert.equal(updates.length, 3);
+    for (const call of updates) {
+        assert.equal(call.filters.some(([k]) => k === 'iv'), true, '更新条件必须校验短版本号 iv');
+        assert.equal(call.filters.some(([k]) => k === 'ciphertext'), false, '更新过滤条件不得携带整篇 ciphertext');
+        const queryLen = new URLSearchParams(call.filters.map(([k, v]) => [k, 'eq.' + v])).toString().length;
+        assert.ok(queryLen < 256, `更新查询串应短于 256 字节，实际 ${queryLen}`);
+    }
+
+    // 3. 过期旧快照依然会被版本号 CAS 拒绝
+    h.ctx.staleRow = { ...h.tables.memos[0], iv: 'stale-iv-version', note: h.run('notes[0].note') };
+    await assert.rejects(h.run('writeNote(staleRow, { ...staleRow.note, body: "覆盖" })'), /另一台设备/);
+});
+
+test('断网恢复时保存前发出的旧自动刷新晚返回，不得覆盖刚保存的新备忘录', async () => {
+    const h = context();
+    assert.equal(h.tables.memos.length, 0);
+
+    let releaseStaleSelect;
+    h.ctx.interceptFirstMemosSelect = new Promise(resolve => {
+        releaseStaleSelect = resolve;
+    });
+    h.run(`
+        const origFrom = client.from.bind(client);
+        let intercepted = false;
+        client.from = table => {
+            if (table === 'memos' && !intercepted) {
+                const q = origFrom(table);
+                const origThen = q.then.bind(q);
+                const origSelect = q.select.bind(q);
+                q.select = (...args) => {
+                    intercepted = true;
+                    const res = origSelect(...args);
+                    q.then = resolve => interceptFirstMemosSelect.then(() => resolve({ data: [], error: null }));
+                    return res;
+                };
+                return q;
+            }
+            return origFrom(table);
+        };
+    `);
+
+    // 1. 断网恢复触发自动 reload()，此时云端返回 0 条且卡在途中
+    const pendingOnline = h.events.online();
+
+    // 2. 在旧 reload() 返回之前，用户新建并保存 1 条备忘录
+    h.run('openEditor(null)');
+    h.get('note-title').value = '刚保存的备忘录';
+    h.get('note-body').value = '断网恢复期间新建内容';
+    await h.run('save()');
+    assert.equal(h.run('notes.length'), 1);
+    assert.equal(h.get('memo-list').children.length, 1);
+    assert.equal(h.get('memo-status').textContent, '已保存并同步。');
+
+    // 3. 保存前发出的旧 reload() 此时晚返回空数组：必须被忽略，不能清零列表或误报“最新内容已同步”
+    releaseStaleSelect();
+    await pendingOnline;
+    assert.equal(h.run('notes.length'), 1, '旧刷新返回后本地刚保存的备忘录不得消失');
+    assert.equal(h.run('notes[0].note.title'), '刚保存的备忘录');
+    assert.equal(h.get('memo-list').children.length, 1);
+    assert.equal(h.get('memo-status').textContent, '已保存并同步。');
+});
+
 

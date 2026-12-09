@@ -14,6 +14,7 @@ let syncSummary=null,syncProblem='';
 let uploadAttempts=new WeakMap();
 let creationAttempt=null;
 let pendingDeletionRetry=false;
+let stateVersion=0, reloadSeq=0;
 function assertActive() { if(!key || operationEpoch!==generation) throw Error('备忘录已锁定，操作已停止。'); }
 function show(id) { panels.forEach(p=>$(p).hidden=p!==id); }
 function status(text) { if(key) $('memo-status').textContent=text; }
@@ -143,7 +144,7 @@ function wipe() {
     clearEditor(); clearPreview(); clearBackup();
     $('memo-list').replaceChildren(); $('memo-empty').hidden=true; progress(null);
     $('memo-search').value=''; $('memo-usage').textContent=''; $('memo-status').textContent='';
-    syncSummary=null;syncProblem='';pendingDeletionRetry=false;$('memo-sync-status').textContent='';
+    syncSummary=null;syncProblem='';pendingDeletionRetry=false;stateVersion++;reloadSeq++;$('memo-sync-status').textContent='';
     const badge=$('memo-network-badge');if(badge)badge.hidden=true;
     $('backup-panel').hidden=true; $('memo-passphrase').value=''; $('memo-passphrase-confirm').value='';
 }
@@ -277,6 +278,7 @@ function updateUsage() {
   :'附件 '+size(files.reduce((n,f)=>n+f.size_bytes,0))+' · 闲置 10 分钟自动锁定';
 }
 function upsertLocalNote(savedRow) {
+ stateVersion++;
  const idx=notes.findIndex(r=>r.id===savedRow.id);
  if(idx>=0) notes[idx]=savedRow;
  else {
@@ -287,12 +289,14 @@ function upsertLocalNote(savedRow) {
  if(editing?.id===savedRow.id) editing=savedRow;
 }
 function upsertLocalFile(fileRow) {
+ stateVersion++;
  const idx=files.findIndex(f=>f.id===fileRow.id);
  if(idx>=0) files[idx]=fileRow;
  else files.push(fileRow);
  updateUsage();
 }
 function removeLocalNote(noteId) {
+ stateVersion++;
  const idx=notes.findIndex(r=>r.id===noteId);
  if(idx>=0) {
   notes.splice(idx,1);
@@ -303,6 +307,7 @@ function removeLocalNote(noteId) {
  updateUsage();
 }
 function removeLocalFile(fileId) {
+ stateVersion++;
  const before=files.length;
  files=files.filter(f=>f.id!==fileId);
  if(files.length!==before) updateUsage();
@@ -364,16 +369,23 @@ async function drainPendingFileDeletions(expectedCount=0) {
  return {ok:true,remaining:0};
 }
 async function reload() {
- const epoch=generation;let rawNotes;
+ const epoch=generation, seq=++reloadSeq, baseVersion=stateVersion;
+ const stale=()=>epoch!==generation||!key||seq!==reloadSeq||stateVersion!==baseVersion;
+ let rawNotes;
  $('memo-sync-status').textContent='正在读取本账号的云端内容…';
  try{rawNotes=await allRows('memos','id,ciphertext,iv,created_at,updated_at');}
- catch(e){if(epoch===generation&&key){syncProblem='云端正文读取失败，已有列表未清除。';syncStatus($('memo-list').children.length);}throw e;}
+ catch(e){
+  if(stale()){if(epoch===generation&&key)syncStatus($('memo-list').children.length);return {ok:true,remaining:0,stale:true};}
+  if(epoch===generation&&key){syncProblem='云端正文读取失败，已有列表未清除。';syncStatus($('memo-list').children.length);}
+  throw e;
+ }
+ if(stale()){if(epoch===generation&&key)syncStatus($('memo-list').children.length);return {ok:true,remaining:0,stale:true};}
  let rawFiles=[],fileError=false;
  try{rawFiles=await allRows('memo_files','id,note_id,file_path,name_ciphertext,name_iv,file_iv,mime_type,size_bytes');}
  catch{fileError=true;}
- if(epoch!==generation||!key)return;
+ if(stale()){if(epoch===generation&&key)syncStatus($('memo-list').children.length);return {ok:true,remaining:0,stale:true};}
  const result=await decodeListing(rawNotes,rawFiles);
- if(epoch!==generation||!key)return;
+ if(stale()){if(epoch===generation&&key)syncStatus($('memo-list').children.length);return {ok:true,remaining:0,stale:true};}
  notes=result.decodedNotes;files=result.decodedFiles;
  syncProblem='';syncSummary={total:rawNotes.length,unreadableNotes:result.unreadableNotes,unreadableFiles:result.unreadableFiles,fileError,at:Date.now()};
  updateUsage();
@@ -520,16 +532,20 @@ function renderPending() {
 async function writeNote(row,note) {
     assertActive();
     if(!row) return createNote(note);
-    const encrypted=await seal(key,normalizeNote(note));
+    const normalized=normalizeNote(note);
+    // 用短版本号（随机 IV + updated_at）做条件更新，避免把长正文密文塞进 PATCH URL 触发 16 KB 上限失败。
+    let encrypted=await seal(key,normalized);
+    if(encrypted.iv===row.iv) encrypted=await seal(key,normalized);
     assertActive();
-    const {data,error}=await client.from('memos')
+    let query=client.from('memos')
         .update({...encrypted,updated_at:new Date().toISOString()})
-        .eq('user_id',user.id).eq('id',row.id).eq('ciphertext',row.ciphertext).eq('iv',row.iv)
-        .select('id,ciphertext,iv,created_at,updated_at');
+        .eq('user_id',user.id).eq('id',row.id).eq('iv',row.iv);
+    if(row.updated_at) query=query.eq('updated_at',row.updated_at);
+    const {data,error}=await query.select('id,ciphertext,iv,created_at,updated_at');
     if(error) throw error;
     assertActive();
     if(isConflict(data)) { const e=Error('另一台设备已修改或删除此条，当前草稿未覆盖远程内容。'); e.conflict=true; throw e; }
-    return {...data[0],note:normalizeNote(note)};
+    return {...data[0],note:normalized};
 }
 async function createNote(note) {
     // 固定 ID / 密文直到创建结果得到确认。丢失响应时重试不能生成新行。
@@ -828,9 +844,13 @@ if(typeof window!=='undefined'){
         updateNetworkBadge(true,'网络已恢复，正在同步云端…');
         if(key&&!busy&&!dirty()){
             try{
-                await reload();
-                updateNetworkBadge(true,'网络已恢复，云端内容已同步',3500);
-                status('网络已恢复，最新内容已同步。');
+                const res=await reload();
+                if(!res?.stale){
+                    updateNetworkBadge(true,'网络已恢复，云端内容已同步',3500);
+                    status('网络已恢复，最新内容已同步。');
+                }else{
+                    updateNetworkBadge(true,'网络连接已恢复',3500);
+                }
             }catch{
                 updateNetworkBadge(true,'网络已恢复，但同步未成功，可点击“同步云端”重试');
             }

@@ -83,14 +83,17 @@ class El {
     }
 }
 
-function fixture({ messages, likeState, likeError = null, setLikeError = null, session = { user: { id: 'guest' } }, reduceMotion = false, deferLike = false, submitError = null, submitResult = null, deferSupabase = false, deferList = false, supabaseError = null, seedDraft = null }) {
+function fixture({ messages, likeState, likeError = null, setLikeError = null, session = { user: { id: 'guest' } }, reduceMotion = false, deferLike = false, submitError = null, submitResult = null, deferSupabase = false, deferList = false, deferSubmit = false, supabaseError = null, seedDraft = null, seedStore = null }) {
     const ids = {};
     const calls = [];
     const animateCount = { value: 0 };
+    const authListeners = [];
+    let currentSession = session;
     let resolveDeferredLike = null;
     let resolveDeferredSupabase = null;
     let rejectDeferredSupabase = null;
     let resolveDeferredList = null;
+    let resolveDeferredSubmit = null;
     const make = tag => { const el = new El(tag); return el; };
     const list = make('div');
     const status = make('p');
@@ -113,7 +116,13 @@ function fixture({ messages, likeState, likeError = null, setLikeError = null, s
     ids.messageForm.querySelector = sel => sel === 'button[type="submit"]' ? submitBtn : null;
 
     const client = {
-        auth: { getSession: async () => ({ data: { session } }) },
+        auth: {
+            getSession: async () => ({ data: { session: currentSession } }),
+            onAuthStateChange: fn => {
+                authListeners.push(fn);
+                return { data: { subscription: { unsubscribe() {} } } };
+            },
+        },
         // 回退查表用的链式 builder：只有 guestbook_public_list 不可用时才会走到这里。
         from: () => {
             const builder = { eq: () => builder, order: () => builder, limit: () => builder };
@@ -150,6 +159,9 @@ function fixture({ messages, likeState, likeError = null, setLikeError = null, s
                 return { data: args.p_liked ? [{ like_count: 1, liked_by_me: true }] : [{ like_count: 0, liked_by_me: false }] };
             }
             if (name === 'guestbook_submit') {
+                if (deferSubmit) {
+                    await new Promise(resolve => { resolveDeferredSubmit = resolve; });
+                }
                 const err = typeof submitError === 'function' ? submitError(args) : submitError;
                 if (err) return { data: null, error: err };
                 const res = typeof submitResult === 'function' ? submitResult(args) : submitResult;
@@ -159,8 +171,14 @@ function fixture({ messages, likeState, likeError = null, setLikeError = null, s
         }
     };
     const store = new Map();
+    if (seedStore) {
+        for (const [k, v] of Object.entries(seedStore)) {
+            store.set(k, typeof v === 'string' ? v : JSON.stringify(v));
+        }
+    }
     if (seedDraft) {
-        store.set('lanmao_guestbook_draft_v1', typeof seedDraft === 'string' ? seedDraft : JSON.stringify(seedDraft));
+        const uid = currentSession?.user?.id || 'guest';
+        store.set(`lanmao_guestbook_draft_v1:account:${encodeURIComponent(uid)}`, typeof seedDraft === 'string' ? seedDraft : JSON.stringify(seedDraft));
     }
     const logs = [];
     const ctx = vm.createContext({
@@ -216,6 +234,11 @@ function fixture({ messages, likeState, likeError = null, setLikeError = null, s
         resolveSupabase: () => { deferSupabase = false; resolveDeferredSupabase?.(); },
         rejectSupabase: err => rejectDeferredSupabase?.(err),
         resolveList: data => { deferList = false; resolveDeferredList?.(data); },
+        resolveSubmit: () => { deferSubmit = false; resolveDeferredSubmit?.(); },
+        triggerAuth: (event, nextSession) => {
+            currentSession = nextSession;
+            for (const fn of authListeners) fn(event, nextSession);
+        },
     };
 }
 
@@ -352,7 +375,7 @@ test('留言提交失败后重试复用同一提交编号，成功后清空并�
     assert.equal(submitCalls.length, 2);
     assert.equal(submitCalls[1].args.p_client_submission_id, firstCall.args.p_client_submission_id, '同一份草稿重试必须沿用同一个提交编号');
     assert.match(f.status.textContent, /留言已提交/);
-    assert.equal(f.store.has('lanmao_guestbook_draft_v1'), false, '提交成功后必须清除草稿及编号');
+    assert.equal(f.store.has('lanmao_guestbook_draft_v1:account:guest'), false, '提交成功后必须清除草稿及编号');
 
     // 下一条新留言必须分配新编号（跳过 10s 节流仅用于测试验证）
     f.ctx.Date = { now: () => 9999999999999 };
@@ -408,7 +431,7 @@ test('修改留言后重试分配新提交编号，不沿用旧编号丢掉新�
     // 用户修改留言文字并触发 input 后再次发送：必须建新编号，不能误命中旧编号并清空新稿
     f.ids.message.value = '修改后的新版留言';
     await f.ids.message.fire('input');
-    const draftAfterEdit = JSON.parse(f.store.get('lanmao_guestbook_draft_v1'));
+    const draftAfterEdit = JSON.parse(f.store.get('lanmao_guestbook_draft_v1:account:guest'));
     assert.equal(draftAfterEdit.submissionId, undefined, '编辑后草稿不应继续绑定旧提交编号');
 
     await f.ids.messageForm.fire('submit', { preventDefault() {} });
@@ -430,7 +453,7 @@ test('修改留言后重试分配新提交编号，不沿用旧编号丢掉新�
     const allCalls = f.calls.filter(c => c.name === 'guestbook_submit');
     assert.equal(allCalls.length, 3);
     assert.equal(allCalls[2].args.p_client_submission_id, id2, '修改后未再变更的重试必须沿用新编号');
-    assert.equal(f.store.has('lanmao_guestbook_draft_v1'), false);
+    assert.equal(f.store.has('lanmao_guestbook_draft_v1:account:guest'), false);
 
     // 刷新恢复草稿场景：未修改直接发送沿用原编号，修改昵称/邮箱/正文后即换新编号
     const seededId = '11111111-2222-4333-8444-555555555555';
@@ -438,6 +461,7 @@ test('修改留言后重试分配新提交编号，不沿用旧编号丢掉新�
         messages: MESSAGE,
         likeState: [],
         seedDraft: {
+            userId: 'guest',
             name: '小蓝',
             email: 'a@example.invalid',
             message: '待恢复草稿',
@@ -456,6 +480,7 @@ test('修改留言后重试分配新提交编号，不沿用旧编号丢掉新�
         messages: MESSAGE,
         likeState: [],
         seedDraft: {
+            userId: 'guest',
             name: '小蓝',
             email: 'a@example.invalid',
             message: '待恢复草稿',
@@ -484,19 +509,20 @@ test('弱网下页面刚打开即提交留言不刷新页面，加载期间保�
     assert.equal(fEarly.calls.length, 0, '初始化未完成前不应发出 RPC 请求');
     assert.equal(fEarly.ids.name.value, '早起访客');
     assert.equal(fEarly.ids.message.value, '刚打开页面就发留言');
-    assert.equal(fEarly.store.has('lanmao_guestbook_draft_v1'), true, '加载期间点击发送必须保留草稿');
+    assert.equal(fEarly.store.has('lanmao_guestbook_draft_v1'), false, '未确认登录身份前不得写入无归属草稿键');
     assert.match(fEarly.status.textContent, /加载.*稍候/);
 
-    // 初始化完成后提示已就绪，再次提交成功
+    // 初始化完成后确认身份并把早先输入落盘到本人草稿键，提示已就绪，再次提交成功
     fEarly.resolveSupabase();
     await new Promise(resolve => setImmediate(resolve));
     await new Promise(resolve => setImmediate(resolve));
     assert.match(fEarly.status.textContent, /已就绪/);
+    assert.equal(fEarly.store.has('lanmao_guestbook_draft_v1:account:guest'), true, '身份确认后应保存到本人草稿键');
 
     await fEarly.ids.messageForm.fire('submit', { preventDefault() {} });
     assert.equal(fEarly.calls.filter(c => c.name === 'guestbook_submit').length, 1);
     assert.match(fEarly.status.textContent, /留言已提交/);
-    assert.equal(fEarly.store.has('lanmao_guestbook_draft_v1'), false);
+    assert.equal(fEarly.store.has('lanmao_guestbook_draft_v1:account:guest'), false);
 
     // 2) getSupabase() 已就绪但留言列表仍在加载：提交表单无需等列表加载完成
     const fSlowList = fixture({ messages: MESSAGE, likeState: [], deferList: true });
@@ -526,7 +552,7 @@ test('弱网下页面刚打开即提交留言不刷新页面，加载期间保�
     await fRecover.ids.messageForm.fire('submit', { preventDefault() { recoverPrevented = true; } });
     assert.equal(recoverPrevented, true, '初始化失败后点击发送仍须阻止页面刷新');
     assert.equal(fRecover.ids.guestbookRetryBtn.hidden, false);
-    assert.equal(fRecover.store.has('lanmao_guestbook_draft_v1'), true);
+    assert.equal(fRecover.ids.message.value, '断网恢复后提交', '失败后表单草稿正文必须保留');
 
     failInit = false;
     let retrySubmit;
@@ -538,4 +564,101 @@ test('弱网下页面刚打开即提交留言不刷新页面，加载期间保�
     assert.equal(fRecover.calls.filter(c => c.name === 'guestbook_submit').length, 1);
     assert.match(fRecover.status.textContent, /留言已提交/);
 });
+
+test('共用浏览器按账号隔离留言草稿：退出清空、切号不串草稿且不自动恢复无归属旧草稿', async () => {
+    // 模拟同一浏览器残留旧版无归属草稿 + A 的草稿，B 登录时绝不能看到任何别人的草稿
+    const seedStore = {
+        lanmao_guestbook_draft_v1: { name: '无归属旧访客', email: 'old@example.invalid', message: '旧无归属草稿' },
+        'lanmao_guestbook_draft_v1:account:user-a': {
+            userId: 'user-a',
+            name: '用户A',
+            email: 'a@example.invalid',
+            message: 'A未发送的秘密草稿',
+        },
+    };
+
+    const fB = await boot({
+        messages: MESSAGE,
+        likeState: [],
+        session: { user: { id: 'user-b' } },
+        seedStore,
+    });
+    assert.equal(fB.ids.name.value, '', 'B 登录后不得填入 A 或旧无归属的昵称');
+    assert.equal(fB.ids.email.value, '', 'B 登录后不得填入 A 或旧无归属的邮箱');
+    assert.equal(fB.ids.message.value, '', 'B 登录后不得填入 A 或旧无归属的正文');
+
+    // B 写了自己的草稿后触发退出登录：页面可见输入必须立即清零
+    fB.ids.name.value = '用户B';
+    fB.ids.message.value = 'B自己的草稿';
+    await fB.ids.message.fire('input');
+    assert.equal(fB.store.has('lanmao_guestbook_draft_v1:account:user-b'), true);
+
+    fB.triggerAuth('SIGNED_OUT', null);
+    assert.equal(fB.ids.name.value, '', '退出登录后必须清空表单昵称');
+    assert.equal(fB.ids.message.value, '', '退出登录后必须清空表单正文');
+
+    // 同页面切回用户 A 登录：只恢复 A 自己的草稿，且在未登录确认前不会提前恢复
+    fB.triggerAuth('SIGNED_IN', { user: { id: 'user-a' } });
+    assert.equal(fB.ids.name.value, '用户A');
+    assert.equal(fB.ids.email.value, 'a@example.invalid');
+    assert.equal(fB.ids.message.value, 'A未发送的秘密草稿');
+
+    // 另一场景：未登录打开页面再登录为 B，只保持空白而不展示 A 或无归属草稿；再切换到 A 则恢复 A 的草稿
+    const fAnonThenB = await boot({
+        messages: MESSAGE,
+        likeState: [],
+        session: null,
+        seedStore,
+    });
+    assert.equal(fAnonThenB.ids.message.value, '');
+    fAnonThenB.triggerAuth('SIGNED_IN', { user: { id: 'user-b' } });
+    assert.equal(fAnonThenB.ids.name.value, '');
+    assert.equal(fAnonThenB.ids.message.value, '');
+    fAnonThenB.triggerAuth('SIGNED_IN', { user: { id: 'user-a' } });
+    assert.equal(fAnonThenB.ids.name.value, '用户A');
+    assert.equal(fAnonThenB.ids.message.value, 'A未发送的秘密草稿');
+});
+
+test('慢网发送第一条留言期间继续打字，收到成功回执时不误清第二条新草稿并分配新编号', async () => {
+    const f = await boot({
+        messages: MESSAGE,
+        likeState: [],
+        session: { user: { id: 'user-slow' } },
+        deferSubmit: true,
+    });
+    f.ids.name.value = '小蓝';
+    f.ids.message.value = '第一条慢网留言';
+    const firstSubmit = f.ids.messageForm.fire('submit', { preventDefault() {} });
+    await new Promise(resolve => setImmediate(resolve));
+
+    // 等待第一条响应期间，用户继续在输入框写了第二条内容
+    f.ids.message.value = '等待期间新写的第二条留言';
+    await f.ids.message.fire('input');
+
+    // 第一条终于返回成功：绝不能清空用户正在写的新文字与对应本地草稿
+    f.resolveSubmit();
+    await firstSubmit;
+
+    assert.equal(f.ids.name.value, '小蓝', '提交完成后不得把新编辑中的昵称清空');
+    assert.equal(f.ids.message.value, '等待期间新写的第二条留言', '等待期间新输入的内容必须保留');
+    const saved = JSON.parse(f.store.get('lanmao_guestbook_draft_v1:account:user-slow'));
+    assert.equal(saved.message, '等待期间新写的第二条留言', '本地草稿也必须继续保留新内容');
+    assert.match(f.status.textContent, /新输入的内容已为你保留/);
+
+    // 紧接着发送第二条（跳过 10s 节流），必须用全新 submissionId 发送第二条文字
+    f.ctx.Date = { now: () => 9999999999999 };
+    const secondSubmit = f.ids.messageForm.fire('submit', { preventDefault() {} });
+    await new Promise(resolve => setImmediate(resolve));
+    f.resolveSubmit();
+    await secondSubmit;
+
+    const calls = f.calls.filter(c => c.name === 'guestbook_submit');
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].args.p_message, '第一条慢网留言');
+    assert.equal(calls[1].args.p_message, '等待期间新写的第二条留言');
+    assert.notEqual(calls[1].args.p_client_submission_id, calls[0].args.p_client_submission_id);
+    assert.equal(f.ids.message.value, '', '第二条期间未再改动，成功后应正常清空表单');
+    assert.equal(f.store.has('lanmao_guestbook_draft_v1:account:user-slow'), false);
+});
+
 

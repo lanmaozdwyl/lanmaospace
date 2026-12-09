@@ -1,3 +1,4 @@
+import vm from 'node:vm';
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
 import{validateNewPassword,currentAccount,sendAccountReset,signOutEverywhere}from'../lib/account-security.mjs';
 test('新密码至少8位且同时有英文字母和数字，不强制大小写或符号',()=>{assert(validateNewPassword('abc1234'));assert(validateNewPassword('abcdefgh'));assert(validateNewPassword('12345678'));assert.equal(validateNewPassword('abc12345'),null);assert.equal(validateNewPassword('ABC12345'),null);assert.equal(validateNewPassword('my independent phrase 1'),null);assert(validateNewPassword('a1'+'x'.repeat(127)));});
@@ -41,3 +42,95 @@ test('账号安全：当前登录邮箱明示、发信目标指示、脱敏切�
  assert(spaceCss.includes('.account-mask-btn'),'space.css 必须包含脱敏切换按钮样式');
  assert(spaceCss.includes('body[data-theme="dark"] .account-identity-card'),'必须支持深色主题');
 });
+
+test('账号页申请重置密码后离页再后退恢复：保留到期时间，未到期重算秒数，已到期恢复按钮可点', async () => {
+ let now = 1_700_000_000_000;
+ const storage = new Map();
+ const elements = new Map();
+ const makeEl = (id) => ({
+  id,
+  disabled: false,
+  hidden: false,
+  textContent: id === 'account-reset-password' ? '发送修改密码邮件' : '',
+  replaceChildren() {},
+  setAttribute() {},
+ });
+ for (const id of [
+  'account-reset-password',
+  'account-signout-all',
+  'account-reset-status',
+  'account-signout-status',
+  'account-actions',
+  'account-status',
+  'account-user-id',
+  'account-email',
+  'account-reset-email-preview',
+  'account-mask-icon',
+  'account-toggle-mask',
+ ]) {
+  elements.set(id, makeEl(id));
+ }
+ const windowEvents = {};
+ const documentEvents = {};
+ const ctx = vm.createContext({
+  Number,
+  Math,
+  Date: { now: () => now },
+  location: { origin: 'https://lanmaospace.pages.dev', replace() {} },
+  localStorage: {
+   getItem: k => (storage.has(k) ? storage.get(k) : null),
+   setItem: (k, v) => storage.set(k, String(v)),
+   removeItem: k => storage.delete(k),
+  },
+  window: {
+   addEventListener: (type, fn) => { windowEvents[type] = fn; },
+   location: { origin: 'https://lanmaospace.pages.dev', replace() {} },
+   confirm: () => true,
+  },
+  document: {
+   hidden: false,
+   getElementById: id => elements.get(id) ?? null,
+   addEventListener: (type, fn) => { documentEvents[type] = fn; },
+  },
+  setInterval: () => 1,
+  clearInterval: () => {},
+  getSupabase: async () => ({ auth: { onAuthStateChange() {} } }),
+  currentAccount: async () => ({ id: 'user-12345678', email: 'test@example.com' }),
+  sendAccountReset: async () => ({}),
+  signOutEverywhere: async () => ({}),
+ });
+
+ const js = readFileSync(new URL('../account.js', import.meta.url), 'utf8')
+  .replace(/^import .*$/gm, '')
+  .replace(/\ninit\(\);\s*$/, '\n');
+ vm.runInContext(js, ctx);
+ await vm.runInContext('init()', ctx);
+
+ const btn = elements.get('account-reset-password');
+ const cooldownKey = 'lanmao_account_reset_cooldown_user-12345678';
+
+ // 1. 发送重置邮件后开始 60 秒冷却
+ await btn.onclick();
+ assert.equal(btn.disabled, true);
+ assert.equal(btn.textContent, '60 秒后可重新发送');
+ assert.equal(storage.has(cooldownKey), true);
+
+ // 2. 立即离开页面：保留到期时间，不清掉 localStorage 冷却键
+ windowEvents.pagehide();
+ assert.equal(storage.has(cooldownKey), true);
+
+ // 3. 25 秒后退回页面：按当前时间重算剩余秒数
+ now += 25_000;
+ windowEvents.pageshow();
+ assert.equal(btn.disabled, true);
+ assert.equal(btn.textContent, '35 秒后可重新发送');
+
+ // 4. 再次离开并在到期后返回：按钮恢复可点击并清掉过期键
+ windowEvents.pagehide();
+ now += 40_000;
+ windowEvents.pageshow();
+ assert.equal(btn.disabled, false);
+ assert.equal(btn.textContent, '发送修改密码邮件');
+ assert.equal(storage.has(cooldownKey), false);
+});
+
