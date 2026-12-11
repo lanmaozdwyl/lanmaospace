@@ -267,27 +267,41 @@ async function resetAvatar() {
 
 // 保存/恢复后顺手刷新本页页头的头像占位，不用整页刷新。
 function refreshHeaderAvatar() {
-    const slot = document.querySelector("[data-header-avatar]");
-    if (!slot) return;
-    const display = avatarDisplay(currentProfile);
-    slot.replaceChildren();
-    if (!display) {
-        const fallback = document.createElement("span");
-        fallback.textContent = "👤";
-        slot.append(fallback);
-        return;
-    }
-    if (display.type === "image") {
-        const img = document.createElement("img");
-        img.src = avatarPublicUrl(supabase, display.path);
-        img.alt = "";
-        slot.append(img);
-        return;
-    }
-    slot.style.background = display.color;
-    const emoji = document.createElement("span");
-    emoji.textContent = display.emoji;
-    slot.append(emoji);
+    try {
+        if (window.top?.location?.origin === window.location.origin) {
+            window.top.__lanmaoAvatarCache = null;
+        }
+    } catch {}
+    const renderIntoSlot = (slot) => {
+        if (!slot) return;
+        const display = avatarDisplay(currentProfile);
+        slot.replaceChildren();
+        if (!display) {
+            slot.style.background = "";
+            const fallback = document.createElement("span");
+            fallback.textContent = "👤";
+            slot.append(fallback);
+            return;
+        }
+        if (display.type === "image") {
+            slot.style.background = "";
+            const img = document.createElement("img");
+            img.src = avatarPublicUrl(supabase, display.path);
+            img.alt = "";
+            slot.append(img);
+            return;
+        }
+        slot.style.background = display.color;
+        const emoji = document.createElement("span");
+        emoji.textContent = display.emoji;
+        slot.append(emoji);
+    };
+    renderIntoSlot(document.querySelector("[data-header-avatar]"));
+    try {
+        if (window.top && window.top !== window && window.top.location?.origin === window.location.origin) {
+            renderIntoSlot(window.top.document.querySelector("[data-header-avatar]"));
+        }
+    } catch {}
 }
 
 async function init() {

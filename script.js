@@ -28,6 +28,10 @@ window.matchMedia('(max-width: 768px)').addEventListener('change', () => setMenu
 
 let scrollFrame = 0;
 function updateScrollState() {
+    if (document.documentElement?.dataset?.shellActive) {
+        scrollFrame = 0;
+        return;
+    }
     const y = window.scrollY;
     navbar.classList.toggle('scrolled', y > 50);
     backToTop.classList.toggle('visible', y > 400);
@@ -273,6 +277,8 @@ if ('IntersectionObserver' in window) {
                         window.open(target.url, '_blank', 'noopener,noreferrer');
                     } else if (target.url.startsWith('#')) {
                         location.hash = target.url;
+                    } else if (typeof window.__lanmaoShellNavigate === 'function' && window.__lanmaoShellNavigate(target.url)) {
+                        // 由常驻 App Shell 接管零刷新切换
                     } else {
                         location.href = target.url;
                     }

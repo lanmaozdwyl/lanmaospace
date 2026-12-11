@@ -6374,8 +6374,63 @@
                 document.body.append(dialog);dialog.showModal();
             }));
         }
+        // 暴露宿主外壳直达切书/跳划线接口（保活复用无需重载页面）
+        window.__lanmaoOpenReaderTarget = function (searchStr) {
+            if (!readerSessionActive) return false;
+            try {
+                const params = new URLSearchParams(searchStr || '');
+                if (params.get('sample') === '1') return false;
+                const reqBook = params.get('book');
+                const reqView = params.get('view');
+                const reqChap = params.get('chapter');
+                const reqPage = params.get('page');
+                const reqHighlight = params.get('highlight');
+                if (reqBook && state.books[reqBook]) {
+                    const bookProg = loadBookProgress(reqBook);
+                    let targetChap = (bookProg && typeof bookProg.chapterIndex === 'number') ? bookProg.chapterIndex : 0;
+                    let targetPg = (bookProg && typeof bookProg.page === 'number') ? bookProg.page : 1;
+                    if (reqChap !== null) {
+                        const parsedC = parseInt(reqChap, 10);
+                        if (!isNaN(parsedC)) targetChap = Math.max(0, parsedC);
+                    }
+                    if (reqPage !== null) {
+                        const parsedP = parseInt(reqPage, 10);
+                        if (!isNaN(parsedP)) targetPg = Math.max(1, parsedP);
+                    }
+                    switchView('reader', reqBook, targetChap, targetPg, true);
+                    if (reqHighlight) {
+                        wantedMark = reqHighlight;
+                        locateInitialMark();
+                    }
+                    return true;
+                }
+                if (reqView === 'read') {
+                    const saved = loadSavedProgress();
+                    const targetBook = (saved && saved.bookId && state.books[saved.bookId]) ? saved.bookId : 'prince';
+                    const bookProg = loadBookProgress(targetBook);
+                    const targetChap = (bookProg && typeof bookProg.chapterIndex === 'number') ? bookProg.chapterIndex : ((saved && saved.chapterIndex) || 0);
+                    const targetPg = (bookProg && typeof bookProg.page === 'number') ? bookProg.page : ((saved && saved.page) || 1);
+                    switchView('reader', targetBook, targetChap, targetPg, true);
+                    return true;
+                }
+                return false;
+            } catch (_) {
+                return false;
+            }
+        };
+
         // 默认将控制栏隐藏，营造微信读书纯净沉浸感
         hideMenu();
+    }
+
+    function replaceTopLocation(url) {
+        try {
+            if (window.top && window.top !== window && window.top.location?.origin === window.location.origin) {
+                window.top.location.replace(url);
+                return;
+            }
+        } catch (_) {}
+        window.location.replace(url);
     }
 
     async function startReader() {
@@ -6388,8 +6443,14 @@
             const {data, error} = await client.auth.getSession();
             if (error) throw error;
             if (!data?.session?.user?.id) {
-                const next = window.location.pathname + window.location.search + window.location.hash;
-                window.location.replace('/login.html?next=' + encodeURIComponent(next));
+                let loc = window.location;
+                try {
+                    if (window.top && window.top !== window && window.top.location?.origin === window.location.origin) {
+                        loc = window.top.location;
+                    }
+                } catch (_) {}
+                const next = loc.pathname + loc.search + loc.hash;
+                replaceTopLocation('/login.html?next=' + encodeURIComponent(next));
                 return;
             }
             readerUserId = data.session.user.id;
@@ -6400,7 +6461,7 @@
                 readerSessionActive = false;
                 document.querySelector('dialog.review-editor')?.close();
                 showReader(false);
-                if (signOut) window.location.replace('/login.html');
+                if (signOut) replaceTopLocation('/login.html');
                 else window.location.reload();
             }
             client.auth.onAuthStateChange((event, session) => {

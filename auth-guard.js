@@ -11,10 +11,24 @@ import { avatarDisplay, avatarPublicUrl, fetchProfile } from './lib/avatar.mjs';
 import {bindSignOut} from './lib/signout.mjs';
 
 function loginUrl() {
-    const next = encodeURIComponent(
-        window.location.pathname + window.location.search + window.location.hash
-    );
+    let loc = window.location;
+    try {
+        if (window.top && window.top !== window && window.top.location?.origin === window.location.origin) {
+            loc = window.top.location;
+        }
+    } catch {}
+    const next = encodeURIComponent(loc.pathname + loc.search + loc.hash);
     return `/login.html?next=${next}`;
+}
+
+function replaceTopLocation(path) {
+    try {
+        if (window.top && window.top !== window && window.top.location?.origin === window.location.origin) {
+            window.top.location.replace(path);
+            return;
+        }
+    } catch {}
+    window.location.replace(path);
 }
 
 async function guard() {
@@ -31,10 +45,15 @@ async function guard() {
         const { data, error } = await supabase.auth.getSession();
         if (error) throw error;
         if (!data.session) {
-            window.location.replace(loginUrl());
+            replaceTopLocation(loginUrl());
             return;
         }
         sessionUserId = data.session.user.id;
+        try {
+            if (window.top?.location?.origin === window.location.origin) {
+                window.top.__lanmaoAuthedUserId = sessionUserId;
+            }
+        } catch {}
     } catch (error) {
         console.error(error);
         return;
@@ -42,14 +61,14 @@ async function guard() {
 
     // 已登录：在别的标签页退出时，本页也回到登录页。
     supabase.auth.onAuthStateChange((event) => {
-        if (event === "SIGNED_OUT") window.location.replace("/login.html");
+        if (event === "SIGNED_OUT") replaceTopLocation("/login.html");
     });
 
     // 已登录：把本人头像填进导航占位（data-header-avatar）；没头像或表还没建好时保持默认 👤。
     fillHeaderAvatar(supabase, sessionUserId).catch((error) => console.error(error));
 
     bindSignOut(supabase,document,{
-        navigate:path=>window.location.replace(path),
+        navigate:path=>replaceTopLocation(path),
         onFailure:text=>window.alert(text),
     });
 
@@ -58,14 +77,29 @@ async function guard() {
 async function fillHeaderAvatar(client, userId) {
     const slot = document.querySelector("[data-header-avatar]");
     if (!slot) return;
-    let profile = null;
+    let display = null;
+    let topWin = null;
     try {
-        profile = await fetchProfile(client, userId);
-    } catch {
-        return;
+        if (window.top?.location?.origin === window.location.origin) {
+            topWin = window.top;
+            if (topWin.__lanmaoAvatarCache?.userId === userId) {
+                display = topWin.__lanmaoAvatarCache.display;
+            }
+        }
+    } catch {}
+    if (!display) {
+        let profile = null;
+        try {
+            profile = await fetchProfile(client, userId);
+        } catch {
+            return;
+        }
+        display = avatarDisplay(profile);
+        if (!display) return;
+        try {
+            if (topWin) topWin.__lanmaoAvatarCache = { userId, display };
+        } catch {}
     }
-    const display = avatarDisplay(profile);
-    if (!display) return;
     slot.replaceChildren();
     if (display.type === "image") {
         const img = document.createElement("img");

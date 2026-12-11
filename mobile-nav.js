@@ -26,11 +26,14 @@ function updateDock(overrideFocus=null){
  }
 }
 window.addEventListener?.('hashchange',()=>updateDock());
+window.addEventListener?.('popstate',()=>updateDock());
+window.addEventListener?.('lanmao-route-change',()=>updateDock());
 if(typeof IntersectionObserver==='function'){
  try{
   const focusSec=document.getElementById('focus');
   if(focusSec&&['/','/index','/index.html'].includes(location.pathname)){
    const obs=new IntersectionObserver((entries)=>{
+    if(!['/','/index','/index.html'].includes(location.pathname))return;
     for(const e of entries){
      if(e.isIntersecting&&e.intersectionRatio>=0.35)updateDock(true);
      else if(!e.isIntersecting)updateDock(false);
@@ -54,6 +57,7 @@ const signout=action('退出当前登录',()=>sheet.close());signout.setAttribut
 more.addEventListener('click',()=>{sheet.showModal();more.setAttribute('aria-expanded','true');});close.addEventListener('click',()=>sheet.close());sheet.addEventListener('close',()=>{more.setAttribute('aria-expanded','false');if(!document.querySelector('dialog[open]'))more.focus({preventScroll:true});});
 sheet.addEventListener('click',e=>{if(e.target===sheet){const r=sheet.getBoundingClientRect();if(e.clientY<r.top||e.clientX<r.left||e.clientX>r.right)sheet.close();}});
 document.body.append(nav,sheet);document.body.classList.add('mobile-enabled');
+if(typeof navigator!=='undefined'&&/LanmaoAndroidApp\//.test(navigator.userAgent||'')){document.documentElement?.classList?.add('lanmao-native-tabs');document.body?.classList?.add('lanmao-native-tabs');}
 const media=matchMedia('(max-width: 820px)');media.addEventListener('change',()=>{if(!media.matches&&sheet.open)sheet.close();});
 let fullHeight=window.visualViewport?.height||window.innerHeight;
 function keyboard(){const focused=document.activeElement,editing=focused?.matches('textarea,input:not([type=checkbox]):not([type=radio]):not([type=file]),[contenteditable=true]');const h=window.visualViewport?.height||innerHeight;if(!editing)fullHeight=h;document.body.classList.toggle('mobile-keyboard',!!editing&&fullHeight-h>140);}

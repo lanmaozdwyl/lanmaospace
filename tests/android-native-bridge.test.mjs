@@ -213,8 +213,8 @@ test('Android 清单、原生类、构建脚本与 CI 工作流具备全部 v1.2
     assert.ok(mainActivity.includes('download.js'));
     assert.ok(mainActivity.includes('btn-back-shelf'));
     const onCreateBody = mainActivity.slice(mainActivity.indexOf('protected void onCreate('));
-    assert.ok(onCreateBody.indexOf('setContentView(webView)') !== -1);
-    assert.ok(onCreateBody.indexOf('applySystemBars(') > onCreateBody.indexOf('setContentView(webView)'), 'onCreate 必须先 setContentView 再调用 applySystemBars，防止 Android 11-14 OEM 空指针闪退');
+    assert.ok(onCreateBody.indexOf('setContentView(rootLayout)') !== -1);
+    assert.ok(onCreateBody.indexOf('applySystemBars(') > onCreateBody.indexOf('setContentView(rootLayout)'), 'onCreate 必须先 setContentView(rootLayout) 再调用 applySystemBars，防止 Android 11-14 OEM 空指针闪退');
     assert.ok(mainActivity.includes('class Api30'), 'WindowInsetsController 必须隔离在 Api30 内部类以兼容旧 ART 验证器');
     assert.ok(mainActivity.includes('installCrashRecorder') && mainActivity.includes('showLastCrashIfAny'), '必须包含本地异常日志采集与查看弹窗');
     assert.match(mainActivity, /ServiceWorkerControllerCompat[\s\S]*catch\s*\(Throwable/, 'ServiceWorkerControllerCompat 初始化必须捕获 Throwable 兜底');
@@ -243,7 +243,7 @@ test('Android 清单、原生类、构建脚本与 CI 工作流具备全部 v1.2
 
     const workflow = read('.github/workflows/build-apk.yml');
     assert.ok(workflow.includes('scripts/sync-android-web.mjs'));
-    assert.ok(workflow.includes('v1.2.'));
+    assert.ok(workflow.includes('v1.3.'));
 });
 
 test('网站专注钟与伴读引擎暴露原生桥接事件并监听通知栏暂停指令', () => {
@@ -277,4 +277,133 @@ test('网站专注钟与伴读引擎暴露原生桥接事件并监听通知栏�
     const mainActivity = read('android/app/src/main/java/space/lanmao/app/MainActivity.java');
     assert.ok(mainActivity.includes('if(foreground){') && mainActivity.includes('startForegroundService(service)'), 'MainActivity 仅在前台时才调用 startForegroundService');
     assert.ok(mainActivity.includes('LanmaoForegroundService.ACTION_STOP'), 'MainActivity 停止服务应发送 ACTION_STOP，避免与 startForegroundService 竞态');
+});
+
+test('native-bridge.js 支持阅读器主题、底栏自动隐显、单标签暂停、设置主题与原生退出桥接', () => {
+    const sent = [];
+    const dispatched = [];
+    const listeners = new Map();
+    const storageMap = new Map();
+    const rootClasses = new Set();
+    const bodyClasses = new Set();
+    let clickedSignout = false;
+    let observerCb = null;
+
+    const rootEl = {
+        dataset: {theme: 'light', readerTheme: 'parchment'},
+        classList: {add: c => rootClasses.add(c)},
+    };
+    const readerView = {id: 'view-reader', hidden: true};
+    const bodyEl = {
+        tagName: 'BODY',
+        dataset: {theme: 'light'},
+        classList: {
+            add: c => bodyClasses.add(c),
+            contains: c => bodyClasses.has(c),
+        },
+        appendChild() {},
+    };
+    const signoutBtn = {click() { clickedSignout = true; }};
+
+    class FakeCustomEvent {
+        constructor(type, init = {}) {
+            this.type = type;
+            this.detail = init.detail;
+        }
+    }
+    class FakeMutationObserver {
+        constructor(cb) { observerCb = cb; }
+        observe() {}
+    }
+    const bridge = {
+        onmessage: null,
+        postMessage(raw) { sent.push(JSON.parse(raw)); },
+    };
+    const windowObj = {
+        LanmaoNative: bridge,
+        addEventListener(type, fn) {
+            if (!listeners.has(type)) listeners.set(type, []);
+            listeners.get(type).push(fn);
+        },
+        dispatchEvent(ev) {
+            dispatched.push(ev.type);
+            for (const fn of listeners.get(ev.type) || []) fn(ev);
+        },
+    };
+    const context = {
+        window: windowObj,
+        document: {
+            documentElement: rootEl,
+            body: bodyEl,
+            getElementById: id => (id === 'view-reader' ? readerView : null),
+            querySelector: sel => (sel === '[data-signout]' ? signoutBtn : null),
+        },
+        localStorage: {
+            setItem: (k, v) => storageMap.set(k, v),
+            removeItem: k => storageMap.delete(k),
+        },
+        CustomEvent: FakeCustomEvent,
+        MutationObserver: FakeMutationObserver,
+        matchMedia: () => ({matches: false, addEventListener() {}}),
+        getComputedStyle: () => ({backgroundColor: 'rgb(247, 241, 229)'}),
+    };
+    vm.runInNewContext(read('android/app/src/main/assets/native-bridge.js'), context);
+
+    assert.ok(rootClasses.has('lanmao-native-tabs'));
+    assert.ok(bodyClasses.has('lanmao-native-tabs'));
+    assert.deepEqual(sent[0], {type: 'theme', dark: false, bg: '#f7f1e5'});
+
+    rootEl.dataset.readerTheme = 'dark';
+    readerView.hidden = false;
+    observerCb();
+    assert.deepEqual(sent.at(-2), {type: 'theme', dark: true, bg: '#f7f1e5'});
+    assert.deepEqual(sent.at(-1), {type: 'chrome', hideTabBar: true});
+
+    readerView.hidden = true;
+    bodyClasses.add('focus-zen-active');
+    observerCb();
+    assert.equal(sent.some(m => m.type === 'chrome' && m.hideTabBar === false), false);
+
+    bodyClasses.delete('focus-zen-active');
+    observerCb();
+    assert.deepEqual(sent.at(-1), {type: 'chrome', hideTabBar: false});
+
+    bridge.onmessage({data: JSON.stringify({type: 'pause_ambient'})});
+    assert.deepEqual(dispatched, ['lanmao-native-pause-ambient']);
+
+    windowObj.LanmaoNativeBridge.applySiteTheme('dark');
+    assert.equal(storageMap.get('lanmao_theme'), 'dark');
+    assert.equal(rootEl.dataset.theme, 'dark');
+    assert.equal(bodyEl.dataset.theme, 'dark');
+
+    assert.equal(windowObj.LanmaoNativeBridge.triggerSignOut(), true);
+    assert.equal(clickedSignout, true);
+});
+
+test('Android v1.3 原生底栏、多 WebView 保活与本地优先资源解析结构完整', () => {
+    const resolver = read('android/app/src/main/java/space/lanmao/app/OfflineAssetResolver.java');
+    assert.equal(/if\s*\(\s*isOnline\(\)\s*\)\s*return\s+null\s*;/.test(resolver), false, 'Local-First 不可再在线时整站跳过本地资源');
+    for (const route of ['/reader', '/space', '/study/', '/login', '/memo', '/account', '/profile']) {
+        assert.ok(resolver.includes(`"${route}"`), `OfflineAssetResolver 必须映射路径: ${route}`);
+    }
+
+    const mainActivity = read('android/app/src/main/java/space/lanmao/app/MainActivity.java');
+    assert.ok(mainActivity.includes('TAB_COUNT=4') && mainActivity.includes('tabViews=new WebView[TAB_COUNT]'));
+    assert.ok(mainActivity.includes('View.INVISIBLE'), '切标签必须使用 INVISIBLE 保活而非销毁');
+    assert.equal(/\bprev\.onPause\(\)/.test(mainActivity), false, '切离标签时禁止调用 WebView.onPause() 以保持伴读音频和计时');
+    assert.ok(mainActivity.includes('LanmaoAndroidApp/'), 'WebView UA 必须注入 LanmaoAndroidApp 标识');
+    assert.ok(mainActivity.includes('tabAmbientPlaying'), '必须分标签追踪伴读播放状态');
+    assert.ok(mainActivity.includes('pauseAmbientFromNotification'), '通知栏暂停必须避免多标签双击 focus 竞态');
+    assert.ok(mainActivity.includes('showMoreMenu'), '必须提供原生“更多”菜单');
+    assert.ok(mainActivity.includes('activeTab!=TAB_HOME)selectTab(TAB_HOME)'), '非首页根页按返回键应回到首页标签');
+
+    for (const icon of ['ic_nav_home.xml', 'ic_nav_reader.xml', 'ic_nav_focus.xml', 'ic_nav_space.xml', 'ic_nav_more.xml']) {
+        const xml = read(`android/app/src/main/res/drawable/${icon}`);
+        assert.ok(xml.includes('<vector') && !xml.includes('evenOdd'), `${icon} 必须使用 API 21+ 兼容的 vector 语法`);
+    }
+
+    const mobileCss = read('mobile.css');
+    assert.ok(mobileCss.includes('.lanmao-native-tabs .mobile-dock'), 'App 内必须隐藏重复网页底部栏');
+    const mobileNavJs = read('mobile-nav.js');
+    assert.ok(mobileNavJs.includes('LanmaoAndroidApp\\/') && mobileNavJs.includes('lanmao-native-tabs'), 'mobile-nav.js 必须识别原生 App UA');
 });

@@ -36,8 +36,8 @@
             <p id="study-previous-next" hidden></p>
             <div class="study-resume-actions" id="study-actions">
                 <button id="review-today" type="button" hidden></button>
-                <a id="study-continue-reading" href="/reader.html" target="_blank" rel="noopener">打开书架 ↗</a>
-                <a id="study-focus-read" href="/reader.html" target="_blank" rel="noopener" hidden>专注读 25 分钟 ↗</a>
+                <a id="study-continue-reading" href="/reader.html">打开书架 ↗</a>
+                <a id="study-focus-read" href="/reader.html" hidden>专注读 25 分钟 ↗</a>
             </div>
         </section>
         <section id="review-session" class="study-resume" hidden aria-label="今日待复习">
@@ -50,7 +50,7 @@
             <div id="review-result" hidden><blockquote id="review-excerpt"></blockquote>
                 <p id="review-original" hidden></p>
                 <p id="review-previous" hidden></p>
-                <a id="review-source" target="_blank" rel="noopener">回到原段落 ↗</a>
+                <a id="review-source">回到原段落 ↗</a>
                 <div><button type="button" id="review-again">还模糊</button>
                 <button type="button" id="review-good">记住了</button></div>
                 <fieldset id="review-trouble" hidden>
@@ -474,5 +474,6 @@
     <script type="module" src="/ambient.js?v=20261209d"></script>
     <script type="module" src="/focus.js?v=20261202b"></script>
     <script type="module" src="/study/study.js?v=20261203a"></script>
+    <script type="module" src="/lib/app-shell.mjs?v=20261211a"></script>
 </body>
 </html>

@@ -137,7 +137,7 @@ $('account-signout-all').onclick=async()=>{
   await signOutEverywhere(client);
   ended=true;
   stopCooldown(false,false);
-  window.location.replace('/login.html');
+  window.top?.location?.origin===window.location?.origin?window.top.location.replace('/login.html'):window.location.replace('/login.html');
  }catch{
   if(!ended)$('account-signout-status').textContent='退出请求失败，请重试；不能确认其他设备已退出。';
  }finally{
@@ -181,7 +181,9 @@ async function init(){
   restoreCooldown();
  }catch{
   $('account-status').textContent='请先登录后再管理账号安全。';
-  window.location.replace('/login.html?next=%2Faccount');
+  const nextUrl='/login.html?next=%2Faccount';
+  try{if(window.top&&window.top!==window&&window.top.location?.origin===window.location.origin){window.top.location.replace(nextUrl);return;}}catch{}
+  window.location.replace(nextUrl);
  }
 }
 

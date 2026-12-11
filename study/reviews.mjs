@@ -145,7 +145,8 @@ export function attachReviews(uid, getContext) {
     };
     const onStorage=e=>{if(!e.key || e.key.startsWith(cardPrefix(uid)) || e.key==='lanmao_focus_v3_'+uid)refresh();};
     function schedule(){const next=new Date();next.setHours(24,0,0,0);midnight=setTimeout(()=>{refresh();schedule();},next-Date.now()+50);}
-    const handlers=[['storage',onStorage],['focus',refresh],['pageshow',refresh],['lanmao-plan-updated',refresh],['lanmao-cards-changed',refresh]];
+    const onHash = () => { if (location.hash === '#review') show(due()[0]); };
+    const handlers=[['storage',onStorage],['focus',refresh],['pageshow',refresh],['hashchange',onHash],['lanmao-plan-updated',refresh],['lanmao-cards-changed',refresh]];
     for(const [name,fn] of handlers)window.addEventListener(name,fn);
     refresh();schedule();
     if(location.hash==='#review')show(due()[0]);

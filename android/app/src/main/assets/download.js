@@ -5,7 +5,7 @@
  function wait(){return new Promise((resolve,reject)=>{const timeout=setTimeout(()=>{waiter=null;reject(Error('保存响应超时'));},120000);waiter={resolve:x=>{clearTimeout(timeout);resolve(x);},reject:e=>{clearTimeout(timeout);reject(e);}};});}
  bridge.onmessage=function(e){let m;try{m=JSON.parse(e.data);}catch{return;}if(!transfer||m.id!==transfer.id)return;const w=waiter;waiter=null;if(!w)return;if(m.type==='error'||m.type==='cancel')w.reject(Error(m.type==='cancel'?'已取消保存':'保存失败'));else w.resolve(m);};
  document.addEventListener('click',function(e){const a=e.target.closest?.('a[download]');if(a&&a.href.startsWith('blob:'))names.set(a.href,a.download);},true);
- window.LanmaoExport={start:async function(url){
+ window.LanmaoExport={remember:function(url,name){if(url&&name&&String(url).startsWith('blob:'))names.set(url,name);},start:async function(url){
   if(transfer||!url.startsWith('blob:https://lanmaospace.pages.dev/'))return;
   transfer={id:String(Date.now())+'-'+Math.random().toString(36).slice(2)};
   try{

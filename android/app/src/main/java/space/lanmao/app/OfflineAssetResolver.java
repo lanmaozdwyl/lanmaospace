@@ -67,32 +67,35 @@ public class OfflineAssetResolver {
             if (path.contains("..") || path.contains("\\")) return null;
             if ("/sbproxy".equals(path) || path.startsWith("/sbproxy/")) return null;
 
-            // Bundled audio fast-path: zero-latency playback even while online.
-            if (path.startsWith("/audio/") && path.endsWith(".mp3")) {
-                WebResourceResponse audio = openAsset("web" + path);
-                if (audio != null) return audio;
-            }
-
-            if (isOnline()) return null;
-
-            String assetPath = mapOfflineAsset(path);
-            WebResourceResponse response = openAsset(assetPath);
-            if (response == null && request.isForMainFrame()) {
+            boolean online = isOnline();
+            if (!online && isOnlineOnlyRoute(path)) {
                 return openAsset("web/offline.html");
             }
-            return response;
+
+            // Local-first bundled web & audio assets: zero network wait for pages, scripts, styles, and soundscapes.
+            String assetPath = mapBundledAsset(path);
+            WebResourceResponse response = openAsset(assetPath);
+            if (response != null) return response;
+
+            if (!online && request.isForMainFrame()) {
+                return openAsset("web/offline.html");
+            }
+            return null;
         } catch (Throwable ignored) {
             return null;
         }
     }
 
-    private String mapOfflineAsset(String path) {
-        if (isOnlineOnlyRoute(path)) return "web/offline.html";
+    private String mapBundledAsset(String path) {
         if ("/".equals(path) || "/index".equals(path)) return "web/index.html";
         if ("/study".equals(path) || "/study/".equals(path)) return "web/study/index.html";
         if ("/tools".equals(path) || "/tools/".equals(path)) return "web/tools/index.html";
         if ("/reader".equals(path)) return "web/reader.html";
         if ("/space".equals(path)) return "web/space.html";
+        if ("/login".equals(path)) return "web/login.html";
+        if ("/memo".equals(path)) return "web/memo.html";
+        if ("/account".equals(path)) return "web/account.html";
+        if ("/profile".equals(path)) return "web/profile.html";
         if ("/offline".equals(path)) return "web/offline.html";
         if ("/404".equals(path)) return "web/404.html";
         if (path.endsWith("/")) return "web" + path + "index.html";
@@ -125,10 +128,17 @@ public class OfflineAssetResolver {
         if (lower.endsWith(".css")) return "text/css";
         if (lower.endsWith(".js") || lower.endsWith(".mjs")) return "application/javascript";
         if (lower.endsWith(".json")) return "application/json";
+        if (lower.endsWith(".webmanifest")) return "application/manifest+json";
         if (lower.endsWith(".svg")) return "image/svg+xml";
         if (lower.endsWith(".png")) return "image/png";
         if (lower.endsWith(".webp")) return "image/webp";
         if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        if (lower.endsWith(".ico")) return "image/x-icon";
+        if (lower.endsWith(".woff2")) return "font/woff2";
+        if (lower.endsWith(".woff")) return "font/woff";
+        if (lower.endsWith(".wasm")) return "application/wasm";
+        if (lower.endsWith(".txt")) return "text/plain";
+        if (lower.endsWith(".md")) return "text/markdown";
         if (lower.endsWith(".mp3")) return "audio/mpeg";
         return "application/octet-stream";
     }
@@ -136,7 +146,9 @@ public class OfflineAssetResolver {
     private static String charsetFor(String lower) {
         if (lower.endsWith(".html") || lower.endsWith(".css")
                 || lower.endsWith(".js") || lower.endsWith(".mjs")
-                || lower.endsWith(".json") || lower.endsWith(".svg")) {
+                || lower.endsWith(".json") || lower.endsWith(".webmanifest")
+                || lower.endsWith(".svg") || lower.endsWith(".txt")
+                || lower.endsWith(".md")) {
             return "UTF-8";
         }
         return null;
