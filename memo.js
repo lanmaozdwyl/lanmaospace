@@ -346,15 +346,17 @@ async function drainPendingFileDeletions(expectedCount=0) {
    pendingDeletionRetry=true;
    return {ok:false,remaining:Math.max(fallbackRemaining,remaining+data.length),error:removed.error};
   }
+  const ids=data.map(item=>item.id).filter(Boolean);
   let batchFailed=0;
-  for(const item of data) {
+  for(let i=0;i<ids.length;i+=100) {
+   const chunk=ids.slice(i,i+100);
    try {
-    const del=await client.from('memo_file_deletions').delete().eq('id',item.id).eq('user_id',user.id);
+    const del=await client.from('memo_file_deletions').delete().in('id',chunk).eq('user_id',user.id);
     assertActive();
-    if(del.error) { batchFailed++; lastError=del.error; }
+    if(del.error) { batchFailed+=chunk.length; lastError=del.error; }
    } catch(err) {
     assertActive();
-    batchFailed++;
+    batchFailed+=chunk.length;
     lastError=err;
    }
   }

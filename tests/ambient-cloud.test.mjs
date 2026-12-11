@@ -37,12 +37,25 @@ function makeMemoryCache() {
     };
 }
 
-function makeSupabaseMock({userId = GUEST_UID, rpcQuota = null, initialRows = [], failInsert = false, missingTable = false} = {}) {
+function makeSupabaseMock({
+    userId = GUEST_UID,
+    rpcQuota = null,
+    initialRows = [],
+    initialDeletions = [],
+    failInsert = false,
+    failInsertAfterWrite = false,
+    failCheckAfterLostInsert = false,
+    failStorageRemove = false,
+    missingTable = false,
+    missingAtomicDeleteRpc = false,
+} = {}) {
     const rows = [...initialRows];
+    const deletions = [...initialDeletions];
     const storageObjects = new Map();
     let downloadCalls = 0;
     let uploadCalls = 0;
     let removeCalls = 0;
+    let deletionBatchDeletes = 0;
 
     const client = {
         auth: {
@@ -53,25 +66,88 @@ function makeSupabaseMock({userId = GUEST_UID, rpcQuota = null, initialRows = []
                 return {data: {subscription: {unsubscribe() {}}}};
             },
         },
-        async rpc(name) {
+        async rpc(name, args) {
             if (name === 'ambient_track_quota' && rpcQuota) {
                 return {data: [rpcQuota], error: null};
+            }
+            if (name === 'ambient_delete_track_atomic') {
+                if (missingAtomicDeleteRpc) {
+                    return {data: null, error: {code: 'PGRST202', message: 'Could not find public.ambient_delete_track_atomic'}};
+                }
+                const idx = rows.findIndex(r => r.id === args?.p_track_id && (!userId || r.user_id === userId));
+                if (idx === -1) return {data: [{deleted: false, file_path: null, size_bytes: 0}], error: null};
+                const [removed] = rows.splice(idx, 1);
+                deletions.push({
+                    id: `del-${deletions.length + 1}`,
+                    user_id: removed.user_id,
+                    file_path: removed.file_path,
+                    size_bytes: removed.size_bytes,
+                    created_at: new Date().toISOString(),
+                });
+                return {data: [{deleted: true, file_path: removed.file_path, size_bytes: removed.size_bytes}], error: null};
             }
             return {data: null, error: {code: '42883', message: 'not mocked'}};
         },
         from(table) {
-            assert.equal(table, 'user_ambient_tracks');
+            assert.ok(table === 'user_ambient_tracks' || table === 'ambient_track_deletions');
+            if (table === 'ambient_track_deletions') {
+                return {
+                    select() {
+                        let uid = null;
+                        return {
+                            eq(col, val) {
+                                if (col === 'user_id') uid = val;
+                                return this;
+                            },
+                            async order() {
+                                if (missingTable) return {data: null, error: {code: '42P01', message: 'relation "ambient_track_deletions" does not exist'}};
+                                return {data: deletions.filter(d => !uid || d.user_id === uid), error: null};
+                            },
+                        };
+                    },
+                    delete() {
+                        const filters = [];
+                        return {
+                            in(col, vals) {
+                                filters.push({col, vals, op: 'in'});
+                                return this;
+                            },
+                            eq(col, val) {
+                                filters.push({col, val, op: 'eq'});
+                                return this;
+                            },
+                            then(resolve) {
+                                deletionBatchDeletes += 1;
+                                const keep = [];
+                                for (const row of deletions) {
+                                    const matched = filters.every(f => f.op === 'in' ? f.vals.includes(row[f.col]) : row[f.col] === f.val);
+                                    if (!matched) keep.push(row);
+                                }
+                                deletions.splice(0, deletions.length, ...keep);
+                                resolve({error: null});
+                            },
+                        };
+                    },
+                };
+            }
             return {
                 select() {
-                    let uid = null;
+                    const filters = [];
                     return {
                         eq(col, val) {
-                            if (col === 'user_id') uid = val;
+                            filters.push([col, val]);
                             return this;
                         },
                         async order() {
                             if (missingTable) return {data: null, error: {code: '42P01', message: 'relation "user_ambient_tracks" does not exist'}};
-                            return {data: rows.filter(r => !uid || r.user_id === uid), error: null};
+                            return {data: rows.filter(r => filters.every(([c, v]) => r[c] === v)), error: null};
+                        },
+                        async maybeSingle() {
+                            if (client.__failCheckAfterLostInsert ?? failCheckAfterLostInsert) {
+                                return {data: null, error: new Error('network check failed')};
+                            }
+                            const found = rows.find(r => filters.every(([c, v]) => r[c] === v)) || null;
+                            return {data: found, error: null};
                         },
                     };
                 },
@@ -82,11 +158,14 @@ function makeSupabaseMock({userId = GUEST_UID, rpcQuota = null, initialRows = []
                                 async single() {
                                     if (failInsert) return {data: null, error: new Error('quota trigger rejected')};
                                     const row = {
-                                        id: `track-${rows.length + 1}`,
+                                        id: payload.id || `track-${rows.length + 1}`,
                                         created_at: new Date().toISOString(),
                                         ...payload,
                                     };
                                     rows.unshift(row);
+                                    if (client.__failInsertAfterWrite ?? failInsertAfterWrite) {
+                                        return {data: null, error: new Error('gateway timeout after insert')};
+                                    }
                                     return {data: row, error: null};
                                 },
                             };
@@ -126,6 +205,9 @@ function makeSupabaseMock({userId = GUEST_UID, rpcQuota = null, initialRows = []
                     },
                     async remove(paths) {
                         removeCalls += 1;
+                        if (client.__failStorageRemove ?? failStorageRemove) {
+                            return {data: null, error: new Error('storage remove failed')};
+                        }
                         for (const p of paths) storageObjects.delete(p);
                         return {data: paths, error: null};
                     },
@@ -137,10 +219,12 @@ function makeSupabaseMock({userId = GUEST_UID, rpcQuota = null, initialRows = []
     return {
         client,
         rows,
+        deletions,
         storageObjects,
         get downloadCalls() { return downloadCalls; },
         get uploadCalls() { return uploadCalls; },
         get removeCalls() { return removeCalls; },
+        get deletionBatchDeletes() { return deletionBatchDeletes; },
     };
 }
 
@@ -296,4 +380,75 @@ test('supabase/ambient-tracks.sql 安全与店主特例配额边界静态检查'
     assert(sql.includes('enforce_ambient_track_quota'), '必须定义服务端 BEFORE INSERT 配额触发器');
     assert(sql.includes('pg_advisory_xact_lock'), '配额触发器必须加事务锁防并发绕过');
     assert(sql.includes(`'ambient-tracks',\n  'ambient-tracks',\n  false,`), '存储桶必须保持私有 public = false');
+    assert(sql.includes('ambient_track_deletions'), '必须建立待清理音频队列 ambient_track_deletions');
+    assert(sql.includes('grant update (title) on public.user_ambient_tracks to authenticated'), '仅允许修改曲目标题');
+    assert(sql.includes('NEW.size_bytes := v_actual_size'), '服务端触发器必须强制覆盖核验后的真实文件大小');
+    assert(sql.includes('ambient_delete_track_atomic'), '必须定义原子删除与入队 RPC');
+    assert(sql.includes('guard_ambient_track_update'), '必须阻止上传后篡改大小与路径');
+    assert(sql.includes('guard_ambient_deletion_clear'), '文件未删前必须阻止清除待清理队列');
+
+    const checkSql = fs.readFileSync(new URL('../supabase/ambient-tracks-check.sql', import.meta.url), 'utf8');
+    assert(checkSql.includes('ambient_track_deletions') && checkSql.includes('ambient_delete_track_atomic'), '必须包含云端音轨只读自检脚本');
+});
+
+test('弱网上传回执丢失时先按固定 ID 核对，严禁误删已入库音频；核对失败重试仍复用同一 ID', async () => {
+    // 1. 写入已落库但 insert 回包超时 -> 核对成功直接恢复，不得删除存储文件
+    const lostAckMock = makeSupabaseMock({userId: GUEST_UID, failInsertAfterWrite: true});
+    const lostAckStore = createAmbientCloudStore({getClient: async () => lostAckMock.client, ownerUid: OWNER_UID, cache: makeMemoryCache()});
+    const fileA = {name: '雨后初霁.mp3', type: 'audio/mpeg', size: 256, lastModified: 1001, async arrayBuffer() { return new ArrayBuffer(256); }};
+    const recovered = await lostAckStore.upload(fileA, [], DEFAULT_AMBIENT_QUOTA);
+    assert.equal(lostAckMock.rows.length, 1);
+    assert.equal(lostAckMock.storageObjects.size, 1);
+    assert.equal(lostAckMock.removeCalls, 0, '回执丢失但已入库时绝不能误删刚上传的音频');
+    assert.equal(recovered.id, lostAckMock.rows[0].id);
+
+    // 2. 写入已落库，insert 回包超时且首次核对也断网 -> 保留文件并抛 unconfirmed；恢复后重试复用同一 ID 不重复上传
+    const retryMock = makeSupabaseMock({userId: GUEST_UID, failInsertAfterWrite: true, failCheckAfterLostInsert: true});
+    const retryStore = createAmbientCloudStore({getClient: async () => retryMock.client, ownerUid: OWNER_UID, cache: makeMemoryCache()});
+    const fileB = {name: '夏夜虫鸣.mp3', type: 'audio/mpeg', size: 512, lastModified: 2002, async arrayBuffer() { return new ArrayBuffer(512); }};
+    await assert.rejects(() => retryStore.upload(fileB, [], DEFAULT_AMBIENT_QUOTA), err => Boolean(err.unconfirmed));
+    assert.equal(retryMock.rows.length, 1);
+    assert.equal(retryMock.storageObjects.size, 1);
+    assert.equal(retryMock.removeCalls, 0, '核对失败时不得清理已上传文件');
+
+    retryMock.client.__failCheckAfterLostInsert = false;
+    retryMock.client.__failInsertAfterWrite = false;
+    const retried = await retryStore.upload(fileB, [], DEFAULT_AMBIENT_QUOTA);
+    assert.equal(retried.id, retryMock.rows[0].id);
+    assert.equal(retryMock.uploadCalls, 1, '重试同一文件应直接复用固定 ID，不重复上传');
+    assert.equal(retryMock.rows.length, 1);
+});
+
+test('删除时存储清理失败保留待清理队列与配额占用，恢复后批量排空', async () => {
+    const mock = makeSupabaseMock({userId: GUEST_UID, failStorageRemove: true});
+    const store = createAmbientCloudStore({getClient: async () => mock.client, ownerUid: OWNER_UID, cache: makeMemoryCache()});
+    const sample = {name: '林间微风.mp3', type: 'audio/mpeg', size: 1024, lastModified: 3003, async arrayBuffer() { return new ArrayBuffer(1024); }};
+    const created = await store.upload(sample, [], DEFAULT_AMBIENT_QUOTA);
+
+    const remRes = await store.remove(created);
+    assert.equal(remRes.deleted, true);
+    assert.equal(remRes.cleanupOk, false);
+    assert.equal(remRes.pendingCount, 1);
+    assert.equal(remRes.pendingBytes, 1024);
+    assert.equal(mock.rows.length, 0);
+    assert.equal(mock.deletions.length, 1);
+    assert.equal(mock.storageObjects.size, 1, '存储删除失败时文件仍在桶中并受队列追踪');
+
+    // 待清理占用计入前端配额校验（已有 99 MB + 待清理 1 KB + 新上传 2 MB > 100 MB；不触发单首 20 MB 上限）
+    const quotaCheck = validateCloudAudioFile(
+        {name: 'extra.mp3', type: 'audio/mpeg', size: 2 * 1024 * 1024},
+        [{id: 'existing-99m', size_bytes: 99 * 1024 * 1024}],
+        DEFAULT_AMBIENT_QUOTA,
+        {count: remRes.pendingCount, bytes: 1.5 * 1024 * 1024}
+    );
+    assert.match(quotaCheck, /100\.0 MB/);
+
+    // 存储恢复后调用 drainPendingDeletions 排空队列
+    mock.client.__failStorageRemove = false;
+    const drain = await store.drainPendingDeletions();
+    assert.equal(drain.ok, true);
+    assert.equal(drain.remaining, 0);
+    assert.equal(mock.storageObjects.size, 0);
+    assert.equal(mock.deletions.length, 0);
+    assert.equal(mock.deletionBatchDeletes, 1);
 });

@@ -1,7 +1,7 @@
 import {connectAmbientSession} from './lib/ambient-session.mjs';
 import {attachMixer} from './lib/ambient-mixer.mjs?v=20261209c';
 import {sceneNames} from './lib/ambient-scenes.mjs?v=20261209c';
-import {createAmbientCloudStore, formatBytes} from './lib/ambient-cloud.mjs?v=20261209b';
+import {createAmbientCloudStore, formatBytes} from './lib/ambient-cloud.mjs?v=20261211a';
 import {AMBIENT_SOUNDS, AmbientPlayer, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261209c';
 
 const play = document.getElementById('ambient-master-play');
@@ -96,7 +96,7 @@ if (play) {
         const cloudListEl = byId('ambient-cloud-list');
         const cloudFileInput = byId('ambient-cloud-file');
         const cloudStore = createAmbientCloudStore();
-        let cloudState = {signedIn: false, ready: true, tracks: [], quota: null, busy: false};
+        let cloudState = {signedIn: false, ready: true, tracks: [], quota: null, pendingDeletions: 0, pendingBytes: 0, pendingUploadFile: null, busy: false};
 
         function syncButtons() {
             if (!cloudListEl) return;
@@ -109,6 +109,55 @@ if (play) {
             }
         }
 
+        async function runPendingCleanup(silent = false) {
+            if (cloudState.busy || !cloudState.signedIn || !cloudStore.drainPendingDeletions) return;
+            cloudState.busy = true;
+            if (!silent && cloudStatusEl) cloudStatusEl.textContent = '正在重试清理待删音频文件…';
+            try {
+                const res = await cloudStore.drainPendingDeletions();
+                cloudState.pendingDeletions = Number(res?.remaining) || 0;
+                cloudState.pendingBytes = Number(res?.remainingBytes) || 0;
+                if (cloudState.quota) cloudState.quota = {...cloudState.quota, usedBytes: undefined, pendingDeletions: cloudState.pendingDeletions, pendingBytes: cloudState.pendingBytes};
+                if (res?.ok) {
+                    cloudState.busy = false;
+                    await refresh(silent ? '' : '待清理音频文件已移除并释放空间。');
+                    return;
+                }
+                if (!silent) render('文件待清理：请恢复网络连接后再试。');
+            } catch {
+                if (!silent) render('文件待清理：请恢复网络连接后再试。');
+            } finally {
+                cloudState.busy = false;
+            }
+        }
+
+        async function uploadCloudFile(file) {
+            if (!file || cloudState.busy) return;
+            if (!cloudState.signedIn) {
+                if (cloudStatusEl) cloudStatusEl.textContent = '请先登录后再上传到云端。';
+                return;
+            }
+            cloudState.busy = true;
+            if (cloudFileInput) cloudFileInput.disabled = true;
+            if (cloudPanel) cloudPanel.hidden = false;
+            if (cloudStatusEl) cloudStatusEl.textContent = `正在上传「${file.name}」…`;
+            try {
+                const quotaWithPending = cloudState.quota ? {...cloudState.quota, pendingDeletions: cloudState.pendingDeletions, pendingBytes: cloudState.pendingBytes} : cloudState.quota;
+                const created = await cloudStore.upload(file, cloudState.tracks, quotaWithPending);
+                cloudState.pendingUploadFile = null;
+                cloudState.tracks = [created, ...cloudState.tracks.filter(item => item.id !== created.id)];
+                if (cloudState.quota) cloudState.quota = {...cloudState.quota, usedBytes: undefined};
+                render(`已上传到云端：${created.title}`);
+                playTrack(created, cloudStore, true);
+            } catch (err) {
+                cloudState.pendingUploadFile = err?.unconfirmed ? file : null;
+                render(`上传失败：${err?.message || '请检查登录状态或文件大小'}`);
+            } finally {
+                cloudState.busy = false;
+                if (cloudFileInput) cloudFileInput.disabled = false;
+            }
+        }
+
         function render(note = '') {
             if (!cloudPanel) return;
             if (!cloudState.signedIn) {
@@ -118,17 +167,50 @@ if (play) {
             }
             cloudPanel.hidden = false;
             const q = cloudState.quota || {isOwner: false, maxTracks: 10, maxFileBytes: 20 * 1024 * 1024, maxTotalBytes: 100 * 1024 * 1024};
-            const usedBytes = cloudState.tracks.reduce((sum, item) => sum + (Number(item?.size_bytes) || 0), 0);
+            const tracksBytes = cloudState.tracks.reduce((sum, item) => sum + (Number(item?.size_bytes) || 0), 0);
+            const usedBytes = Math.max(tracksBytes + (cloudState.pendingBytes || 0), Number(q.usedBytes) || 0);
             if (cloudQuotaEl) {
-                cloudQuotaEl.textContent = `已用 ${cloudState.tracks.length}/${q.maxTracks} 首 · ${formatBytes(usedBytes)}/${formatBytes(q.maxTotalBytes)}（单首 ≤ ${formatBytes(q.maxFileBytes)}${q.isOwner ? ' · 店主扩容' : ''}）`;
+                const pendingNote = cloudState.pendingDeletions > 0 ? ` · 含待清理 ${cloudState.pendingDeletions} 个文件` : '';
+                cloudQuotaEl.textContent = `已用 ${cloudState.tracks.length}/${q.maxTracks} 首 · ${formatBytes(usedBytes)}/${formatBytes(q.maxTotalBytes)}（单首 ≤ ${formatBytes(q.maxFileBytes)}${q.isOwner ? ' · 店主扩容' : ''}${pendingNote}）`;
             }
             if (cloudStatusEl) {
-                cloudStatusEl.textContent = note || (cloudState.setupNeeded
+                const pendingTip = cloudState.pendingDeletions > 0 ? `曲目已移除，仍有 ${cloudState.pendingDeletions} 个文件待清理（占用空间）。` : '';
+                cloudStatusEl.textContent = note || pendingTip || (cloudState.setupNeeded
                     ? '云端曲库尚未初始化：请店主在 Supabase 后台执行 supabase/ambient-tracks.sql。'
                     : cloudState.tracks.length === 0 ? '暂无云端曲目 · 可点击上方「上传到云端」跨设备同步收听。' : '');
             }
             if (!cloudListEl) return;
             cloudListEl.replaceChildren();
+            if (cloudState.pendingUploadFile) {
+                const retryRow = document.createElement('div');
+                retryRow.className = 'ambient-cloud-item';
+                const retryBtn = document.createElement('button');
+                retryBtn.type = 'button';
+                retryBtn.className = 'ambient-cloud-play';
+                retryBtn.textContent = `重试上传「${cloudState.pendingUploadFile.name}」`;
+                retryBtn.addEventListener('click', () => uploadCloudFile(cloudState.pendingUploadFile));
+                const dismissBtn = document.createElement('button');
+                dismissBtn.type = 'button';
+                dismissBtn.className = 'ambient-cloud-del';
+                dismissBtn.textContent = '忽略';
+                dismissBtn.addEventListener('click', () => {
+                    cloudState.pendingUploadFile = null;
+                    render();
+                });
+                retryRow.append(retryBtn, dismissBtn);
+                cloudListEl.append(retryRow);
+            }
+            if (cloudState.pendingDeletions > 0) {
+                const cleanRow = document.createElement('div');
+                cleanRow.className = 'ambient-cloud-item';
+                const cleanBtn = document.createElement('button');
+                cleanBtn.type = 'button';
+                cleanBtn.className = 'ambient-cloud-del';
+                cleanBtn.textContent = `重试清理待删文件（${cloudState.pendingDeletions}）`;
+                cleanBtn.addEventListener('click', () => runPendingCleanup(false));
+                cleanRow.append(cleanBtn);
+                cloudListEl.append(cleanRow);
+            }
             for (const track of cloudState.tracks) {
                 const row = document.createElement('div');
                 row.className = 'ambient-cloud-item';
@@ -159,10 +241,17 @@ if (play) {
                     cloudState.busy = true;
                     if (cloudStatusEl) cloudStatusEl.textContent = `正在删除「${track.title}」…`;
                     try {
-                        await cloudStore.remove(track);
+                        const res = await cloudStore.remove(track);
                         if (getCurrentState().cloudId === track.id) clearLocalTrack();
                         cloudState.tracks = cloudState.tracks.filter(item => item.id !== track.id);
-                        render(`已从云端删除「${track.title}」`);
+                        cloudState.pendingDeletions = Number(res?.pendingCount) || 0;
+                        cloudState.pendingBytes = Number(res?.pendingBytes) || 0;
+                        if (cloudState.quota) cloudState.quota = {...cloudState.quota, usedBytes: undefined, pendingDeletions: cloudState.pendingDeletions, pendingBytes: cloudState.pendingBytes};
+                        if (res && res.cleanupOk === false) {
+                            render('曲目已移除，文件待清理（恢复连接后可重试）');
+                        } else {
+                            render(`已从云端删除「${track.title}」`);
+                        }
                     } catch (err) {
                         render(`删除失败：${err?.message || '请稍后重试'}`);
                     } finally {
@@ -175,14 +264,14 @@ if (play) {
             syncButtons();
         }
 
-        async function refresh() {
+        async function refresh(note = '') {
             if (!cloudPanel) return;
             try {
                 const result = await cloudStore.load();
                 cloudState = {...cloudState, ...result};
-                render();
+                render(note);
             } catch {
-                cloudState = {signedIn: false, ready: false, tracks: [], quota: null, busy: false};
+                cloudState = {signedIn: false, ready: false, tracks: [], quota: null, pendingDeletions: 0, pendingBytes: 0, pendingUploadFile: null, busy: false};
                 render();
             }
         }
@@ -190,31 +279,18 @@ if (play) {
         cloudFileInput?.addEventListener('change', async event => {
             const file = event.target?.files?.[0];
             if (event.target) event.target.value = '';
-            if (!file || cloudState.busy) return;
-            if (!cloudState.signedIn) {
-                if (cloudStatusEl) cloudStatusEl.textContent = '请先登录后再上传到云端。';
-                return;
-            }
-            cloudState.busy = true;
-            cloudFileInput.disabled = true;
-            if (cloudPanel) cloudPanel.hidden = false;
-            if (cloudStatusEl) cloudStatusEl.textContent = `正在上传「${file.name}」…`;
-            try {
-                const created = await cloudStore.upload(file, cloudState.tracks, cloudState.quota);
-                cloudState.tracks = [created, ...cloudState.tracks];
-                render(`已上传到云端：${created.title}`);
-                playTrack(created, cloudStore, true);
-            } catch (err) {
-                render(`上传失败：${err?.message || '请检查登录状态或文件大小'}`);
-            } finally {
-                cloudState.busy = false;
-                cloudFileInput.disabled = false;
+            await uploadCloudFile(file);
+        });
+
+        globalThis.addEventListener?.('online', () => {
+            if (cloudState.signedIn && cloudState.pendingDeletions > 0 && !cloudState.busy) {
+                runPendingCleanup(true);
             }
         });
 
         cloudStore.subscribeAuth?.(event => {
             if (event === 'SIGNED_OUT') {
-                cloudState = {signedIn: false, ready: true, tracks: [], quota: null, busy: false};
+                cloudState = {signedIn: false, ready: true, tracks: [], quota: null, pendingDeletions: 0, pendingBytes: 0, pendingUploadFile: null, busy: false};
                 cloudStore.clearCache?.();
                 if (getCurrentState().cloudId) clearLocalTrack();
                 render();

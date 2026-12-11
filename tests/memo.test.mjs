@@ -68,7 +68,7 @@ function context(options={}) {
     const tables={memos:[],memo_files:[],memo_file_deletions:[]};
     const client={from(table){
         let action='select',body,filters=[];
-        const q={select(){return q;},eq(k,v){filters.push([k,v]);return q;},order(){return q;},range(){return q;},maybeSingle(){q.single=true;return q;},
+        const q={select(){return q;},eq(k,v){filters.push([k,v]);return q;},in(k,vals){filters.push([k,vals,'in']);return q;},order(){return q;},range(){return q;},maybeSingle(){q.single=true;return q;},
             update(v){action='update';body=v;return q;},insert(v){action='insert';body=v;return q;},upsert(v){action='upsert';body=v;return q;},delete(){action='delete';return q;},
             then(resolve,reject){
                 calls.push({table,action,filters,body});let data=[];
@@ -77,7 +77,7 @@ function context(options={}) {
                     if(!tables[table].some(x=>x.id===body.id))tables[table].push({...body,created_at:'2026-01-01',updated_at:'2026-01-01'});
                     data=tables[table].filter(x=>x.id===body.id);
                 } else {
-                    data=tables[table].filter(x=>filters.every(([k,v])=>x[k]===v));
+                    data=tables[table].filter(x=>filters.every(([k,v,op])=>op==='in'?v.includes(x[k]):x[k]===v));
                     if(action==='update')data.forEach(x=>Object.assign(x,body));
                     if(action==='delete')tables[table]=tables[table].filter(x=>!data.includes(x));
                 }
@@ -685,6 +685,31 @@ test('断网恢复时保存前发出的旧自动刷新晚返回，不得覆盖�
     assert.equal(h.run('notes[0].note.title'), '刚保存的备忘录');
     assert.equal(h.get('memo-list').children.length, 1);
     assert.equal(h.get('memo-status').textContent, '已保存并同步。');
+});
+
+test('清理 100 条备忘录待删附件时按批次一次清除队列记录，不发出 100 次单条删除', async () => {
+    const h = context();
+    for (let i = 0; i < 100; i++) {
+        h.tables.memo_file_deletions.push({
+            id: `del-batch-${i}`,
+            user_id: 'owner',
+            file_path: `owner/batch-${i}.bin`,
+            created_at: '2026-12-11T00:00:00Z',
+        });
+    }
+
+    const res = await h.run('drainPendingFileDeletions()');
+    assert.equal(res.ok, true);
+    assert.equal(res.remaining, 0);
+    assert.equal(h.tables.memo_file_deletions.length, 0);
+    assert.equal(h.storageRemoveCalls.length, 1);
+    assert.equal(h.storageRemoveCalls[0].length, 100);
+
+    const queueSelects = h.calls.filter(c => c.table === 'memo_file_deletions' && c.action === 'select');
+    const queueDeletes = h.calls.filter(c => c.table === 'memo_file_deletions' && c.action === 'delete');
+    assert.equal(queueSelects.length, 1, '100 条队列只需 1 次查询');
+    assert.equal(queueDeletes.length, 1, '100 条队列记录必须合并为 1 次批量 IN 删除，而不是 100 次顺序请求');
+    assert.equal(queueDeletes[0].filters.find(([k]) => k === 'id')?.[1]?.length, 100);
 });
 
 

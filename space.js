@@ -133,6 +133,7 @@ async function loadPosts(){
  const archived=own&&$('show-archived').checked;
  const rows=await result(client.from('space_posts').select('id,user_id,body,archived,created_at,updated_at,edited_at,moderation_hidden').eq('user_id',target).eq('archived',archived).order('created_at',{ascending:false}).order('id',{ascending:false}).range(postOffset,postOffset+19));
  const list=$('post-list');list.replaceChildren();
+ const refreshBtn=$('posts-refresh');if(refreshBtn)refreshBtn.hidden=true;
  for(const item of rows||[]){
   const article=node('article');article.className='space-post';article.dataset.postId=item.id;article.setAttribute('data-post-id',item.id);
   if(editPost&&editPost.id===item.id){if(article.classList?.add)article.classList.add('space-post-editing');else article.className+=' space-post-editing';}
@@ -177,6 +178,7 @@ $('space-form').onsubmit=e=>{e.preventDefault();task(async()=>{
  if(!changed?.length)throw Error('主页已在其他页面更新，请先复制保留当前编辑，再刷新。');
  await loadSpace();profileBaseline=getSpaceProfileSnapshot();checkProfileDirty();await loadMembers();message('主页已保存，登录成员现在可以看到。');
 });};
+ if($('posts-refresh'))$('posts-refresh').onclick=()=>task(async()=>{await loadPosts();await loadUsage();message('动态列表已刷新。');});
 // 每次未确认的新发布复用同一编号；响应丢失后重试不会重复创建。
 let postAttempt=null;
 $('post-form').onsubmit=e=>{e.preventDefault();task(async()=>{
@@ -185,14 +187,31 @@ $('post-form').onsubmit=e=>{e.preventDefault();task(async()=>{
  postAttempt??={id:crypto.randomUUID(),body};
  const existing=await result(client.from('space_posts').select('id').eq('id',postAttempt.id).eq('user_id',user.id));
  if(!existing?.length){const {error}=await client.from('space_posts').insert({id:postAttempt.id,user_id:user.id,body});assertSession();if(error){const confirmed=await result(client.from('space_posts').select('id').eq('id',postAttempt.id).eq('user_id',user.id));if(!confirmed?.length)throw error;}}
- postAttempt=null;$('post-body').value='';updateTextareaCounter('post-body','post-body-count');mdPost?.reset();updateDirty();postOffset=0;$('show-archived').checked=false;await loadPosts();await loadUsage();message('动态已发布，登录成员可见。');
+ postAttempt=null;$('post-body').value='';updateTextareaCounter('post-body','post-body-count');mdPost?.reset();updateDirty();postOffset=0;$('show-archived').checked=false;
+ let refreshFailed=false;
+ try{await loadPosts();}catch(err){if(ended)throw err;refreshFailed=true;}
+ await loadUsage();
+ if(refreshFailed){
+  const rb=$('posts-refresh');if(rb)rb.hidden=false;
+  message('动态已发布，登录成员可见；列表刷新失败，请点击“刷新列表”，无需重新提交。');
+ }else{
+  message('动态已发布，登录成员可见。');
+ }
  // 简介表单可能仍有未保存修改，保守保留离开提醒。
 });};
 $('edit-post-form').onsubmit=e=>{e.preventDefault();task(async()=>{
  if(!editPost)return;const body=cleanPost($('edit-post-body').value);if(body===editPost.body){message('内容没有变化。');return;}
  const changed=await result(client.from('space_posts').update({body}).eq('id',editPost.id).eq('user_id',user.id).eq('updated_at',editPost.updated_at).select('id'));
  if(!changed?.length){$('edit-post-status').textContent='云端动态已被修改，未覆盖。请复制保留草稿，刷新列表后重新编辑。';throw Error('编辑冲突：草稿已保留。');}
- editPost=null;editDirty=false;updateDirty();$('edit-post-body').value='';mdEdit?.reset();updateTextareaCounter('edit-post-body','edit-post-body-count');$('edit-post-form').hidden=true;await loadPosts();message('动态修改已保存。');
+ editPost=null;editDirty=false;updateDirty();$('edit-post-body').value='';mdEdit?.reset();updateTextareaCounter('edit-post-body','edit-post-body-count');$('edit-post-form').hidden=true;
+ let refreshFailed=false;
+ try{await loadPosts();}catch(err){if(ended)throw err;refreshFailed=true;}
+ if(refreshFailed){
+  const rb=$('posts-refresh');if(rb)rb.hidden=false;
+  message('动态修改已保存；列表刷新失败，请点击“刷新列表”。');
+ }else{
+  message('动态修改已保存。');
+ }
  if(editOpener&&typeof editOpener.focus==='function'){editOpener.focus();editOpener=null;}
 });};
 $('edit-post-cancel').onclick=()=>{

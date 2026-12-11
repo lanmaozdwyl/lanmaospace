@@ -14,7 +14,7 @@ try {
  create table auth.users(id uuid primary key);
  create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
  create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
- create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text);
+ create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text,metadata jsonb not null default '{}'::jsonb);
  create function storage.foldername(text) returns text[] language sql immutable as $$ select (string_to_array($1,'/'))[1:array_length(string_to_array($1,'/'),1)-1] $$;
  alter table storage.objects enable row level security;
  grant usage on schema public,auth,storage to anon,authenticated;
@@ -334,5 +334,77 @@ try {
  await db.exec('revoke select (client_submission_id) on public.guestbook_messages from authenticated');
  await db.exec(likeCheck);checks++;
 
- console.log(`PASS ${checks} PostgreSQL checks: owner CRUD, visitor isolation, storage isolation, CAS conflict, atomic memo delete, guestbook moderation/idempotency/privacy, avatar row/storage isolation, idempotent migration, schema self-check`);
+ // 私人云端伴读音乐（ambient-tracks.sql + ambient-tracks-check.sql）：
+ // 服务端核验存储实际大小、锁定不可变字段、计入待清理队列与并发限流。
+ await db.exec('reset role');
+ const ambientSQL=readFileSync(root+'/supabase/ambient-tracks.sql','utf8');
+ const ambientCheck=readFileSync(root+'/supabase/ambient-tracks-check.sql','utf8');
+ await db.exec(ambientSQL);await db.exec(ambientSQL);checks++;
+ await db.exec(ambientCheck);checks++;
+
+ await as('anon','');
+ await denied('select * from public.user_ambient_tracks');
+ await denied('select * from public.ambient_track_deletions');
+ await denied('select * from public.ambient_track_quota()');
+ await denied('select * from public.ambient_delete_track_atomic($1)',['00000000-0000-4000-8000-000000000011']);
+
+ // 普通账号：不得虚报不存在的存储文件，也不得伪造小 size_bytes 绕过单首 20 MB 上限
+ await as('authenticated',guest);
+ await denied('insert into public.user_ambient_tracks(user_id,title,file_path,size_bytes) values($1,$2,$3,$4)',[guest,'phantom',guest+'/missing.mp3',100]);
+ await allowed("insert into storage.objects(bucket_id,name,metadata) values('ambient-tracks',$1,$2::jsonb)",[guest+'/too-big.mp3',JSON.stringify({size:26214400})]);
+ await denied('insert into public.user_ambient_tracks(user_id,title,file_path,size_bytes) values($1,$2,$3,$4)',[guest,'fake-small',guest+'/too-big.mp3',100]);
+ await allowed("delete from storage.objects where bucket_id='ambient-tracks' and name=$1",[guest+'/too-big.mp3']);
+
+ // 上传 5 MB 文件但提交 size_bytes=1：触发器强制覆盖为服务端真实大小 5242880，且后续仅可修改 title
+ await allowed("insert into storage.objects(bucket_id,name,metadata) values('ambient-tracks',$1,$2::jsonb)",[guest+'/real-5m.mp3',JSON.stringify({size:5242880})]);
+ const guestTrack=(await allowed('insert into public.user_ambient_tracks(user_id,title,file_path,size_bytes) values($1,$2,$3,$4) returning id,size_bytes',[guest,'原始标题',guest+'/real-5m.mp3',1])).rows[0];
+ assert.equal(Number(guestTrack.size_bytes),5242880);
+ await denied('update public.user_ambient_tracks set size_bytes=1 where id=$1',[guestTrack.id]);
+ await denied('update public.user_ambient_tracks set file_path=$1 where id=$2',[guest+'/other.mp3',guestTrack.id]);
+ await allowed('update public.user_ambient_tracks set title=$1 where id=$2',['改名成功',guestTrack.id]);
+
+ // 删除入队后，若存储文件尚未清理：队列不可清空，且待清理槽位与容量计入配额
+ const delAmbient=(await allowed('select * from public.ambient_delete_track_atomic($1)',[guestTrack.id])).rows[0];
+ assert.equal(delAmbient.deleted,true);assert.equal(delAmbient.file_path,guest+'/real-5m.mp3');
+ assert.equal(Number(delAmbient.size_bytes),5242880);
+ await denied('delete from public.ambient_track_deletions where user_id=$1',[guest]);
+ const qPending=(await allowed('select * from public.ambient_track_quota()')).rows[0];
+ assert.equal(Number(qPending.pending_deletions),1);
+ assert.equal(Number(qPending.used_bytes),5242880);
+
+ // 用掉剩余 9 个槽位（此时 1 个在待清理队列 + 9 个在列表 = 10），再传第 10 首（合计 11 个占用）被拒绝
+ for(let i=0;i<9;i++){
+  const p=`${guest}/slot-${i}.mp3`;
+  await allowed("insert into storage.objects(bucket_id,name,metadata) values('ambient-tracks',$1,$2::jsonb)",[p,JSON.stringify({size:1024})]);
+  await allowed('insert into public.user_ambient_tracks(user_id,title,file_path,size_bytes) values($1,$2,$3,$4)',[guest,`曲目${i}`,p,1024]);
+ }
+ await allowed("insert into storage.objects(bucket_id,name,metadata) values('ambient-tracks',$1,$2::jsonb)",[guest+'/over-limit.mp3',JSON.stringify({size:1024})]);
+ await denied('insert into public.user_ambient_tracks(user_id,title,file_path,size_bytes) values($1,$2,$3,$4)',[guest,'第十一占用',guest+'/over-limit.mp3',1024]);
+
+ // 存储文件真正移除后，允许清空待清理队列并释放槽位，先前文件随即可以登记
+ await allowed("delete from storage.objects where bucket_id='ambient-tracks' and name=$1",[guest+'/real-5m.mp3']);
+ await allowed('delete from public.ambient_track_deletions where user_id=$1',[guest]);
+ await allowed('insert into public.user_ambient_tracks(user_id,title,file_path,size_bytes) values($1,$2,$3,$4)',[guest,'释放后可用',guest+'/over-limit.mp3',1024]);
+
+ // 店主特例：超过 20 MB 单文件放行且可重复执行迁移不丢失已有曲目
+ await as('authenticated',owner);
+ await allowed("insert into storage.objects(bucket_id,name,metadata) values('ambient-tracks',$1,$2::jsonb)",[owner+'/lossless.flac',JSON.stringify({size:26214400})]);
+ await allowed('insert into public.user_ambient_tracks(user_id,title,file_path,size_bytes) values($1,$2,$3,$4)',[owner,'店主无损',owner+'/lossless.flac',26214400]);
+ await db.exec('reset role');
+ await db.exec(ambientSQL);checks++;
+ await as('authenticated',owner);
+ assert.equal((await allowed('select id from public.user_ambient_tracks where user_id=$1',[owner])).rows.length,1);
+
+ // 自检脚本正反控制（权限放宽立即报错，恢复后通过）
+ await db.exec('reset role');
+ await db.exec(ambientCheck);checks++;
+ await db.exec('grant update (size_bytes) on public.user_ambient_tracks to authenticated');
+ await assert.rejects(db.exec(ambientCheck),/size_bytes/,'体检没抓到"authenticated 可改 size_bytes"');checks++;
+ await db.exec('revoke update on public.user_ambient_tracks from authenticated;grant update (title) on public.user_ambient_tracks to authenticated;');
+ await db.exec('grant execute on function public.ambient_delete_track_atomic(uuid) to anon');
+ await assert.rejects(db.exec(ambientCheck),/ambient_delete_track_atomic/,'体检没抓到"anon 可调用 ambient_delete_track_atomic"');checks++;
+ await db.exec('revoke execute on function public.ambient_delete_track_atomic(uuid) from anon');
+ await db.exec(ambientCheck);checks++;
+
+ console.log(`PASS ${checks} PostgreSQL checks: owner CRUD, visitor isolation, storage isolation, CAS conflict, atomic memo delete, ambient tracks quota/queue/check, guestbook moderation/idempotency/privacy, avatar row/storage isolation, idempotent migration, schema self-check`);
 } finally {await db.close();}

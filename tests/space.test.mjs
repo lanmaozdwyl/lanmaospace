@@ -32,11 +32,12 @@ class El{
 async function fixture(other=false,options={}){
  const id='00000000-0000-4000-8000-000000000001',target='00000000-0000-4000-8000-000000000002',elements=new Map(),calls=[],downloads=[];let auth;
  const get=id=>{if(!elements.has(id))elements.set(id,new El());return elements.get(id);};
- const client={auth:{getUser:async()=>({data:{user:{id}}}),onAuthStateChange:fn=>{auth=fn;}},rpc:async(name,args)=>{calls.push({rpc:name,args});if(name==='my_space_blocks')return {data:options.blockList||[]};return {data:[{user_id:other?target:id,display_name:'<script>name</script>',bio:'<img onerror=alert(1)>',links:[],updated_at:'2026-11-03'}]};},from(table){let body,filters=[];const q={select(){return q;},eq(k,v){filters.push([k,v]);return q;},order(){return q;},range(){return q;},maybeSingle(){return q;},insert(v){body=v;return q;},update(v){body=v;return q;},then(resolve){calls.push({table,body,filters});resolve({count:options.count??0,data:table==='space_blocks'?(options.blocked?[{blocked_id:target}]:[]):table==='space_posts'?(body?(options.conflict?[]:[{id:'post1'}]):(options.posts||[])):(table==='profiles'?null:{user_id:id,display_name:'stored name',bio:'',links:[],updated_at:'v1'})});}};return q;}};
+ const insertedPosts=[];
+ const client={auth:{getUser:async()=>({data:{user:{id}}}),onAuthStateChange:fn=>{auth=fn;}},rpc:async(name,args)=>{calls.push({rpc:name,args});if(name==='my_space_blocks')return {data:options.blockList||[]};return {data:[{user_id:other?target:id,display_name:'<script>name</script>',bio:'<img onerror=alert(1)>',links:[],updated_at:'2026-11-03'}]};},from(table){let body,filters=[];const q={select(){return q;},eq(k,v){filters.push([k,v]);return q;},order(){return q;},range(){return q;},maybeSingle(){return q;},insert(v){body=v;return q;},update(v){body=v;return q;},then(resolve){calls.push({table,body,filters});if(table==='space_posts'&&body&&!Array.isArray(body)&&body.id&&body.body!==undefined)insertedPosts.push(body);const failPostsSelect=table==='space_posts'&&!body&&filters.some(([k])=>k==='archived')&&(client.__failPostsSelect??options.failPostsSelect);if(failPostsSelect){resolve({data:null,error:Error('posts select timeout')});return;}const idFilter=table==='space_posts'&&!body?filters.find(([k])=>k==='id'):null;resolve({count:options.count??0,data:table==='space_blocks'?(options.blocked?[{blocked_id:target}]:[]):table==='space_posts'?(body?(options.conflict?[]:[{id:'post1'}]):(idFilter?insertedPosts.filter(p=>p.id===idFilter[1]):[...insertedPosts,...(options.posts||[])])):(table==='profiles'?null:{user_id:id,display_name:'stored name',bio:'',links:[],updated_at:'v1'})});}};return q;}};
  const document={body:new El(),getElementById:get,createElement:tag=>{const e=new El();e.tag=tag;return e;}};
  const ctx=vm.createContext({document,window:{addEventListener(){},confirm:()=>true,location:{replace(){}}},location:{search:other?'?user='+target:'',pathname:'/space',reload(){}},Blob,URL:{createObjectURL(blob){downloads.push(blob);return 'blob:fixture';},revokeObjectURL(){}},setTimeout(fn){fn();},URLSearchParams,crypto,Date,Error,console,getSupabase:async()=>client,cleanSpace,cleanPost,memberId,applyFormat,renderMarkdown,avatarDisplay,fallbackAvatarDisplay,exportOwnSpace,readSpaceUsage,avatarPublicUrl(){return '';}});
  const source=readFileSync(new URL('../space.js',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'');
- vm.runInContext(source,ctx);for(let i=0;i<12;i++)await new Promise(r=>setImmediate(r));return{get,calls,auth,ctx,downloads};
+ vm.runInContext(source,ctx);for(let i=0;i<12;i++)await new Promise(r=>setImmediate(r));return{get,calls,auth,ctx,downloads,client};
 }
 test('自己的空间显示编辑表单，用户内容用纯文本输出',async()=>{const f=await fixture();assert.equal(f.get('space-app').hidden,false);assert.equal(f.get('space-editor').hidden,false);assert.equal(f.get('member-bio').textContent,'<img onerror=alert(1)>');assert.equal(f.get('link-editor').children.length,6);});
 test('其他成员空间不显示写入入口，退出时移除内容',async()=>{const f=await fixture(true);assert.equal(f.get('space-editor').hidden,true);assert.equal(f.get('post-form').hidden,true);f.auth('SIGNED_OUT');assert.equal(f.get('space-app').hidden,true);assert.equal(f.get('space-app').children.length,0);});
@@ -301,5 +302,34 @@ export async function getSupabase() { return client; }
     } finally {
         server.close();
     }
+});
+
+test('动态已确认入库但随后刷新列表超时时，明确提示已发布并提供“刷新列表”而不报错或重复提交', async () => {
+    const f = await fixture(false, {posts: [postFixture]});
+    const insertsBefore = f.calls.filter(c => c.table === 'space_posts' && c.body).length;
+    assert.equal(insertsBefore, 0);
+
+    f.get('post-body').value = '已经入库的动态正文';
+    f.get('post-body').oninput();
+    f.client.__failPostsSelect = true;
+
+    f.get('post-form').onsubmit({preventDefault() {}});
+    for (let i = 0; i < 12; i++) await new Promise(r => setImmediate(r));
+
+    const insertsAfter = f.calls.filter(c => c.table === 'space_posts' && c.body).length;
+    assert.equal(insertsAfter, 1);
+    assert.equal(f.get('post-body').value, '');
+    assert.match(f.get('space-status').textContent, /动态已发布/);
+    assert.doesNotMatch(f.get('space-status').textContent, /操作失败/);
+    assert.equal(f.get('posts-refresh').hidden, false);
+
+    // 恢复网络后点“刷新列表”，不再重复 insert
+    f.client.__failPostsSelect = false;
+    f.get('posts-refresh').onclick();
+    for (let i = 0; i < 12; i++) await new Promise(r => setImmediate(r));
+
+    assert.equal(f.calls.filter(c => c.table === 'space_posts' && c.body).length, 1);
+    assert.equal(f.get('posts-refresh').hidden, true);
+    assert.match(f.get('space-status').textContent, /动态列表已刷新/);
 });
 
