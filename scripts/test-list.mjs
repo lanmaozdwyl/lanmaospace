@@ -4,6 +4,7 @@ export const TESTS = [
     'tests/study.test.mjs',
     'tests/reader-storage.test.mjs',
     'tests/reader-book-db.test.mjs',
+    'tests/reader-worker.test.mjs',
     'tests/memo.test.mjs',
     'tests/guestbook-admin.test.mjs',
     'tests/avatar.test.mjs',
@@ -38,4 +39,5 @@ export const TESTS = [
     'tests/script-defer.test.mjs',
     'tests/reader-scroll-perf.test.mjs',
     'tests/schema-version.test.mjs',
+    'tests/architecture-regressions.test.mjs',
 ];

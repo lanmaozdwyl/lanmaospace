@@ -1,6 +1,8 @@
 import {getSupabase, getCachedSession} from './lib/supabase-client.js';
 import {MODES,freshFocus,readFocus,reconcileFocus,changeFocus} from './lib/focus.mjs?v=20261202';
 import {phaseAt} from './lib/study-plan.mjs';
+import {isPaneActive, sameOriginTopWindow} from './lib/core/lifecycle.mjs';
+import {attachTopFocusHost, registerFocusHost} from './lib/core/focus-store.mjs';
 const $=id=>document.getElementById(id);
 const originalTitle=typeof document!=='undefined'?document.title:'';
 let state=freshFocus(Date.now()),key=null,ended=false,working=false,audio=null,timer=null,bgTimeout=null,lastSignal=null,remoteHost=null,unsubRemote=null,paneVisible=true;
@@ -8,9 +10,14 @@ const hostSubscribers=new Set();
 function safeClearInterval(id){if(id&&typeof clearInterval==='function')clearInterval(id);}
 function safeClearTimeout(id){if(id&&typeof clearTimeout==='function')clearTimeout(id);}
 function isPaneVisible(){
+ if(typeof isPaneActive==='function')return isPaneActive(document);
  try{return document.documentElement?.dataset?.shellPaneActive!=='0';}catch{return true;}
 }
 function sameOriginTopWin(){
+ if(typeof sameOriginTopWindow==='function'){
+  const topWin=sameOriginTopWindow(window);
+  return topWin&&topWin!==window?topWin:null;
+ }
  try{
   const topWin=window.top;
   if(!topWin||topWin===window)return null;
@@ -371,23 +378,32 @@ function attachRemoteFocusHost(host){
 async function init(){try{
  const topWin=sameOriginTopWin();
  if(topWin){
-  if(topWin.__lanmaoFocusHost&&attachRemoteFocusHost(topWin.__lanmaoFocusHost))return;
-  topWin.addEventListener?.('lanmao-focus-host-ready',()=>{
-   if(topWin.__lanmaoFocusHost)attachRemoteFocusHost(topWin.__lanmaoFocusHost);
-  },{once:true});
+  if(typeof attachTopFocusHost==='function'){
+   if(attachTopFocusHost(window,host=>attachRemoteFocusHost(host)))return;
+  }else{
+   if(topWin.__lanmaoFocusHost&&attachRemoteFocusHost(topWin.__lanmaoFocusHost))return;
+   topWin.addEventListener?.('lanmao-focus-host-ready',()=>{
+    if(topWin.__lanmaoFocusHost)attachRemoteFocusHost(topWin.__lanmaoFocusHost);
+   },{once:true});
+  }
  }
  const client=await getSupabase(),{data,error}=typeof getCachedSession==='function'?await getCachedSession({client}):await client.auth.getSession();if(error||!data.session)return;
  if(remoteHost)return;
  const uid=data.session.user.id;key='lanmao_focus_v3_'+uid;await mutate('tick');publishNativeFocus();
  client.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||(session?.user?.id&&session.user.id!==uid)){ended=true;safeClearInterval(timer);timer=null;safeClearTimeout(bgTimeout);bgTimeout=null;setZenMode(false);state=freshFocus(Date.now());publishNativeFocus();document.title=originalTitle||'Lanmao Space | 蓝昴空间';emitHostState();paint();panel(false);audio?.close().catch(()=>{});}});
  if(!topWin){
-  window.__lanmaoFocusHost={
+  const hostApi={
    getSnapshot:()=>({state:{...state},key,ended}),
    subscribe(fn){if(typeof fn!=='function')return()=>{};hostSubscribers.add(fn);fn({state:{...state},key,ended});return()=>hostSubscribers.delete(fn);},
    mutate:action=>mutate(action),
    getActiveTimerCount:()=>Number(Boolean(timer))+Number(Boolean(bgTimeout)),
   };
-  if(typeof CustomEvent==='function')window.dispatchEvent?.(new CustomEvent('lanmao-focus-host-ready'));
+  if(typeof registerFocusHost==='function'){
+   registerFocusHost(window,hostApi);
+  }else{
+   window.__lanmaoFocusHost=hostApi;
+   if(typeof CustomEvent==='function')window.dispatchEvent?.(new CustomEvent('lanmao-focus-host-ready'));
+  }
  }
  notify('仅保存于此账号的当前浏览器；手机 App 与其他设备分别计时。锁屏提示受系统限制。');
  paint();syncScheduler();

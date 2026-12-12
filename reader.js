@@ -126,6 +126,7 @@
     let dbInstance = null;
     let bookDb = null;
     let hydrateStubBookFn = null;
+    let readerWorkerClient = null;
     let searchRequestSeq = 0;
 
     // ===== 3. 工具函数 =====
@@ -1555,6 +1556,38 @@
             return;
         }
 
+        const finishSearchRender = (matches, matchedChapters, truncated = false) => {
+            if (badge) {
+                badge.textContent = truncated ? `${matches.length}+` : String(matches.length);
+                badge.hidden = matches.length === 0;
+            }
+            if (matches.length === 0) {
+                if (metaContainer) {
+                    metaContainer.textContent = '共找到 0 处匹配';
+                }
+                renderSearchEmptyState(resultsContainer, 'no-results', trimmed);
+                return;
+            }
+            if (metaContainer) {
+                const limitNote = truncated ? '（已达单次显示上限）' : '';
+                metaContainer.innerHTML = `共找到 <span class="meta-count-highlight">${matches.length}</span> 处匹配（${matchedChapters} 个章节）${limitNote}`;
+            }
+            renderSearchResults(matches, trimmed);
+        };
+
+        const needsWorkerSearch = typeof readerWorkerClient !== 'undefined' && readerWorkerClient && (
+            book.chapters.length >= 10 ||
+            book.chapters.reduce((sum, ch) => sum + (Array.isArray(ch?.content) ? ch.content.join('\n').length : (typeof ch?.content === 'string' ? ch.content.length : 0)), 0) >= 20000
+        );
+        if (needsWorkerSearch) {
+            if (metaContainer) metaContainer.textContent = '正在后台检索全书…';
+            readerWorkerClient.searchChapters(book.chapters, trimmed).then(res => {
+                if (!readerSessionActive || reqSeq !== searchRequestSeq || state.currentBook !== book) return;
+                finishSearchRender(res.matches || [], res.matchedChapterCount || 0, Boolean(res.truncated));
+            }).catch(() => {});
+            return;
+        }
+
         const matches = [];
         const lowerQuery = trimmed.toLowerCase();
 
@@ -1593,25 +1626,8 @@
             }
         });
 
-        if (badge) {
-            badge.textContent = String(matches.length);
-            badge.hidden = matches.length === 0;
-        }
-
-        if (matches.length === 0) {
-            if (metaContainer) {
-                metaContainer.textContent = '共找到 0 处匹配';
-            }
-            renderSearchEmptyState(resultsContainer, 'no-results', trimmed);
-            return;
-        }
-
         const matchedChapters = new Set(matches.map(m => m.chapterIndex)).size;
-        if (metaContainer) {
-            metaContainer.innerHTML = `共找到 <span class="meta-count-highlight">${matches.length}</span> 处匹配（${matchedChapters} 个章节）`;
-        }
-
-        renderSearchResults(matches, trimmed);
+        finishSearchRender(matches, matchedChapters, false);
     }
 
     function renderSearchResults(matches, query) {
@@ -4983,24 +4999,52 @@
                 return;
             }
 
+            const finalizeImportedBook = bookObj => {
+                saveCustomBook(bookObj, (success) => {
+                    if (success) {
+                        showToast(`📖 已载入《${bookObj.title}》，已保存在本机书架！`, 3200);
+                    } else {
+                        showToast(`⚠️ 《${bookObj.title}》已载入临时阅读，但本机存储已满，刷新可能不会保留`, 4000);
+                    }
+                });
+                renderBookshelfGrid();
+                switchView('reader', bookObj.id, 0, 1);
+                closeAllDrawers();
+                finishImport();
+            };
+
+            if (typeof readerWorkerClient !== 'undefined' && readerWorkerClient) {
+                setImportingState(true, `正在后台解析《${cleanName}》章节…`);
+                readerWorkerClient.parseBuffer(file.name, buffer).then(parsed => {
+                    if (!readerSessionActive) {
+                        finishImport();
+                        return;
+                    }
+                    if (parsed?.empty || !parsed?.book) {
+                        finishImport();
+                        showToast('文件解析为空，请重新选择');
+                        return;
+                    }
+                    finalizeImportedBook(parsed.book);
+                }).catch(() => {
+                    const text = decodeBookText(buffer);
+                    if (!text || !text.trim()) {
+                        finishImport();
+                        showToast('文件解析为空，请重新选择');
+                        return;
+                    }
+                    finalizeImportedBook(parseUploadedFile(file.name, text));
+                });
+                return;
+            }
+
             const text = decodeBookText(buffer);
             if (!text || !text.trim()) {
                 finishImport();
                 showToast('文件解析为空，请重新选择');
                 return;
             }
-            const bookObj = parseUploadedFile(file.name, text);
-            saveCustomBook(bookObj, (success) => {
-                if (success) {
-                    showToast(`📖 已载入《${bookObj.title}》，已保存在本机书架！`, 3200);
-                } else {
-                    showToast(`⚠️ 《${bookObj.title}》已载入临时阅读，但本机存储已满，刷新可能不会保留`, 4000);
-                }
-            });
-            renderBookshelfGrid();
-            switchView('reader', bookObj.id, 0, 1);
-            closeAllDrawers();
-            finishImport();
+            finalizeImportedBook(parseUploadedFile(file.name, text));
         };
         reader.onerror = function () {
             finishImport();
@@ -6536,10 +6580,11 @@
     async function startReader() {
         const pending = document.getElementById('reader-session-status');
         try {
-            const [{getSupabase, getCachedSession}, {readerAccountKey, readerAccountStorage}, bookDbMod] = await Promise.all([
+            const [{getSupabase, getCachedSession}, {readerAccountKey, readerAccountStorage}, bookDbMod, workerMod] = await Promise.all([
                 import('/lib/supabase-client.js'),
                 import('/lib/reader-account.mjs'),
                 import('/lib/reader-book-db.mjs').catch(() => null),
+                import('/lib/reader-worker-client.mjs').catch(() => null),
             ]);
             const client = await getSupabase();
             const {data, error} = await getCachedSession({client});
@@ -6562,9 +6607,13 @@
                 hydrateStubBookFn = bookDbMod.hydrateStubBook;
                 bookDb = bookDbMod.createReaderBookDb({dbName: readerDatabaseName});
             }
+            if (workerMod && typeof workerMod.createReaderWorkerClient === 'function') {
+                readerWorkerClient = workerMod.createReaderWorkerClient();
+            }
             const showReader = visible => document.body.toggleAttribute('data-reader-ready', visible);
             function endSession(signOut) {
                 readerSessionActive = false;
+                readerWorkerClient?.dispose?.();
                 document.querySelector('dialog.review-editor')?.close();
                 showReader(false);
                 if (signOut) replaceTopLocation('/login.html');
