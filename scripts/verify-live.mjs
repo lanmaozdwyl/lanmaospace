@@ -3,6 +3,7 @@
 // JS/CSS/目录数据用换行规范化后的哈希或结构比对；商品图片只核验状态、类型与大小，不比对字节。
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
+import {parseMemoConfig, verifyDatabaseSchema} from './verify-db.mjs';
 const site = (process.argv[2] || 'https://lanmaospace.pages.dev').replace(/\/$/, '');
 const root = new URL('../', import.meta.url);
 const digest = text => createHash('sha256').update(text.replaceAll('\r\n', '\n')).digest('hex');
@@ -114,6 +115,22 @@ for (const [label, path, detail] of [
         if (!ok) stale.push(label);
         ready &&= ok;
     } catch (error) { ready = false; unverified.push(label); console.log(`${label}: REQUEST_FAILED (${error.name})，已重试 ${TIMEOUTS.length} 次`); }
+}
+
+// 核对正式 Supabase 数据库结构版本与本地代码是否同步。
+try {
+    const cfg = parseMemoConfig(await localText('memo-config.js'));
+    const dbCheck = await verifyDatabaseSchema(cfg);
+    console.log(dbCheck.message);
+    if (!dbCheck.ok) {
+        ready = false;
+        if (dbCheck.status === 'unverified') unverified.push('supabase:schema-version');
+        else stale.push('supabase:schema-version');
+    }
+} catch (error) {
+    ready = false;
+    unverified.push('supabase:schema-version');
+    console.log(`supabase:schema-version: CHECK_FAILED (${error.message})`);
 }
 
 // 三种结论分开说：确认过时、只是没验完、全部一致。混成一句 NOT_READY 的话，

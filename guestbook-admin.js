@@ -48,8 +48,21 @@ async function identify(){
  for(const [value,text] of [['false','待审核'],['true','已公开']]){const option=document.createElement('option');option.value=value;option.textContent=text;filter.append(option);}
  filter.onchange=()=>{offset=0;load();};
  status=document.createElement('p');status.setAttribute('role','status');list=document.createElement('div');
+ const schemaNotice=document.createElement('p');schemaNotice.hidden=true;
  previous=button('上一页',()=>{offset=Math.max(0,offset-50);load();});next=button('下一页',()=>{offset+=50;load();});
- panel.append(heading,filter,button('刷新',load),status,list,previous,next);host.after(panel);offset=0;load();
+ panel.append(heading,filter,button('刷新',load),status,list,previous,next,schemaNotice);host.after(panel);offset=0;load();
+ const schemaTimer=setTimeout(()=>{
+  if(version!==epoch)return;
+  client.rpc('lanmao_schema_status').then(({data:schema,error:schemaErr})=>{
+   if(version!==epoch||!schemaNotice)return;
+   if(schemaErr||!schema||schema.ok===false||schema.schema_version!=='2026-12-12.1'){
+    const detail=Array.isArray(schema?.missing)&&schema.missing.length?`（缺失：${schema.missing.slice(0,4).join('、')}）`:'';
+    schemaNotice.textContent=`提示：Supabase 数据库版本未与站点同步${detail}，请在后台执行对应 SQL 迁移或运行 npm run verify:db。`;
+    schemaNotice.hidden=false;
+   }
+  }).catch(()=>{});
+ },50);
+ schemaTimer?.unref?.();
 }
 if(host){
  try{client=await getSupabase();client.auth.onAuthStateChange((event)=>{if(event==='SIGNED_OUT')clear();else if(event==='SIGNED_IN')setTimeout(()=>identify(),0);});await identify();}

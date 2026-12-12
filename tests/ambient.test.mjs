@@ -310,3 +310,68 @@ test('本地伴读音频：本地解码循环、错误兜底、清除恢复与�
     assert.equal(ui.el('ambient-local-clear').hidden, true);
 });
 
+test('弱网刷新云端曲库报错时不误判为退出登录，保留已加载曲目并提供重试入口', async () => {
+    let shouldFail = false;
+    let loadCount = 0;
+    const tracks = [{id: 'track-1', title: '山谷清风', size_bytes: 2048, file_path: 'u1/1.mp3'}];
+    const ui = uiFixture({
+        cloudStore: () => ({
+            async load() {
+                loadCount += 1;
+                if (shouldFail) throw new TypeError('Failed to fetch');
+                return {
+                    signedIn: true,
+                    ready: true,
+                    userId: 'u1',
+                    tracks,
+                    quota: {isOwner: false, maxTracks: 10, maxFileBytes: 20971520, maxTotalBytes: 104857600, usedBytes: 2048},
+                    pendingDeletions: 0,
+                    pendingBytes: 0,
+                    unconfirmedUploads: 0,
+                };
+            },
+            subscribeAuth: async () => () => {},
+            clearCache: async () => {},
+        }),
+    });
+    await tick();
+    assert.equal(ui.el('ambient-cloud-panel').hidden, false);
+    assert.equal(ui.el('ambient-cloud-list').children.length, 1);
+
+    // 初次即弱网失败但已知登录态，仍保留云端面板并展示重试加载按钮
+    shouldFail = true;
+    const uiOfflineFirst = uiFixture({
+        cloudStore: () => ({
+            async load() {
+                loadCount += 1;
+                if (shouldFail) {
+                    throw Object.assign(new TypeError('Failed to fetch'), {signedIn: true, userId: 'u1'});
+                }
+                return {
+                    signedIn: true,
+                    ready: true,
+                    userId: 'u1',
+                    tracks,
+                    quota: {isOwner: false, maxTracks: 10, maxFileBytes: 20971520, maxTotalBytes: 104857600, usedBytes: 2048},
+                    pendingDeletions: 0,
+                    pendingBytes: 0,
+                    unconfirmedUploads: 0,
+                };
+            },
+            subscribeAuth: async () => () => {},
+            clearCache: async () => {},
+        }),
+    });
+    await tick();
+    assert.equal(uiOfflineFirst.el('ambient-cloud-panel').hidden, false, '弱网失败绝不能把已登录用户误判为未登录并隐藏云曲库面板');
+    assert.match(uiOfflineFirst.el('ambient-cloud-status').textContent, /无法连接|网络/);
+    const retryBtn = uiOfflineFirst.el('ambient-cloud-list').children[0]?.children?.[0];
+    assert.match(retryBtn?.textContent || '', /重试加载/);
+
+    shouldFail = false;
+    await retryBtn.events.click();
+    await tick();
+    assert.equal(uiOfflineFirst.el('ambient-cloud-list').children.length, 1);
+    assert.ok(loadCount >= 3);
+});
+

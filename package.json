@@ -8,7 +8,8 @@
     "test:memo": "node --test tests/memo*.test.mjs",
     "test:db": "node tests/permissions.test.mjs",
     "check": "node scripts/check.mjs",
-    "build": "node scripts/build.mjs"
+    "build": "node scripts/build.mjs",
+    "verify:db": "node scripts/verify-db.mjs"
   },
   "keywords": [
     "personal-website",

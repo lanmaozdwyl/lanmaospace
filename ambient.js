@@ -1,7 +1,7 @@
 import {connectAmbientSession} from './lib/ambient-session.mjs';
 import {attachMixer} from './lib/ambient-mixer.mjs?v=20261209c';
 import {sceneNames} from './lib/ambient-scenes.mjs?v=20261209c';
-import {createAmbientCloudStore, formatBytes} from './lib/ambient-cloud.mjs?v=20261212a';
+import {createAmbientCloudStore, formatBytes} from './lib/ambient-cloud.mjs?v=20261212b';
 import {AMBIENT_SOUNDS, AmbientPlayer, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261209c';
 
 const play = document.getElementById('ambient-master-play');
@@ -97,7 +97,43 @@ if (play) {
         const cloudFileInput = byId('ambient-cloud-file');
         const cloudStore = createAmbientCloudStore();
         let authEpoch = 0;
-        let cloudState = {signedIn: false, ready: true, tracks: [], quota: null, pendingDeletions: 0, pendingBytes: 0, pendingUploadFile: null, busy: false};
+        let cloudState = {
+            signedIn: false,
+            ready: true,
+            userId: null,
+            tracks: [],
+            quota: null,
+            pendingDeletions: 0,
+            pendingBytes: 0,
+            unconfirmedUploads: 0,
+            pendingUploadFile: null,
+            loadError: false,
+            busy: false,
+        };
+        let unsubscribeAuth = null;
+        let unsubscribeChange = null;
+        let destroyed = false;
+
+        function formatCloudErr(err, fallback = '网络连接不稳定，请检查网络后重试') {
+            if (typeof cloudStore.formatError === 'function') {
+                return cloudStore.formatError(err, fallback);
+            }
+            const msg = String(err?.message || '').trim();
+            if (/failed to fetch|networkerror|load failed|fetch failed|timeout|offline|abort/i.test(msg) && !/[\u4e00-\u9fff]/.test(msg)) {
+                return fallback;
+            }
+            return msg || fallback;
+        }
+
+        function getKnownAuthedUserId() {
+            try {
+                const topWin = globalThis.window?.top || globalThis.window;
+                if (topWin && topWin.location?.origin === globalThis.window?.location?.origin) {
+                    return topWin.__lanmaoAuthedUserId || null;
+                }
+            } catch {}
+            return null;
+        }
 
         function syncButtons() {
             if (!cloudListEl) return;
@@ -148,13 +184,14 @@ if (play) {
                 const created = await cloudStore.upload(file, cloudState.tracks, quotaWithPending);
                 if (epoch !== authEpoch) return;
                 cloudState.pendingUploadFile = null;
+                cloudState.loadError = false;
                 const recovered = created.recovered || cloudState.tracks.some(item => item.id === created.id);
                 cloudState.tracks = [created, ...cloudState.tracks.filter(item => item.id !== created.id)];
                 render(recovered ? `已确认云端曲目「${created.title}」` : `已上传到云端：${created.title}`);
                 playTrack(created, cloudStore, true);
             } catch (err) {
                 if (epoch !== authEpoch) return;
-                cloudState.pendingUploadFile = err?.unconfirmed && !err.cleanupPending ? file : null;
+                cloudState.pendingUploadFile = (err?.unconfirmed || err?.retryableUpload) && !err.cleanupPending ? file : null;
                 if (err?.cleanupPending) {
                     const added = err.addedPending ? 1 : 0;
                     cloudState.pendingDeletions = Math.max(cloudState.pendingDeletions + added, Number(err.pendingCount) || 1);
@@ -162,8 +199,10 @@ if (play) {
                     render(err.message || '曲目登记失败，云端文件待清理，可能仍占用空间。');
                 } else if (err?.unconfirmed) {
                     render('上传结果待确认。恢复连接后可重试。刷新页面后请先查看曲库，若没有这首，再选择同一文件。');
+                } else if (err?.retryableUpload) {
+                    render(err.message || '网络连接不稳定，音频上传中断。恢复连接后可点击下方重试。');
                 } else {
-                    render(`上传失败：${err?.message || '请检查登录状态或文件大小'}`);
+                    render(`上传失败：${formatCloudErr(err, '请检查网络、登录状态或文件大小')}`);
                 }
             } finally {
                 if (epoch === authEpoch) {
@@ -190,12 +229,26 @@ if (play) {
             }
             if (cloudStatusEl) {
                 const pendingTip = cloudState.pendingDeletions > 0 ? `曲目已移除，仍有 ${cloudState.pendingDeletions} 个文件待清理（占用空间）。` : '';
-                cloudStatusEl.textContent = note || pendingTip || (cloudState.setupNeeded
+                const unconfirmedTip = cloudState.unconfirmedUploads > 0 && !cloudState.pendingUploadFile
+                    ? '上次有未确认的上传记录：若曲库中尚无该曲目，重新选择同一文件即可继续完成登记。'
+                    : '';
+                cloudStatusEl.textContent = note || pendingTip || unconfirmedTip || (cloudState.setupNeeded
                     ? '云端曲库尚未初始化：请店主在 Supabase 后台执行 supabase/ambient-tracks.sql。'
                     : cloudState.tracks.length === 0 ? '暂无云端曲目 · 可点击上方「上传到云端」跨设备同步收听。' : '');
             }
             if (!cloudListEl) return;
             cloudListEl.replaceChildren();
+            if (cloudState.loadError) {
+                const reloadRow = document.createElement('div');
+                reloadRow.className = 'ambient-cloud-item';
+                const reloadBtn = document.createElement('button');
+                reloadBtn.type = 'button';
+                reloadBtn.className = 'ambient-cloud-play';
+                reloadBtn.textContent = '重试加载云端曲库';
+                reloadBtn.addEventListener('click', () => refresh('', true));
+                reloadRow.append(reloadBtn);
+                cloudListEl.append(reloadRow);
+            }
             if (cloudState.pendingUploadFile) {
                 const retryRow = document.createElement('div');
                 retryRow.className = 'ambient-cloud-item';
@@ -268,7 +321,7 @@ if (play) {
                             render(`已从云端删除「${track.title}」`);
                         }
                     } catch (err) {
-                        render(`删除失败：${err?.message || '请稍后重试'}`);
+                        render(`删除失败：${formatCloudErr(err, '网络异常，请稍后重试')}`);
                     } finally {
                         cloudState.busy = false;
                     }
@@ -279,18 +332,46 @@ if (play) {
             syncButtons();
         }
 
-        async function refresh(note = '') {
-            if (!cloudPanel) return;
+        async function refresh(note = '', force = false) {
+            if (!cloudPanel || destroyed) return;
             const epoch = authEpoch;
             try {
-                const result = await cloudStore.load();
-                if (epoch !== authEpoch) return;
-                cloudState = {...cloudState, ...result};
+                const result = await cloudStore.load(force ? {force: true} : undefined);
+                if (epoch !== authEpoch || destroyed) return;
+                cloudState = {...cloudState, ...result, loadError: false};
                 render(note);
-            } catch {
-                if (epoch !== authEpoch) return;
-                cloudState = {signedIn: false, ready: false, tracks: [], quota: null, pendingDeletions: 0, pendingBytes: 0, pendingUploadFile: null, busy: false};
-                render();
+            } catch (err) {
+                if (epoch !== authEpoch || destroyed) return;
+                const knownSignedIn = Boolean(cloudState.signedIn || err?.signedIn || getKnownAuthedUserId());
+                if (knownSignedIn) {
+                    cloudState = {
+                        ...cloudState,
+                        signedIn: true,
+                        ready: cloudState.tracks.length > 0,
+                        userId: cloudState.userId || err?.userId || getKnownAuthedUserId(),
+                        quota: cloudState.quota || err?.quota || null,
+                        loadError: true,
+                    };
+                    const errNote = note || (cloudState.tracks.length > 0
+                        ? '网络暂时异常，当前显示已加载的曲目，恢复连接后可重试同步。'
+                        : `云端曲库暂时无法连接：${formatCloudErr(err, '请检查网络后点击重试')}`);
+                    render(errNote);
+                } else {
+                    cloudState = {
+                        signedIn: false,
+                        ready: false,
+                        userId: null,
+                        tracks: [],
+                        quota: null,
+                        pendingDeletions: 0,
+                        pendingBytes: 0,
+                        unconfirmedUploads: 0,
+                        pendingUploadFile: null,
+                        loadError: false,
+                        busy: false,
+                    };
+                    render();
+                }
             }
         }
 
@@ -300,26 +381,94 @@ if (play) {
             await uploadCloudFile(file);
         });
 
-        globalThis.addEventListener?.('online', () => {
-            if (cloudState.signedIn && cloudState.pendingDeletions > 0 && !cloudState.busy) {
+        const handleOnline = () => {
+            if (!cloudState.signedIn || cloudState.busy) return;
+            if (cloudState.loadError) {
+                refresh('', true);
+            } else if (cloudState.pendingDeletions > 0) {
                 runPendingCleanup(true);
+            }
+        };
+        globalThis.addEventListener?.('online', handleOnline);
+
+        unsubscribeChange = cloudStore.subscribeChange?.(change => {
+            if (destroyed || !change) return;
+            if (change.type === 'clear') {
+                if (cloudState.signedIn) refresh('', true);
+                return;
+            }
+            if (!cloudState.userId || change.userId !== cloudState.userId) return;
+            if (change.type === 'upload' && change.track) {
+                cloudState.tracks = [change.track, ...cloudState.tracks.filter(item => item.id !== change.track.id)];
+                cloudState.loadError = false;
+                render();
+            } else if (change.type === 'remove') {
+                cloudState.tracks = cloudState.tracks.filter(item => item.id !== change.trackId);
+                cloudState.pendingDeletions = Number(change.result?.pendingCount) || 0;
+                cloudState.pendingBytes = Number(change.result?.pendingBytes) || 0;
+                if (cloudState.quota) {
+                    cloudState.quota = {...cloudState.quota, usedBytes: undefined, pendingDeletions: cloudState.pendingDeletions, pendingBytes: cloudState.pendingBytes};
+                }
+                render();
+            } else if (change.type === 'drain') {
+                cloudState.pendingDeletions = Number(change.result?.remaining) || 0;
+                cloudState.pendingBytes = Number(change.result?.remainingBytes) || 0;
+                if (cloudState.quota) {
+                    cloudState.quota = {...cloudState.quota, usedBytes: undefined, pendingDeletions: cloudState.pendingDeletions, pendingBytes: cloudState.pendingBytes};
+                }
+                render();
             }
         });
 
-        cloudStore.subscribeAuth?.((event, session) => {
+        Promise.resolve(cloudStore.subscribeAuth?.((event, session) => {
+            if (destroyed) return;
             const switched = event === 'SIGNED_IN' && cloudState.userId && session?.user?.id && cloudState.userId !== session.user.id;
             if (event === 'SIGNED_OUT' || switched) {
                 authEpoch++;
                 if (cloudFileInput) cloudFileInput.disabled = false;
-                cloudState = {signedIn: false, ready: true, tracks: [], quota: null, pendingDeletions: 0, pendingBytes: 0, pendingUploadFile: null, busy: false};
+                cloudState = {
+                    signedIn: false,
+                    ready: true,
+                    userId: null,
+                    tracks: [],
+                    quota: null,
+                    pendingDeletions: 0,
+                    pendingBytes: 0,
+                    unconfirmedUploads: 0,
+                    pendingUploadFile: null,
+                    loadError: false,
+                    busy: false,
+                };
                 cloudStore.clearCache?.();
                 if (getCurrentState().cloudId) clearLocalTrack();
                 render();
             }
-            if (event === 'SIGNED_IN') refresh();
-        });
+            if (event === 'SIGNED_IN') {
+                if (!switched && cloudState.signedIn && !cloudState.loadError && cloudState.userId && session?.user?.id === cloudState.userId) {
+                    return;
+                }
+                refresh();
+            }
+        })).then(unsub => {
+            if (destroyed) {
+                unsub?.();
+            } else {
+                unsubscribeAuth = unsub || null;
+            }
+        }).catch(() => {});
         refresh();
-        return {syncButtons, refresh};
+        return {
+            syncButtons,
+            refresh,
+            destroy() {
+                destroyed = true;
+                globalThis.removeEventListener?.('online', handleOnline);
+                unsubscribeAuth?.();
+                unsubscribeChange?.();
+                unsubscribeAuth = null;
+                unsubscribeChange = null;
+            },
+        };
     }
 
     function renderCreditsList() {
@@ -497,7 +646,10 @@ if (play) {
         document.addEventListener('keydown', event => {
             if (event.code === 'Space' || event.key === ' ') parentHost.unlock?.();
         });
-        window.addEventListener('pagehide', () => unsubscribe?.());
+        window.addEventListener('pagehide', () => {
+            unsubscribe?.();
+            cloud.destroy?.();
+        });
         renderCreditsList();
         applySnapshot(latestSnap);
     } else {
@@ -696,6 +848,7 @@ if (play) {
             clearTimer();
             startedByFocus = false;
             publishNativeAmbient(false, '');
+            cloudControl?.destroy?.();
             player.dispose();
             mixer?.dispose();
         });

@@ -406,5 +406,51 @@ try {
  await db.exec('revoke execute on function public.ambient_delete_track_atomic(uuid) from anon');
  await db.exec(ambientCheck);checks++;
 
- console.log(`PASS ${checks} PostgreSQL checks: owner CRUD, visitor isolation, storage isolation, CAS conflict, atomic memo delete, ambient tracks quota/queue/check, guestbook moderation/idempotency/privacy, avatar row/storage isolation, idempotent migration, schema self-check`);
+ // 待清理队列与有效曲目冲突保护：
+ // 1) 尚在待删队列中的路径不得被重新 INSERT 到有效曲目表；
+ // 2) 若历史上已存在同路径冲突记录，不重复计入配额，且允许在不删存储文件时安全清除冲突队列行。
+ await as('authenticated',guest);
+ const freeSlot=(await allowed('select id from public.user_ambient_tracks where file_path=$1',[guest+'/over-limit.mp3'])).rows[0].id;
+ await allowed('select * from public.ambient_delete_track_atomic($1)',[freeSlot]);
+ await allowed("delete from storage.objects where bucket_id='ambient-tracks' and name=$1",[guest+'/over-limit.mp3']);
+ await allowed('delete from public.ambient_track_deletions where file_path=$1',[guest+'/over-limit.mp3']);
+ const queuedPath=`${guest}/queued-conflict.mp3`;
+ await allowed("insert into storage.objects(bucket_id,name,metadata) values('ambient-tracks',$1,$2::jsonb)",[queuedPath,JSON.stringify({size:2048})]);
+ const qTrack=(await allowed('insert into public.user_ambient_tracks(user_id,title,file_path,size_bytes) values($1,$2,$3,$4) returning id',[guest,'冲突测试',queuedPath,2048])).rows[0];
+ await allowed('select * from public.ambient_delete_track_atomic($1)',[qTrack.id]);
+ await denied('insert into public.user_ambient_tracks(user_id,title,file_path,size_bytes) values($1,$2,$3,$4)',[guest,'冲突再入库',queuedPath,2048]);
+ await db.exec('reset role');
+ await db.exec('alter table public.user_ambient_tracks disable trigger trg_enforce_ambient_track_quota;');
+ await allowed('insert into public.user_ambient_tracks(user_id,title,file_path,size_bytes) values($1,$2,$3,$4)',[guest,'模拟历史冲突',queuedPath,2048]);
+ await db.exec('alter table public.user_ambient_tracks enable trigger trg_enforce_ambient_track_quota;');
+ await as('authenticated',guest);
+ const qConflict=(await allowed('select * from public.ambient_track_quota()')).rows[0];
+ assert.equal(Number(qConflict.pending_deletions),0,'冲突路径不应重复计入 pending_deletions');
+ await allowed('delete from public.ambient_track_deletions where file_path=$1',[queuedPath]);
+ assert.equal((await allowed('select id from public.user_ambient_tracks where file_path=$1',[queuedPath])).rows.length,1);
+
+ // 数据库版本与完整性自动自检（schema-version.sql）与反向控制
+ await db.exec('reset role');
+ const schemaVersionSQL=readFileSync(root+'/supabase/schema-version.sql','utf8');
+ await db.exec(schemaVersionSQL);await db.exec(schemaVersionSQL);checks++;
+ for(const [role,uid] of [['anon',''],['authenticated',guest]]){
+  await as(role,uid);
+  const status=(await allowed('select public.lanmao_schema_status() as s')).rows[0].s;
+  assert.equal(status.ok,true,`[${role}] 完整迁移后 lanmao_schema_status 必须通过: ${JSON.stringify(status.missing)}`);
+  assert.equal(status.schema_version,'2026-12-12.1');
+  assert.equal(status.tables_present,13);
+  assert.equal(status.rpcs_present,17);
+  assert.deepEqual(status.missing,[]);
+ }
+ await db.exec('reset role;drop trigger trg_guard_ambient_track_update on public.user_ambient_tracks;');
+ await as('anon','');
+ const missingTriggerStatus=(await allowed('select public.lanmao_schema_status() as s')).rows[0].s;
+ assert.equal(missingTriggerStatus.ok,false);
+ assert(missingTriggerStatus.missing.includes('trigger:trg_guard_ambient_track_update:user_ambient_tracks'));
+ await db.exec('reset role');
+ await db.exec(ambientSQL);
+ const finalStatus=(await allowed('select public.lanmao_schema_status() as s')).rows[0].s;
+ assert.equal(finalStatus.ok,true);
+
+ console.log(`PASS ${checks} PostgreSQL checks: owner CRUD, visitor isolation, storage isolation, CAS conflict, atomic memo delete, ambient tracks quota/queue/check, guestbook moderation/idempotency/privacy, avatar row/storage isolation, idempotent migration, schema self-check, schema-version`);
 } finally {await db.close();}

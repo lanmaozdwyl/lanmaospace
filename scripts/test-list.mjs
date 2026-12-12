@@ -34,4 +34,5 @@ export const TESTS = [
     'tests/css-theme-guards.test.mjs',
     'tests/script-defer.test.mjs',
     'tests/reader-scroll-perf.test.mjs',
+    'tests/schema-version.test.mjs',
 ];

@@ -84,6 +84,26 @@ begin
     raise exception 'FAIL: 云端音乐相关函数未固定 search_path';
   end if;
 
+  if exists (
+    select 1 from pg_proc proc
+    join pg_namespace ns on ns.oid = proc.pronamespace
+    where ns.nspname = 'public'
+      and proc.proname = 'enforce_ambient_track_quota'
+      and position('ambient_track_deletions' in proc.prosrc) = 0
+  ) then
+    raise exception 'FAIL: enforce_ambient_track_quota 缺少待清理队列路径冲突拦截';
+  end if;
+
+  if exists (
+    select 1 from pg_proc proc
+    join pg_namespace ns on ns.oid = proc.pronamespace
+    where ns.nspname = 'public'
+      and proc.proname = 'guard_ambient_deletion_clear'
+      and position('user_ambient_tracks' in proc.prosrc) = 0
+  ) then
+    raise exception 'FAIL: guard_ambient_deletion_clear 缺少有效曲目引用保护';
+  end if;
+
   select exists (
     select 1 from storage.buckets b
     where b.id = 'ambient-tracks'
@@ -115,4 +135,9 @@ select '缺少音频的曲目', count(*), coalesce(sum(t.size_bytes), 0)
    and not exists (
      select 1 from storage.objects o
       where o.bucket_id = 'ambient-tracks' and o.name = t.file_path
-   );
+   )
+union all
+select '待清理与有效曲目冲突', count(*), coalesce(sum(t.size_bytes), 0)
+  from public.ambient_track_deletions d
+  join public.user_ambient_tracks t
+    on t.file_path = d.file_path;

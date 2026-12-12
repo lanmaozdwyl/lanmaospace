@@ -1,3 +1,9 @@
+# 2026-12-12 云曲库同步、弱网恢复、请求合并与数据库版本自检
+
+正式 Supabase 项目已同步执行 `supabase/ambient-tracks.sql`、`supabase/guestbook-likes.sql` 与新增的 `supabase/schema-version.sql`：补齐了 `ambient_track_deletions` 队列、8 列新版 `ambient_track_quota()`、原子删除 `ambient_delete_track_atomic`、四项音频触发器及冲突防护，以及 `guestbook_likes` / `guestbook_like_state` / `guestbook_set_like` 点赞接口。
+
+`lib/ambient-cloud.mjs`、`ambient.js`、`reader-audio.js` 同步修复了弱网 `load()` 误判登出清空曲库、Storage 上传阶段断网可续传重试、删除队列清理解耦核验有效曲目避免误删文件，以及同源保活外壳共享曲库查询合并（避免首页空闲预热阅读器/学习页时重复请求）。新增 `supabase/schema-version.sql` 与 `scripts/verify-db.mjs`（`npm run verify:db`），并接入 `scripts/verify-live.mjs` 与店主端审核面板提醒，避免网站发版后数据库版本滞后。
+
 # 2026-12-12 阅读跳转与云曲库弱网恢复
 
 首页预加载阅读器或学习页时，收到的连续跳转只处理最后一次目标。切走后不在后台打开旧目标。本机大书等 IndexedDB 读取完成后定位，已切书时丢弃过期的划线定位。

@@ -111,7 +111,11 @@ begin
     left join storage.objects o
       on o.bucket_id = 'ambient-tracks'
      and o.name = d.file_path
-   where d.user_id = v_uid;
+   where d.user_id = v_uid
+     and not exists (
+       select 1 from public.user_ambient_tracks t
+       where t.file_path = d.file_path
+     );
 
   select coalesce(sum(
            case
@@ -181,6 +185,13 @@ begin
 
   perform pg_advisory_xact_lock(hashtext('ambient_quota:' || NEW.user_id::text));
 
+  if exists (
+    select 1 from public.ambient_track_deletions d
+    where d.file_path = NEW.file_path
+  ) then
+    raise exception '该音频路径正处于待清理队列，请重新上传' using errcode = '22023';
+  end if;
+
   select true,
          case
            when (o.metadata->>'size') ~ '^[0-9]+$' then (o.metadata->>'size')::bigint
@@ -229,7 +240,11 @@ begin
     left join storage.objects o
       on o.bucket_id = 'ambient-tracks'
      and o.name = d.file_path
-   where d.user_id = NEW.user_id;
+   where d.user_id = NEW.user_id
+     and not exists (
+       select 1 from public.user_ambient_tracks t
+       where t.file_path = d.file_path
+     );
 
   select coalesce(sum(
            case
@@ -330,7 +345,7 @@ create trigger trg_enqueue_ambient_track_deletion
   for each row
   execute function public.enqueue_ambient_track_deletion();
 
--- 仅当 storage.objects 中的文件确已移除后，才允许清除待清理队列记录。
+-- 仅当 storage.objects 中的文件确已移除，或该路径已被有效曲目引用（历史冲突解套）时，才允许清除待清理队列记录。
 create or replace function public.guard_ambient_deletion_clear()
 returns trigger
 language plpgsql
@@ -342,6 +357,9 @@ begin
     select 1 from storage.objects o
     where o.bucket_id = 'ambient-tracks'
       and o.name = OLD.file_path
+  ) and not exists (
+    select 1 from public.user_ambient_tracks t
+    where t.file_path = OLD.file_path
   ) then
     raise exception '云端音频文件尚未移除，无法清除待清理队列' using errcode = '22023';
   end if;

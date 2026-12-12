@@ -70,3 +70,66 @@ test('阅读器支持导入本地伴读音频与移除恢复', () => {
     assert.deepEqual(f.calls.at(-1), ['clearLocal']);
     assert.equal(f.el('reader-audio-local-clear').hidden, true);
 });
+
+test('阅读器云端曲库遇到网络异常时保留登录态并展示重试按钮，不误清空列表', async () => {
+    const map = new Map(), events = {};
+    let shouldFail = false;
+    const tracks = [{id: 'r-1', title: '夜雨声', size_bytes: 4096, file_path: 'u1/r1.mp3'}];
+    function makeNode(id = '') {
+        return {
+            id, value: '', textContent: '', open: false, hidden: false, disabled: false,
+            dataset: {}, events: {}, attrs: {}, children: [],
+            append(...x) { this.children.push(...x); if (id === 'reader-audio-select' && !this.value) this.value = x[0].value; },
+            replaceChildren(...x) { this.children = [...x]; },
+            querySelectorAll() { return []; },
+            addEventListener(k, f) { this.events[k] = f; },
+            setAttribute(k, v) { this.attrs[k] = v; },
+            showModal() { this.open = true; },
+            close() { this.open = false; this.events.close?.(); },
+            focus() { this.focused = true; },
+        };
+    }
+    function el(id) {
+        if (!map.has(id)) map.set(id, makeNode(id));
+        return map.get(id);
+    }
+    class Player {
+        constructor(c) { this.c = c; this.state = 'paused'; this.localName = ''; this.hasLocal = false; this.activeCloudId = null; }
+        setVolume() {} dispose() {} pause() {}
+    }
+    const code = fs.readFileSync(new URL('../reader-audio.js', import.meta.url), 'utf8').replace(/^import .*;\s*/gm, '');
+    shouldFail = true;
+    vm.runInNewContext(code, {
+        installViewport() {},
+        AMBIENT_SOUNDS,
+        LOCAL_AMBIENT_ID,
+        ReaderScene: Player,
+        sceneNames,
+        sceneLayers,
+        document: {getElementById: el, createElement: tag => makeNode(tag)},
+        window: {addEventListener: (k, f) => events[k] = f},
+        createAmbientCloudStore: () => ({
+            async load() {
+                if (shouldFail) throw Object.assign(new TypeError('Failed to fetch'), {signedIn: true, userId: 'u1'});
+                return {signedIn: true, ready: true, userId: 'u1', tracks, quota: {isOwner: false, maxTracks: 10, maxFileBytes: 20971520, maxTotalBytes: 104857600, usedBytes: 4096}, pendingDeletions: 0, pendingBytes: 0};
+            },
+            subscribeAuth: async () => () => {},
+            clearCache: async () => {},
+        }),
+        formatBytes: b => `${b} B`,
+        readAmbientPreferences: () => ({sound: 'stream', volume: 40}),
+        saveAmbientSound() {},
+        saveAmbientVolume() {},
+        normalizeAmbientVolume,
+    });
+    await new Promise(r => setImmediate(r));
+    await new Promise(r => setImmediate(r));
+    assert.equal(el('reader-audio-cloud-meta').hidden, false);
+    assert.match(el('reader-audio-cloud-status').textContent, /无法连接|网络/);
+    const retryBtn = el('reader-audio-cloud-list').children[0]?.children?.[0];
+    assert.match(retryBtn?.textContent || '', /重试加载/);
+    shouldFail = false;
+    await retryBtn.events.click();
+    await new Promise(r => setImmediate(r));
+    assert.match(el('reader-audio-cloud-list').children[0]?.children?.[0]?.textContent || '', /夜雨声/);
+});
