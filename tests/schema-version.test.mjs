@@ -132,3 +132,27 @@ test('verifyDatabaseSchema 准确识别版本一致、版本落后、缺项、�
     assert.equal(offlineRes.status, 'unverified');
     assert.equal(offlineRes.ok, false);
 });
+
+test('数据库自检在网关错误后重新读取，普通 404 或 403 不会误报为缺少 SQL 函数', async () => {
+    let count = 0;
+    const cfg = parseMemoConfig(readFileSync(join(root, 'memo-config.js'), 'utf8'));
+    const recovered = await verifyDatabaseSchema({...cfg, fetchImpl: async () => {
+        if (++count === 1) return new Response('proxy temporarily unavailable', {status: 502});
+        return Response.json({
+            schema_version: EXPECTED_SCHEMA_VERSION, ok: true, tables_expected: 13, tables_present: 13,
+            rpcs_expected: 17, rpcs_present: 17, modules: {memo: true, space: true, guestbook: true, ambient: true, storage: true},
+            missing: [],
+        });
+    }});
+    assert.equal(count, 2);
+    assert.equal(recovered.status, 'ok');
+    for (const status of [403, 404]) {
+        const unknown = await verifyDatabaseSchema({...cfg, fetchImpl: async () => new Response(
+            JSON.stringify({message: '提示文字不应抄入构建日志'}), {status})});
+        assert.equal(unknown.status, 'error');
+        assert.doesNotMatch(unknown.message, /提示文字|运行 supabase/);
+    }
+    const unavailable = await verifyDatabaseSchema({...cfg, fetchImpl: async () =>
+        new Response('busy', {status: 429, headers: {'retry-after': '60'}})});
+    assert.equal(unavailable.status, 'unverified');
+});

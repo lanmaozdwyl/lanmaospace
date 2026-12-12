@@ -1,3 +1,11 @@
+import {availableParallelism} from 'node:os';
+
+// 部署容器可能报告宿主机的全部核心数，限制同时启动的 Node 进程数。
+export const jobs = Math.max(1, Math.min(4, availableParallelism() - 1));
+export function testArgs() {
+    return ['--test', '--test-reporter=spec', '--test-concurrency=' + jobs, ...TESTS];
+}
+
 // 单一测试清单：npm test 与 scripts/check.mjs 共用，避免两处清单漂移。
 // permissions.test.mjs 需要 PGlite（npm run test:db 单独执行），不在默认清单内。
 export const TESTS = [
@@ -34,6 +42,7 @@ export const TESTS = [
     'tests/sdk-vendor.test.mjs',
     'tests/supabase-client.test.mjs',
     'tests/reference-integrity.test.mjs',
+    'tests/release-probe.test.mjs',
     'tests/guestbook-like.test.mjs',
     'tests/css-theme-guards.test.mjs',
     'tests/script-defer.test.mjs',

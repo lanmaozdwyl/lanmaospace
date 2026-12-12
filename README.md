@@ -35,6 +35,8 @@ python -m http.server 8766 --bind 127.0.0.1
 
 Cloudflare Pages 免费项目 `lanmaospace` 关联 GitHub `main` 分支，Framework 为 None，构建命令为 `node scripts/build.mjs`，发布目录为 `dist`，推送后自动部署。运行 `node scripts/verify-live.mjs` 核验新站资源。
 
+验收会先查看正式站版本文件，再对照发布清单检查页面和资源。若输出 `NOT_READY`，请对照本次提交和 Cloudflare Pages 的部署记录。若输出 `INCONCLUSIVE`，表示请求未能确认，待网络恢复再验证。GitHub 上的测试通过、Cloudflare 构建完成和正式站版本匹配需要分别确认。
+
 ## 当前边界
 
 商店为人工接单，未接在线支付或自动发货；价格为人工维护。留言通过 Supabase 保存，审核后公开显示；联系方式受数据库列权限保护。具体维护说明及已知待完善项见 [HANDOFF.md](HANDOFF.md)。

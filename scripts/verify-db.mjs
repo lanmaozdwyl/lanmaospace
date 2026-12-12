@@ -2,6 +2,7 @@
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {readProbe} from './release-probe.mjs';
 
 export const EXPECTED_SCHEMA_VERSION = '2026-12-12.1';
 const TIMEOUTS = [15000, 30000, 60000];
@@ -16,49 +17,41 @@ export function parseMemoConfig(text) {
 }
 
 export async function verifyDatabaseSchema({url, anonKey, fetchImpl = fetch, expectedVersion = EXPECTED_SCHEMA_VERSION} = {}) {
-    let lastError = null;
-    let response = null;
-    for (const ms of TIMEOUTS) {
-        try {
-            response = await fetchImpl(`${url.replace(/\/$/, '')}/rest/v1/rpc/lanmao_schema_status`, {
-                method: 'POST',
-                headers: {
-                    apikey: anonKey,
-                    Authorization: `Bearer ${anonKey}`,
-                    'Content-Type': 'application/json',
-                    'Accept-Profile': 'public',
-                    'Content-Profile': 'public',
-                    'Cache-Control': 'no-store',
-                },
-                body: '{}',
-                signal: AbortSignal.timeout(ms),
-            });
-            break;
-        } catch (err) {
-            lastError = err;
-        }
-    }
-
-    if (!response) {
+    let result;
+    try {
+        result = await readProbe(signal => fetchImpl(`${url.replace(/\/$/, '')}/rest/v1/rpc/lanmao_schema_status`, {
+            method: 'POST',
+            headers: {
+                apikey: anonKey,
+                Authorization: `Bearer ${anonKey}`,
+                'Content-Type': 'application/json',
+                'Accept-Profile': 'public',
+                'Content-Profile': 'public',
+                'Cache-Control': 'no-store',
+            },
+            body: '{}',
+            signal,
+        }), async response => {
+            const text = await response.text();
+            try { return JSON.parse(text); } catch {
+                if (response.ok) throw new Error('非 JSON 响应');
+                return null;
+            }
+        }, {timeouts: TIMEOUTS});
+    } catch (error) {
         return {
             status: 'unverified',
             ok: false,
-            error: lastError,
-            message: `数据库版本检查请求失败（${lastError?.name || 'Error'}）：${lastError?.message || '网络异常'}`,
+            error,
+            message: '数据库版本暂时无法核验，请检查网络或服务状态后重试。' +
+                (/^HTTP \d{3}$/.test(error.message) ? '（' + error.message + '）' : ''),
         };
     }
 
-    let payload = null;
-    try {
-        payload = await response.json();
-    } catch {
-        payload = null;
-    }
-
+    const {response, value: payload} = result;
     if (!response.ok) {
         const code = String(payload?.code || '');
-        const msg = String(payload?.message || '');
-        if (response.status === 404 || code === 'PGRST202' || /lanmao_schema_status/i.test(msg)) {
+        if (code === 'PGRST202' || (response.status === 404 && /lanmao_schema_status/i.test(payload?.message || ''))) {
             return {
                 status: 'missing_check_rpc',
                 ok: false,
@@ -72,7 +65,7 @@ export async function verifyDatabaseSchema({url, anonKey, fetchImpl = fetch, exp
             ok: false,
             httpStatus: response.status,
             payload,
-            message: `数据库版本自检接口异常（HTTP ${response.status}）：${msg || '未知错误'}`,
+            message: `数据库版本自检接口异常（HTTP ${response.status}），尚未确认数据库版本。`,
         };
     }
 

@@ -1,76 +1,19 @@
-// 只读上线验收：不登录、不访问私人内容、不读取配置密钥。
-// HTML 用关键标记核验（托管平台可能改写 HTML 或做干净地址跳转，不只比原始哈希）；
-// JS/CSS/目录数据用换行规范化后的哈希或结构比对；商品图片只核验状态、类型与大小，不比对字节。
+// 只读正式站验收。外站只请求公开的静态文件，不请求账户、配置或笔记内容。
 import {readFile} from 'node:fs/promises';
+import {readdirSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {parseMemoConfig, verifyDatabaseSchema} from './verify-db.mjs';
-const site = (process.argv[2] || 'https://lanmaospace.pages.dev').replace(/\/$/, '');
+import {readBuildManifest} from './sync-android-web.mjs';
+import {mapLimited, readProbe} from './release-probe.mjs';
+
+const defaultSite = 'https://lanmaospace.pages.dev';
 const root = new URL('../', import.meta.url);
-const digest = text => createHash('sha256').update(text.replaceAll('\r\n', '\n')).digest('hex');
 const localText = path => readFile(new URL(path, root), 'utf8');
-const vendorFile = JSON.parse(await localText('lib/vendor/vendor.json')).bundle.file;
-let ready = true;
-const stale = [];       // 确认拿到内容但和本地不一致 —— 真的没发上去
-const unverified = [];  // 网络没跑通 —— 不能据此说线上是旧的
-
-// 网络抖动不等于"正式站还是旧版本"。以前一次 15s 超时就下 NOT_READY 的结论，
-// 结果这种告警看多了就只能整条忽略；这里按 15s/40s/90s 重试三轮，
-// 仍然失败的项目单独归类，既不谎报上线成功，也不冤枉部署。
-const TIMEOUTS = [15000, 40000, 90000];
-async function fetchText(path) {
-    let last;
-    for (const ms of TIMEOUTS) {
-        try {
-            return await fetch(`${site}/${path}?verify=${Date.now()}`, {
-                headers: {'Cache-Control': 'no-cache'},
-                signal: AbortSignal.timeout(ms),
-            });
-        } catch (error) { last = error; }
-    }
-    throw last;
-}
-
-function noteRedirect(path, response) {
-    try {
-        const finalPath = new URL(response.url).pathname.replace(/\/$/, '') || '/';
-        const requested = `/${path}`.replace(/\/$/, '') || '/';
-        return finalPath !== requested ? ` (redirected to ${finalPath})` : '';
-    } catch {
-        return '';
-    }
-}
-
-async function checkMarkers(path, markers) {
-    try {
-        const response = await fetchText(path);
-        if (!response.ok) { console.log(`${path}: HTTP ${response.status}`); ready = false; stale.push(path); return; }
-        const remote = await response.text();
-        const file = path.endsWith('/') ? path + 'index.html' : path;
-        const local = await localText(file);
-        // 旧 HTML 即使仍有同名按钮，也可能指向不同版本的 JS/CSS。
-        const refs = [...local.matchAll(/\b(?:src|href)=["']([^"']+\.(?:css|m?js)\?v=[\w.-]+)["']/g)]
-            .map(m => m[1]).filter(ref => !ref.includes('://'));
-        const missing = [...new Set([...markers, ...refs])].filter(marker => !remote.includes(marker));
-        const matches = missing.length === 0;
-        console.log(`${path}: HTTP ${response.status}, ${matches ? 'MATCH' : 'OLD_OR_DIFFERENT missing=' + missing.join(',')}${noteRedirect(path, response)}`);
-        if (!matches) stale.push(path);
-        ready &&= matches;
-    } catch (error) { ready = false; unverified.push(path); console.log(`${path}: REQUEST_FAILED (${error.name})，已重试 ${TIMEOUTS.length} 次`); }
-}
-
-async function checkHash(path) {
-    try {
-        const response = await fetchText(path);
-        if (!response.ok) { console.log(`${path}: HTTP ${response.status}`); ready = false; stale.push(path); return; }
-        const remote = await response.text();
-        const matches = digest(remote) === digest(await localText(path));
-        console.log(`${path}: HTTP ${response.status}, ${matches ? 'MATCH' : 'OLD_OR_DIFFERENT'}${noteRedirect(path, response)}`);
-        if (!matches) stale.push(path);
-        ready &&= matches;
-    } catch (error) { ready = false; unverified.push(path); console.log(`${path}: REQUEST_FAILED (${error.name})，已重试 ${TIMEOUTS.length} 次`); }
-}
-
-for (const [path, markers] of [
+const digest = value => createHash('sha256').update(value).digest('hex');
+const textHash = text => digest(text.replaceAll('\r\n', '\n'));
+const markers = new Map([
     ['memo.html', ['backup-panel', 'conflict-panel', 'preview-dialog', 'memo-sync-status', 'clear-search-button']],
     ['reader.html', ['reader-audio-panel','reader-audio-select','reader-audio.js']],
     ['index.html', ['spotlight-close', 'guestbookStatus', 'home-simple', 'home-account', 'home-primary-action', 'ambient-credits', 'data-sound="forest"', 'ambient.js']],
@@ -78,77 +21,135 @@ for (const [path, markers] of [
     ['account.html', ['account-reset-password','account-signout-all','account-actions']],
     ['space.html', ['space-form','member-list','post-list','edit-post-form','member-search-form','reports-panel','export-space','space-usage','toggle-member-block','blocks-panel']],
     ['profile.html', ['avatar-presets', 'avatar-upload', 'avatar-preview', 'data-header-avatar']],
-    ['tools/', ['tools-search', 'data-filter="translate"', 'deepl.com/translator']],
-    ['study/', ['study-main', 'study-form', 'review-session', 'card-manager', 'focus-main-timer', 'ambient-master-play', 'study/study.js']],
-]) await checkMarkers(path, markers);
+    ['tools/index.html', ['tools-search', 'data-filter="translate"', 'deepl.com/translator']],
+    ['study/index.html', ['study-main', 'study-form', 'review-session', 'card-manager', 'focus-main-timer', 'ambient-master-play', 'study/study.js']],
+    ['404.html', ['页面未找到']],
+    ['offline.html', ['暂时无法连接']],
+]);
 
-for (const path of [
-    'memo.js', 'memo-core.mjs', 'memo.css', 'login.js', 'guestbook-admin.js',
-    'lib/supabase-client.js', vendorFile,
-    'tools/tools.js', 'tools/tools.css',
-    'study/study.js', 'study/study.css', 'study/helper.mjs', 'study/reviews.mjs', 'study/card-manager.mjs',
-    'lib/home-study.mjs', 'lib/study-plan.mjs', 'lib/study-backup.mjs', 'lib/review-cards.mjs',
-    'lib/ambient-mixer.mjs', 'lib/ambient-scenes.mjs', 'lib/ambient-session.mjs', 'lib/ambient-cloud.mjs', 'lib/ambient-blob-cache.mjs', 'lib/ambient-cloud-ui.mjs', 'lib/app-shell.mjs',
-    'lib/reader-scene.mjs', 'lib/reader-account.mjs', 'lib/reader-storage.mjs', 'lib/reader-book-db.mjs',
-    'lib/reader-text-engine.mjs', 'lib/reader-worker-client.mjs', 'lib/workers/reader-worker.mjs',
-    'lib/core/lifecycle.mjs', 'lib/core/session-store.mjs', 'lib/core/cache-manager.mjs', 'lib/core/focus-store.mjs', 'lib/core/index.mjs',
-    'lib/core/navigation-assets.mjs', 'lib/core/navigation-timing.mjs',
-    'config/version.json',
-    'guestbook.js', 'auth-guard.js', 'profile.js', 'profile.css', 'lib/avatar.mjs', 'space.js', 'space.css', 'lib/space.mjs', 'lib/space-export.mjs', 'lib/account-security.mjs','lib/signout.mjs', 'account.js', 'script.js','style.css','mobile.css','mobile-nav.js','lib/theme.mjs','lib/viewport.mjs','motion.css','focus.js','lib/focus.mjs','ambient.js','reader-audio.js','reader-books.js','reader.js','reader.css','lib/ambient.mjs','audio/manifest.json','sw.js','manifest.json',
-]) await checkHash(path);
-
-// 自托管声音逐字节验收，避免只有按钮上线而音频漏发或返回 HTML。
-for (const track of JSON.parse(await localText('audio/manifest.json'))) {
-    try {
-        const response = await fetchText(track.file);
-        const bytes = response.ok ? Buffer.from(await response.arrayBuffer()) : Buffer.alloc(0);
-        const match = response.ok && response.headers.get('content-type')?.includes('audio/') &&
-            bytes.length === track.bytes && createHash('sha256').update(bytes).digest('hex') === track.sha256;
-        console.log(`${track.file}: HTTP ${response.status}, ${match ? 'MATCH' : 'OLD_OR_DIFFERENT'}`);
-        if (!match) stale.push(track.file);
-        ready &&= match;
-    } catch (error) { ready = false; unverified.push(track.file); console.log(`${track.file}: REQUEST_FAILED (${error.name})，已重试 ${TIMEOUTS.length} 次`); }
-}
-
-// 顺手把两条安全边界也在正式站上验一遍：CSP 的 script-src 只放行 'self' 才算真的
-// 甩掉了第三方脚本源；自托管 SDK 必须按 JS 类型返回，类型不对浏览器直接拒绝执行。
-for (const [label, path, detail] of [
-    ['CSP script-src', 'login.html', h => (/script-src ([^;]+)/.exec(h.get('content-security-policy') || '')?.[1] || '(缺失)').trim()],
-    ['SDK Content-Type', vendorFile, h => h.get('content-type') || '(缺失)'],
-]) {
-    try {
-        const response = await fetchText(path);
-        const value = detail(response.headers);
-        const ok = response.ok && (label === 'CSP script-src' ? value === "'self'" : value.includes('javascript'));
-        console.log(`${label}: HTTP ${response.status}, ${value}, ${ok ? 'OK' : 'CHECK'}`);
-        if (!ok) stale.push(label);
-        ready &&= ok;
-    } catch (error) { ready = false; unverified.push(label); console.log(`${label}: REQUEST_FAILED (${error.name})，已重试 ${TIMEOUTS.length} 次`); }
-}
-
-// 核对正式 Supabase 数据库结构版本与本地代码是否同步。
-try {
-    const cfg = parseMemoConfig(await localText('memo-config.js'));
-    const dbCheck = await verifyDatabaseSchema(cfg);
-    console.log(dbCheck.message);
-    if (!dbCheck.ok) {
-        ready = false;
-        if (dbCheck.status === 'unverified') unverified.push('supabase:schema-version');
-        else stale.push('supabase:schema-version');
+// 和 Web / 安卓共用打包清单。新增模块自动加入，排除服务端规则和站点配置。
+export async function releaseAssets() {
+    const {files, dirs, excludeSuffixes, serverOnly} = readBuildManifest();
+    const paths = new Set(files);
+    for (const dir of dirs) {
+        for (const name of readdirSync(new URL(dir + '/', root), {recursive: true})) {
+            const path = dir + '/' + name.replaceAll('\\', '/');
+            if (!excludeSuffixes.some(suffix => path.endsWith(suffix))) paths.add(path);
+        }
     }
-} catch (error) {
-    ready = false;
-    unverified.push('supabase:schema-version');
-    console.log(`supabase:schema-version: CHECK_FAILED (${error.message})`);
+    const assets = [];
+    for (const path of [...paths].sort()) {
+        if (serverOnly.has(path) || path === 'memo-config.js') continue;
+        if (path.endsWith('.html')) {
+            const html = await localText(path);
+            const refs = [...html.matchAll(/\b(?:src|href)=["']([^"']+\.(?:css|m?js)\?v=[\w.-]+)["']/g)]
+                .map(m => m[1]).filter(ref => !ref.includes('://'));
+            const required = markers.get(path) || [/<title>([^<]+)<\/title>/i.exec(html)?.[1] || '<html'];
+            assets.push({path, markers: [...new Set([...required, ...refs])]});
+        } else if (/\.(?:m?js|css)$/.test(path) || ['config/version.json', 'audio/manifest.json', 'manifest.json'].includes(path)) {
+            assets.push({path, hash: textHash(await localText(path))});
+        }
+    }
+    for (const track of JSON.parse(await localText('audio/manifest.json'))) {
+        if (!paths.has(track.file)) throw new Error('声音文件不在运行清单内 ' + track.file);
+        assets.push({path: track.file, audio: track});
+    }
+    return assets;
 }
 
-// 三种结论分开说：确认过时、只是没验完、全部一致。混成一句 NOT_READY 的话，
-// 下次真出问题时没人看得出来。
-if (stale.length) {
-    console.log(`NOT_READY: ${stale.length} 项确认与本地不一致，别当成已上线：${stale.join(', ')}`);
-} else if (unverified.length) {
-    console.log(`INCONCLUSIVE: 已核对的部分全部一致，但 ${unverified.length} 项因网络没验完：${unverified.join(', ')}`);
-} else {
-    console.log('PASS: 正式站已加载本地版本的首页、阅读器、学习空间、备忘录与工具站资源。');
+function mismatch(asset, headers, data) {
+    const {path, audio, markers} = asset;
+    const type = (headers.get('content-type') || '').toLowerCase();
+    if (audio) {
+        if (!type.startsWith('audio/')) return '音频类型错误';
+        return data.length === audio.bytes && digest(data) === audio.sha256 ? '' : '音频长度或摘要不匹配';
+    }
+    if (markers) {
+        if (!type.includes('text/html')) return '页面类型错误';
+        if (!/\b(no-cache|no-store)\b/i.test(headers.get('cache-control') || '')) return '页面缓存策略异常';
+        if (path === 'login.html') {
+            const csp = headers.get('content-security-policy') || '';
+            if (/(?:^|;)\s*script-src\s+([^;]+)/i.exec(csp)?.[1]?.trim() !== "'self'") return 'CSP script-src 异常';
+        }
+        const missing = markers.filter(marker => !data.includes(marker));
+        return missing.length ? '缺少标记 ' + missing.join(', ') : '';
+    }
+    if (/\.m?js$/.test(path) && !type.includes('javascript')) return '脚本类型错误';
+    if (path.endsWith('.css') && !type.includes('text/css')) return '样式类型错误';
+    return textHash(data) === asset.hash ? '' : '文件摘要不匹配';
 }
-process.exitCode = ready ? 0 : 2;
+
+export async function probeAsset(asset, {site = defaultSite, fetchImpl = fetch, ...options} = {}) {
+    const {path} = asset;
+    const url = path.replace(/\/index\.html$/, '/');
+    try {
+        const {response, value, attempts} = await readProbe(
+            signal => fetchImpl(`${site}/${url}?verify=${Date.now()}`, {signal, headers: {'Cache-Control': 'no-cache'}}),
+            async res => {
+                if (!res.ok) {
+                    res.body?.cancel().catch(() => {});
+                    return null;
+                }
+                return asset.audio ? Buffer.from(await res.arrayBuffer()) : res.text();
+            }, options);
+        const detail = `HTTP ${response.status}` + (attempts > 1 ? ` 第 ${attempts} 次` : '');
+        if (!response.ok) {
+            const state = [404, 410].includes(response.status) ? 'stale' : 'unverified';
+            return {path, state, detail};
+        }
+        const error = mismatch(asset, response.headers, value);
+        return {path, state: error ? 'stale' : 'match', detail: error ? detail + ' ' + error : detail};
+    } catch (error) {
+        const detail = /^HTTP \d{3}$/.test(error.message) ? error.message : error.name;
+        return {path, state: 'unverified', detail};
+    }
+}
+
+async function main() {
+    const site = (process.argv[2] || defaultSite).replace(/\/$/, '');
+    const assets = await releaseAssets();
+    const stale = [], unverified = [];
+    const labels = {match: 'MATCH', stale: 'OLD_OR_DIFFERENT', unverified: 'REQUEST_FAILED'};
+    const record = ({path, state, detail}) => {
+        console.log(`${path}: ${labels[state]} ${detail}`);
+        if (state === 'stale') stale.push(path);
+        if (state === 'unverified') unverified.push(path);
+    };
+
+    // 等待新部署时先读版本文件，避免整包反复下载。版本一致仍须逐个检查。
+    const signal = AbortSignal.timeout(135000);
+    const versionPath = 'config/version.json';
+    const version = assets.find(asset => asset.path === versionPath);
+    if (!version) throw new Error('缺少发布版本文件 ' + versionPath);
+    const checked = await probeAsset(version, {site, signal});
+    record(checked);
+    if (checked.state === 'match') {
+        const others = assets.filter(asset => asset !== version);
+        const results = await mapLimited(others, 4, asset => probeAsset(asset, {site, signal}));
+        results.forEach(record);
+    } else {
+        console.log('尚未确认预期版本，跳过本轮其余静态文件。');
+    }
+
+    try {
+        const db = await verifyDatabaseSchema(parseMemoConfig(await localText('memo-config.js')));
+        console.log(db.message);
+        if (!db.ok) {
+            const definite = ['stale', 'missing_check_rpc'].includes(db.status);
+            (definite ? stale : unverified).push('supabase:schema-version');
+        }
+    } catch {
+        unverified.push('supabase:schema-version');
+        console.log('数据库结构版本暂时无法核验。');
+    }
+
+    if (stale.length) console.log(`NOT_READY: ${stale.length} 项与预期不一致或缺失 — ${stale.join(', ')}`);
+    if (unverified.length) console.log(`INCONCLUSIVE: ${unverified.length} 项暂时无法核验 — ${unverified.join(', ')}`);
+    if (stale.length || unverified.length) {
+        process.exitCode = 2;
+    } else {
+        console.log(`PASS: 正式站 ${assets.length} 项页面及资源与本地发布清单匹配，数据库版本检查通过。`);
+    }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
