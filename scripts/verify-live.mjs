@@ -84,7 +84,7 @@ for (const path of [
     'study/study.js', 'study/study.css', 'study/helper.mjs', 'study/reviews.mjs', 'study/card-manager.mjs',
     'lib/home-study.mjs', 'lib/study-plan.mjs', 'lib/study-backup.mjs', 'lib/review-cards.mjs',
     'lib/ambient-mixer.mjs', 'lib/ambient-scenes.mjs', 'lib/ambient-session.mjs', 'lib/ambient-cloud.mjs', 'lib/ambient-cloud-ui.mjs', 'lib/app-shell.mjs',
-    'lib/reader-scene.mjs', 'lib/reader-account.mjs', 'lib/reader-storage.mjs',
+    'lib/reader-scene.mjs', 'lib/reader-account.mjs', 'lib/reader-storage.mjs', 'lib/reader-book-db.mjs', 'config/version.json',
     'guestbook.js', 'auth-guard.js', 'profile.js', 'profile.css', 'lib/avatar.mjs', 'space.js', 'space.css', 'lib/space.mjs', 'lib/space-export.mjs', 'lib/account-security.mjs','lib/signout.mjs', 'account.js', 'script.js','style.css','mobile.css','mobile-nav.js','lib/theme.mjs','lib/viewport.mjs','motion.css','focus.js','lib/focus.mjs','ambient.js','reader-audio.js','reader-books.js','reader.js','reader.css','lib/ambient.mjs','audio/manifest.json','sw.js','manifest.json',
 ]) await checkHash(path);
 

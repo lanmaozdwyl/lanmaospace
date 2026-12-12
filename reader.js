@@ -124,6 +124,9 @@
     }
 
     let dbInstance = null;
+    let bookDb = null;
+    let hydrateStubBookFn = null;
+    let searchRequestSeq = 0;
 
     // ===== 3. 工具函数 =====
     function escapeHtml(str) {
@@ -364,55 +367,46 @@
         renderBookshelfGrid();
         updateBookshelfHero();
 
-        // 2. 异步打开 IndexedDB，支持长篇大体量书籍（大于 2 MiB 镜像阈值）
-        try {
-            if (window.indexedDB) {
-                const req = window.indexedDB.open(readerDatabaseName, 1);
-                req.onupgradeneeded = (e) => {
-                    const db = e.target.result;
-                    if (!db.objectStoreNames.contains('custom_books')) {
-                        db.createObjectStore('custom_books', { keyPath: 'id' });
-                    }
-                };
-                req.onsuccess = (e) => {
-                    dbInstance = e.target.result;
-                    const tx = dbInstance.transaction('custom_books', 'readonly');
-                    const store = tx.objectStore('custom_books');
-                    const getAllReq = store.getAll();
-                    getAllReq.onsuccess = () => {
-                        const books = getAllReq.result || [];
-                        let hasNew = false;
-                        books.forEach(b => {
-                            if (typeof b?.id === 'string' && typeof b.title === 'string' && Array.isArray(b.chapters)) {
-                                if (!state.books[b.id] || (b.pdfData && !state.books[b.id].pdfData)) hasNew = true;
-                                state.books[b.id] = labelShelfEdition(b);
-                            }
-                        });
-                        state.dbLoaded = true;
-                        // 无论是否有新增，只要 IndexedDB 完成读取，均确保网格与英雄榜渲染完整
-                        renderBookshelfGrid();
-                        updateBookshelfHero();
-                        if (typeof callback === 'function') {
-                            callback(hasNew);
+        // 2. 异步打开 IndexedDB v2（元数据与正文/PDF 分离，启动零正文读取）
+        if (typeof bookDb !== 'undefined' && bookDb) {
+            bookDb.listBookMeta().then(metas => {
+                let hasNew = false;
+                const pendingMirrorSync = [];
+                const metaIds = new Set();
+                for (const meta of metas || []) {
+                    if (typeof meta?.id !== 'string' || typeof meta.title !== 'string') continue;
+                    metaIds.add(meta.id);
+                    const existing = state.books[meta.id];
+                    const hasFullMirror = existing && existing.format !== 'pdf' && !existing._lazyBody
+                        && Array.isArray(existing.chapters) && existing.chapters.some(ch => Array.isArray(ch?.content) && !ch._lazy);
+                    if (!hasFullMirror && typeof hydrateStubBookFn === 'function') {
+                        const stub = hydrateStubBookFn(meta);
+                        if (stub) {
+                            if (!existing || (meta.hasPdf && !existing._lazyPdf && !existing.pdfData)) hasNew = true;
+                            state.books[meta.id] = labelShelfEdition(stub);
                         }
-                    };
-                    getAllReq.onerror = () => {
-                        state.dbLoaded = true;
-                        if (typeof callback === 'function') callback(false);
-                    };
-                };
-                req.onerror = req.onblocked = () => {
-                    state.dbLoaded = true;
-                    if (typeof callback === 'function') callback(false);
-                };
-            } else {
+                    }
+                }
+                for (const existing of Object.values(state.books)) {
+                    if (existing?.id && !Object.hasOwn(BUILTIN_BOOKS, existing.id) && !metaIds.has(existing.id)) {
+                        pendingMirrorSync.push(existing);
+                    }
+                }
+                for (const item of pendingMirrorSync) {
+                    bookDb.saveBook(item).catch(() => {});
+                }
+                state.dbLoaded = true;
+                renderBookshelfGrid();
+                updateBookshelfHero();
+                if (typeof callback === 'function') callback(hasNew);
+            }).catch(() => {
                 state.dbLoaded = true;
                 if (typeof callback === 'function') callback(false);
-            }
-        } catch (_) {
-            state.dbLoaded = true;
-            if (typeof callback === 'function') callback(false);
+            });
+            return;
         }
+        state.dbLoaded = true;
+        if (typeof callback === 'function') callback(false);
     }
 
     function saveCustomBook(book, callback) {
@@ -470,6 +464,19 @@
                 done(mirrorOk);
             }
         };
+
+        if (typeof bookDb !== 'undefined' && bookDb) {
+            bookDb.saveBook(book).then(
+                ok => {
+                    if (ok && book.format === 'pdf' && book.pdfData?.byteLength) {
+                        book._lazyPdf = true;
+                    }
+                    done(Boolean(ok || mirrorOk));
+                },
+                () => done(mirrorOk)
+            );
+            return;
+        }
 
         if (dbInstance) {
             executePut(dbInstance);
@@ -537,12 +544,16 @@
         } catch (_) {}
 
         // 2. 从 IndexedDB 移除
-        try {
-            if (dbInstance) {
-                const tx = dbInstance.transaction('custom_books', 'readwrite');
-                tx.objectStore('custom_books').delete(bookId);
-            }
-        } catch (_) {}
+        if (typeof bookDb !== 'undefined' && bookDb) {
+            bookDb.deleteBook(bookId).catch(() => {});
+        } else {
+            try {
+                if (dbInstance) {
+                    const tx = dbInstance.transaction('custom_books', 'readwrite');
+                    tx.objectStore('custom_books').delete(bookId);
+                }
+            } catch (_) {}
+        }
 
         // 3. 从进度记录中移除
         try {
@@ -1506,6 +1517,7 @@
         const badge = document.getElementById('search-count-badge');
         if (!resultsContainer) return;
 
+        const reqSeq = ++searchRequestSeq;
         const trimmed = (query || '').trim();
         if (!trimmed) {
             if (badge) {
@@ -1531,6 +1543,15 @@
         if (!Array.isArray(book.chapters) || book.chapters.length === 0) {
             if (metaContainer) metaContainer.textContent = '暂无章节内容';
             renderSearchEmptyState(resultsContainer, 'empty');
+            return;
+        }
+
+        if (typeof bookDb !== 'undefined' && bookDb && book.chapters.some(ch => ch?._lazy && !Array.isArray(ch.content))) {
+            if (metaContainer) metaContainer.textContent = '正在读取全书章节以检索…';
+            ensureAllChaptersLoaded(book).then(() => {
+                if (!readerSessionActive || reqSeq !== searchRequestSeq || state.currentBook !== book) return;
+                searchInBook(query);
+            }).catch(() => {});
             return;
         }
 
@@ -2496,12 +2517,86 @@
         if (stage) stage.classList.remove('flip-3d-active');
     }
 
+    async function ensureChapterLoaded(book, chapterIndex) {
+        const chapter = book?.chapters?.[chapterIndex];
+        if (!book || !chapter) return null;
+        if (Array.isArray(chapter.content) && !chapter._lazy) return chapter;
+        if (typeof bookDb === 'undefined' || !bookDb) return chapter;
+        try {
+            const row = await bookDb.loadChapter(book.id, chapterIndex);
+            if (row && (Array.isArray(row.content) || typeof row.content === 'string')) {
+                chapter.content = row.content;
+                if (row.title) chapter.title = row.title;
+            } else if (!Array.isArray(chapter.content)) {
+                chapter.content = ['本章暂无内容'];
+            }
+        } catch {
+            if (!Array.isArray(chapter.content)) chapter.content = ['本章暂无内容'];
+        }
+        delete chapter._lazy;
+        return chapter;
+    }
+
+    function prefetchNextChapter(book, nextIndex) {
+        if (!book || typeof bookDb === 'undefined' || !bookDb) return;
+        const nextCh = book.chapters?.[nextIndex];
+        if (!nextCh || !nextCh._lazy || Array.isArray(nextCh.content)) return;
+        ensureChapterLoaded(book, nextIndex).catch(() => {});
+    }
+
+    async function ensureAllChaptersLoaded(book) {
+        if (!book || book.format === 'pdf' || typeof bookDb === 'undefined' || !bookDb) return;
+        try {
+            const rows = await bookDb.loadAllChapters(book.id);
+            for (const row of rows || []) {
+                const idx = Number(row?.index);
+                if (Number.isInteger(idx) && book.chapters?.[idx]) {
+                    book.chapters[idx].content = Array.isArray(row.content) ? row.content : (typeof row.content === 'string' ? row.content : []);
+                    if (row.title) book.chapters[idx].title = row.title;
+                    delete book.chapters[idx]._lazy;
+                }
+            }
+        } catch {}
+        for (const ch of book.chapters || []) {
+            if (ch?._lazy) {
+                if (!Array.isArray(ch.content)) ch.content = [];
+                delete ch._lazy;
+            }
+        }
+        delete book._lazyBody;
+    }
+
+    async function ensurePdfLoaded(book) {
+        if (!book || book.format !== 'pdf') return null;
+        if (book.pdfData?.byteLength) return book.pdfData;
+        if (typeof bookDb === 'undefined' || !bookDb) return null;
+        try {
+            const buf = await bookDb.loadPdfData(book.id);
+            if (buf && buf.byteLength) {
+                book.pdfData = buf;
+                book._lazyPdf = true;
+                return buf;
+            }
+        } catch {}
+        book._lazyPdf = false;
+        return null;
+    }
+
     function destroyPdfBook() {
         if (state.pdfFlipInstance) {
             try {
                 state.pdfFlipInstance.destroy();
             } catch (_) {}
             state.pdfFlipInstance = null;
+        }
+        if (state.currentBook?.format === 'pdf') {
+            if (state.currentBook._blobUrl) {
+                try { URL.revokeObjectURL(state.currentBook._blobUrl); } catch (_) {}
+                delete state.currentBook._blobUrl;
+            }
+            if (state.currentBook._lazyPdf) {
+                state.currentBook.pdfData = null;
+            }
         }
         state.isPdfMode = false;
         applySettings();
@@ -2695,6 +2790,18 @@
         }
 
         let pdfSource = book.pdfUrl;
+        if (!pdfSource && !book.pdfData && book._lazyPdf && typeof bookDb !== 'undefined' && bookDb) {
+            container.innerHTML = '<div style="padding: 60px 20px; text-align: center; color: var(--r-text);"><div style="font-size: 32px; margin-bottom: 16px;">⏳</div><div style="font-size: 16px; font-weight: 500;">正在从本机离线数据库加载 PDF 文档…</div><div style="font-size: 13px; opacity: 0.7; margin-top: 8px;">仅在打开当前 PDF 时按需读取</div></div>';
+            if (!book._loadingPdf) {
+                book._loadingPdf = true;
+                ensurePdfLoaded(book).finally(() => {
+                    book._loadingPdf = false;
+                    if (!readerSessionActive || state.activeView !== 'reader' || state.currentBookId !== book.id) return;
+                    renderPdfBook(book, pageTarget);
+                });
+            }
+            return;
+        }
         if (!pdfSource && book.pdfData) {
             try {
                 const blob = new Blob([book.pdfData], { type: 'application/pdf' });
@@ -2823,6 +2930,23 @@
         if (headerChapter) {
             headerChapter.textContent = chapter.title;
         }
+
+        if (chapter._lazy && !Array.isArray(chapter.content) && typeof bookDb !== 'undefined' && bookDb) {
+            const content = document.getElementById('reader-content');
+            if (content) {
+                content.innerHTML = `<div style="padding: 60px 20px; text-align: center; color: var(--r-text); opacity: 0.75;">正在加载「${escapeHtml(chapter.title)}」…</div>`;
+            }
+            if (book._loadingChapter !== chapterIndex) {
+                book._loadingChapter = chapterIndex;
+                ensureChapterLoaded(book, chapterIndex).finally(() => {
+                    if (book._loadingChapter === chapterIndex) delete book._loadingChapter;
+                    if (!readerSessionActive || state.activeView !== 'reader' || state.currentBookId !== book.id || state.currentChapterIndex !== chapterIndex) return;
+                    renderChapter(chapterIndex, pageTarget);
+                });
+            }
+            return;
+        }
+        prefetchNextChapter(book, chapterIndex + 1);
 
         // 优先使用 @openpageflip/core 处理 3D 书卷 (curl) 模式
         if (state.settings.animMode === 'curl' && window.OpenPageFlip && typeof window.OpenPageFlip.createBook === 'function') {
@@ -4392,8 +4516,12 @@
         if (!legacy) await customBooksReady;
 
         let customBooks = legacy ? legacy.books : [];
-        // 1. 优先从 IndexedDB 全量提取大文件和所有自定义书目（突破 localStorage 2MB 阈值）
-        if (!legacy && dbInstance) {
+        // 1. 优先从 IndexedDB v2 导出完整书籍正文与 PDF；无 v2 实例时回退旧 custom_books
+        if (!legacy && typeof bookDb !== 'undefined' && bookDb) {
+            try {
+                customBooks = await bookDb.exportAllBooks();
+            } catch (_) {}
+        } else if (!legacy && dbInstance) {
             try {
                 customBooks = await new Promise((resolve) => {
                     const tx = dbInstance.transaction('custom_books', 'readonly');
@@ -4411,13 +4539,18 @@
             if (Array.isArray(list)) mirrorBooks = list;
         } catch (_) {}
 
-        // 同一次备份可能要从多个位置收集书籍。缺正文的 PDF 镜像不能覆盖完整文件。
+        // 同一次备份可能要从多个位置收集书籍。缺正文的占位或 PDF 镜像不能覆盖完整文件。
         const booksById = new Map();
         const openBooks = legacy ? [] : Object.values(state.books);
+        const hasFullBody = book => Boolean(
+            book?.format === 'pdf'
+                ? book.pdfData?.byteLength
+                : (!book?._lazyBody && Array.isArray(book?.chapters) && book.chapters.some(ch => Array.isArray(ch?.content) && !ch._lazy))
+        );
         for (const book of [...mirrorBooks, ...customBooks, ...openBooks]) {
             if (!book?.id || Object.hasOwn(BUILTIN_BOOKS, book.id)) continue;
             const existing = booksById.get(book.id);
-            if (book.format === 'pdf' && !book.pdfData?.byteLength && existing?.pdfData?.byteLength) continue;
+            if (existing && hasFullBody(existing) && !hasFullBody(book)) continue;
             booksById.set(book.id, book);
         }
         const missingPdfCount = [...booksById.values()].filter(book => book.format === 'pdf' && !book.pdfData?.byteLength).length;
@@ -4585,7 +4718,7 @@
     }
 
     const isBackupRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-    const hasPdfContent = book => Boolean(book.pdfData?.byteLength || book.pdfUrl);
+    const hasPdfContent = book => Boolean(book.pdfData?.byteLength || book.pdfUrl || book._lazyPdf);
     // Only comparable timestamps can replace an existing position. Older backups
     // without timestamps can still fill in a position on a new device.
     function prefersBackupProgress(local, incoming) {
@@ -5600,42 +5733,51 @@
                     const scrollBottom = readerVp.scrollHeight - (readerVp.scrollTop + readerVp.clientHeight);
                     if (scrollBottom < 650 && state.scrollState.maxLoadedChapter < totalCh - 1 && !state.scrollState.isAppending) {
                         state.scrollState.isAppending = true;
+                        const activeBook = state.currentBook;
                         const nextIdx = state.scrollState.maxLoadedChapter + 1;
-                        const nextCh = state.currentBook.chapters[nextIdx];
-                        const contentEl = document.getElementById('reader-content');
-                        if (nextCh && contentEl) {
-                            const divider = document.createElement('div');
-                            divider.className = 'scroll-chapter-divider';
-                            divider.setAttribute('data-divider-index', String(nextIdx));
-                            divider.innerHTML = `
-                                <span class="divider-line"></span>
-                                <span class="divider-pill">第 ${nextIdx + 1} 章 · ${escapeHtml(nextCh.title)}</span>
-                                <span class="divider-line"></span>
-                            `;
-                            contentEl.appendChild(divider);
-
-                            const tempWrap = document.createElement('div');
-                            tempWrap.innerHTML = formatScrollChapterHtml(nextCh, nextIdx);
-                            const sec = tempWrap.firstElementChild;
-                            if (sec) contentEl.appendChild(sec);
-
-                            state.scrollState.maxLoadedChapter = nextIdx;
-                            if (nextIdx === totalCh - 1) {
-                                const endCard = document.createElement('div');
-                                endCard.className = 'scroll-book-end-card';
-                                endCard.innerHTML = `
-                                    <div class="end-card-icon">🎉</div>
-                                    <div class="end-card-title">全书已完结</div>
-                                    <div class="end-card-desc">恭喜你读完了整本书籍！</div>
+                        const nextCh = activeBook.chapters[nextIdx];
+                        const appendNextChapter = () => {
+                            const contentEl = document.getElementById('reader-content');
+                            if (nextCh && contentEl && state.currentBook === activeBook && state.settings.mode === 'scroll') {
+                                const divider = document.createElement('div');
+                                divider.className = 'scroll-chapter-divider';
+                                divider.setAttribute('data-divider-index', String(nextIdx));
+                                divider.innerHTML = `
+                                    <span class="divider-line"></span>
+                                    <span class="divider-pill">第 ${nextIdx + 1} 章 · ${escapeHtml(nextCh.title)}</span>
+                                    <span class="divider-line"></span>
                                 `;
-                                contentEl.appendChild(endCard);
+                                contentEl.appendChild(divider);
+
+                                const tempWrap = document.createElement('div');
+                                tempWrap.innerHTML = formatScrollChapterHtml(nextCh, nextIdx);
+                                const sec = tempWrap.firstElementChild;
+                                if (sec) contentEl.appendChild(sec);
+
+                                state.scrollState.maxLoadedChapter = nextIdx;
+                                if (nextIdx === totalCh - 1) {
+                                    const endCard = document.createElement('div');
+                                    endCard.className = 'scroll-book-end-card';
+                                    endCard.innerHTML = `
+                                        <div class="end-card-icon">🎉</div>
+                                        <div class="end-card-title">全书已完结</div>
+                                        <div class="end-card-desc">恭喜你读完了整本书籍！</div>
+                                    `;
+                                    contentEl.appendChild(endCard);
+                                }
+                                applyChapterHighlights();
+                                applySearchHighlights();
+                                // 新章进文档后所有后续分区的顶边都变了，缓存必须作废重测。
+                                invalidateScrollSections();
+                                prefetchNextChapter(activeBook, nextIdx + 1);
                             }
-                            applyChapterHighlights();
-                            applySearchHighlights();
-                            // 新章进文档后所有后续分区的顶边都变了，缓存必须作废重测。
-                            invalidateScrollSections();
+                            state.scrollState.isAppending = false;
+                        };
+                        if (nextCh && nextCh._lazy && !Array.isArray(nextCh.content) && typeof bookDb !== 'undefined' && bookDb) {
+                            ensureChapterLoaded(activeBook, nextIdx).finally(appendNextChapter);
+                        } else {
+                            appendNextChapter();
                         }
-                        state.scrollState.isAppending = false;
                     }
 
                     // 根据视口滚动高度智能识别当前正在阅读的章节并更新页眉与目录高亮
@@ -6394,11 +6536,13 @@
     async function startReader() {
         const pending = document.getElementById('reader-session-status');
         try {
-            const [{getSupabase}, {readerAccountKey, readerAccountStorage}] = await Promise.all([
-                import('/lib/supabase-client.js'), import('/lib/reader-account.mjs'),
+            const [{getSupabase, getCachedSession}, {readerAccountKey, readerAccountStorage}, bookDbMod] = await Promise.all([
+                import('/lib/supabase-client.js'),
+                import('/lib/reader-account.mjs'),
+                import('/lib/reader-book-db.mjs').catch(() => null),
             ]);
             const client = await getSupabase();
-            const {data, error} = await client.auth.getSession();
+            const {data, error} = await getCachedSession({client});
             if (error) throw error;
             if (!data?.session?.user?.id) {
                 let loc = window.location;
@@ -6414,6 +6558,10 @@
             readerUserId = data.session.user.id;
             readerStorage = readerAccountStorage(window.localStorage, readerUserId);
             readerDatabaseName = readerAccountKey(LEGACY_DB_NAME, readerUserId);
+            if (bookDbMod && typeof bookDbMod.createReaderBookDb === 'function') {
+                hydrateStubBookFn = bookDbMod.hydrateStubBook;
+                bookDb = bookDbMod.createReaderBookDb({dbName: readerDatabaseName});
+            }
             const showReader = visible => document.body.toggleAttribute('data-reader-ready', visible);
             function endSession(signOut) {
                 readerSessionActive = false;

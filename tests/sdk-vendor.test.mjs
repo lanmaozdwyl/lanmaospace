@@ -157,9 +157,10 @@ test('CSP 的 script-src 收到只剩 self', () => {
 });
 
 test('vendored 文件确实会进 dist：它在 build.mjs 拷贝的目录里', () => {
+    const assets = JSON.parse(text('config/assets.json'));
     const build = text('scripts/build.mjs');
-    const dirs = build.match(/for\(const dir of \[([^\]]+)\]/)[1];
+    const dirs = new Set(assets.dirs || []);
     const topDir = manifest.bundle.file.split('/')[0];
-    assert.ok(dirs.includes(`'${topDir}'`), `${topDir}/ 不在拷贝列表，lib/vendor 不会出现在 dist`);
-    assert.ok(!build.includes('vendor'), 'build.mjs 不该出现按文件名过滤 vendor 的特例');
+    assert.ok(dirs.has(topDir), `${topDir}/ 不在拷贝列表，lib/vendor 不会出现在 dist`);
+    assert.ok(!build.includes('vendor') && !JSON.stringify(assets.excludeSuffixes || []).includes('vendor'), '打包清单不该出现按文件名过滤 vendor 的特例');
 });

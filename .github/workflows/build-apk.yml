@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['android/**','.github/workflows/build-apk.yml','scripts/sync-android-web.mjs']
+    paths: ['android/**', '.github/workflows/build-apk.yml', 'config/**', 'scripts/build.mjs', 'scripts/sync-android-web.mjs', 'scripts/verify-android-sync.mjs', '*.html', '*.css', '*.js', '*.mjs', 'lib/**', 'study/**', 'tools/**', 'audio/**', 'images/**']
 permissions:
   contents: write
 concurrency:
@@ -26,6 +26,8 @@ jobs:
           node-version: '24'
       - name: Sync bundled web and audio assets
         run: node scripts/sync-android-web.mjs
+      - name: Verify Android web bundle matches latest web runtime
+        run: node scripts/verify-android-sync.mjs
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
         with:
           gradle-version: '8.2'

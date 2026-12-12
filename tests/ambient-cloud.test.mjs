@@ -6,6 +6,7 @@ import {
     DEFAULT_AMBIENT_QUOTA,
     OWNER_AMBIENT_QUOTA,
     createAmbientCloudStore,
+    createAudioBlobCache,
     quotaForUser,
     sanitizeTrackTitle,
     trackStoragePath,
@@ -848,4 +849,157 @@ test('满容量下重试已开始(started)的上传，保留未确认日志并�
     assert.ok(recovered.id);
     assert.equal(entries.size, 0);
     assert.equal(mock.rows.length, 1);
+});
+
+function createMockAudioIdb({initialVersion = 0, seedV1Tracks = []} = {}) {
+    let dbVersion = initialVersion;
+    const stores = new Map();
+    if (seedV1Tracks.length) {
+        const map = new Map();
+        for (const row of seedV1Tracks) map.set(row.id, {...row});
+        stores.set('tracks', {keyPath: 'id', data: map});
+    }
+    const calls = {tracksGetAll: 0, tracksPut: 0, metaGetAll: 0, metaPut: 0};
+
+    function makeStoreApi(name) {
+        const map = stores.get(name).data;
+        return {
+            get(id) {
+                const req = {};
+                queueMicrotask(() => { req.result = map.get(id); req.onsuccess?.(); });
+                return req;
+            },
+            put(obj) {
+                if (name === 'tracks') calls.tracksPut += 1;
+                if (name === 'tracks_meta') calls.metaPut += 1;
+                const req = {};
+                map.set(obj.id, {...obj});
+                queueMicrotask(() => { req.result = obj.id; req.onsuccess?.(); });
+                return req;
+            },
+            delete(id) {
+                const req = {};
+                map.delete(id);
+                queueMicrotask(() => req.onsuccess?.());
+                return req;
+            },
+            clear() {
+                const req = {};
+                map.clear();
+                queueMicrotask(() => req.onsuccess?.());
+                return req;
+            },
+            getAll() {
+                if (name === 'tracks') calls.tracksGetAll += 1;
+                if (name === 'tracks_meta') calls.metaGetAll += 1;
+                const req = {};
+                const list = [...map.values()].map(item => ({...item}));
+                queueMicrotask(() => { req.result = list; req.onsuccess?.(); });
+                return req;
+            },
+            openCursor() {
+                const req = {};
+                const entries = [...map.entries()];
+                let idx = 0;
+                const emitNext = () => {
+                    if (idx >= entries.length) {
+                        req.result = null;
+                        req.onsuccess?.();
+                        return;
+                    }
+                    const [key, val] = entries[idx++];
+                    req.result = {
+                        value: {...val},
+                        update(nextVal) { map.set(key, {...nextVal}); },
+                        continue() { queueMicrotask(emitNext); },
+                    };
+                    req.onsuccess?.();
+                };
+                queueMicrotask(emitNext);
+                return req;
+            },
+        };
+    }
+
+    const dbApi = {
+        objectStoreNames: {contains: name => stores.has(name)},
+        createObjectStore(name, {keyPath = 'id'} = {}) {
+            if (!stores.has(name)) stores.set(name, {keyPath, data: new Map()});
+            return makeStoreApi(name);
+        },
+        transaction(storeNames) {
+            const names = Array.isArray(storeNames) ? storeNames : [storeNames];
+            const tx = {
+                objectStore: name => {
+                    if (!names.includes(name)) throw new Error(`Store ${name} not in tx`);
+                    return makeStoreApi(name);
+                },
+            };
+            setTimeout(() => tx.oncomplete?.(), 0);
+            return tx;
+        },
+    };
+
+    return {
+        stores,
+        calls,
+        indexedDB: {
+            open(_name, version) {
+                const req = {result: dbApi};
+                queueMicrotask(() => {
+                    if (version > dbVersion) {
+                        const oldVersion = dbVersion;
+                        dbVersion = version;
+                        req.transaction = {objectStore: name => makeStoreApi(name)};
+                        req.onupgradeneeded?.({oldVersion, newVersion: version});
+                    }
+                    setTimeout(() => req.onsuccess?.(), 0);
+                });
+                return req;
+            },
+        },
+    };
+}
+
+test('createAudioBlobCache 将二进制与元数据拆分存储：淘汰绝不调用 tracks.getAll()，命中只更新 tracks_meta', async () => {
+    const idb = createMockAudioIdb();
+    const cache = createAudioBlobCache({indexedDB: idb.indexedDB, maxEntries: 2, maxBytes: 20});
+
+    await cache.put('t1', 'u1/1.mp3', new Uint8Array(8).buffer);
+    await new Promise(r => setTimeout(r, 5));
+    await cache.put('t2', 'u1/2.mp3', new Uint8Array(8).buffer);
+    assert.equal(idb.calls.tracksGetAll, 0, '严禁对存储音频二进制的 tracks 调用 getAll()');
+    assert.equal(idb.calls.metaGetAll, 2);
+
+    // 命中 t1，使其 lastAccess 更新；不应重写 tracks.put
+    const putsBeforeGet = idb.calls.tracksPut;
+    const hit = await cache.get('t1', 'u1/1.mp3');
+    assert.equal(hit.byteLength, 8);
+    assert.equal(idb.calls.tracksPut, putsBeforeGet, '缓存命中只更新 tracks_meta，不能重写 ArrayBuffer');
+
+    // 写入 t3 触发条数/容量淘汰，应淘汰最久未用的 t2 而保留 t1 和 t3
+    await new Promise(r => setTimeout(r, 5));
+    await cache.put('t3', 'u1/3.mp3', new Uint8Array(8).buffer);
+    assert.equal(idb.calls.tracksGetAll, 0);
+    assert.equal(idb.stores.get('tracks').data.has('t2'), false);
+    assert.equal(idb.stores.get('tracks_meta').data.has('t2'), false);
+    assert.equal(idb.stores.get('tracks').data.has('t1'), true);
+    assert.equal(idb.stores.get('tracks').data.has('t3'), true);
+
+    await cache.remove('t1');
+    assert.equal(idb.stores.get('tracks').data.has('t1'), false);
+    assert.equal(idb.stores.get('tracks_meta').data.has('t1'), false);
+});
+
+test('createAudioBlobCache 支持 v1 -> v2 无损迁移并补齐 tracks_meta', async () => {
+    const legacyBuf = new Uint8Array([1, 2, 3, 4]).buffer;
+    const idb = createMockAudioIdb({
+        initialVersion: 1,
+        seedV1Tracks: [{id: 'old-1', filePath: 'u1/old.mp3', buffer: legacyBuf, bytes: 4, lastAccess: 12345}],
+    });
+    const cache = createAudioBlobCache({indexedDB: idb.indexedDB});
+    const got = await cache.get('old-1', 'u1/old.mp3');
+    assert.equal(got.byteLength, 4);
+    assert.equal(idb.stores.get('tracks_meta').data.get('old-1').bytes, 4);
+    assert.equal(Object.hasOwn(idb.stores.get('tracks').data.get('old-1'), 'lastAccess'), false);
 });

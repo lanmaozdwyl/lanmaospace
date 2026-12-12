@@ -12,11 +12,8 @@ const ROOT = new URL('../', import.meta.url);
 const ORIGIN = 'https://lanmaospace.pages.dev';
 
 // 页面清单取自构建白名单和公开子目录。
-const buildSource = readFileSync(new URL('scripts/build.mjs', ROOT), 'utf8');
-const whitelisted = buildSource.match(/const files=\[([^\]]+)\]/)[1]
-    .split(',')
-    .map(part => part.trim().replace(/^'|'$/g, ''))
-    .filter(name => name.endsWith('.html'));
+const assetsManifest = JSON.parse(readFileSync(new URL('config/assets.json', ROOT), 'utf8'));
+const whitelisted = (assetsManifest.files || []).filter(name => name.endsWith('.html'));
 const subpages = ['tools', 'study'].flatMap(dir =>
     readdirSync(new URL(`${dir}/`, ROOT)).filter(name => name.endsWith('.html')).map(name => `${dir}/${name}`));
 const pages = [...whitelisted, ...subpages];

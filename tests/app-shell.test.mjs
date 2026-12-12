@@ -124,6 +124,7 @@ function makeFakeDOM(initialUrl = 'https://lanmaospace.pages.dev/', userAgent = 
     }
 
     const root = new FakeElement('html');
+    const head = new FakeElement('head');
     const body = new FakeElement('body');
     const main = new FakeElement('main');
     const ambientSec = new FakeElement('section');
@@ -136,6 +137,7 @@ function makeFakeDOM(initialUrl = 'https://lanmaospace.pages.dev/', userAgent = 
 
     const doc = {
         documentElement: root,
+        head,
         body,
         title: 'Lanmao Space | 蓝昴空间',
         createElement: tag => new FakeElement(tag),
@@ -189,6 +191,7 @@ function makeFakeDOM(initialUrl = 'https://lanmaospace.pages.dev/', userAgent = 
         win,
         doc,
         root,
+        head,
         body,
         historyStack,
         dispatchedEvents,
@@ -240,14 +243,33 @@ function prewarmHome() {
     dom.win.setTimeout = (fn, ms) => { if (ms === 1400) warm = fn; };
     const {api: shell} = initAppShell({window: dom.win, document: dom.doc});
     warm();
-    return {...dom, shell, reader: shell.panes.get('reader'), study: shell.panes.get('study')};
+    return {...dom, shell};
 }
 
-test('预热未完成时点击继续阅读，加载后只打开最后指定的书和章节，返回仍可到上一条', () => {
-    const {shell, reader, historyStack, triggerPopstate} = prewarmHome();
+test('首页空闲只做轻量资源 prefetch，不创建隐藏 iframe；省流量下跳过预取', () => {
+    const {shell, head} = prewarmHome();
+    assert.equal(shell.panes.size, 0, '阶段二严禁提前创建隐藏 iframe 跑定时器与读取本地库');
+    assert.ok(shell.prefetchedUrls.has('/reader.html'));
+    assert.ok(shell.prefetchedUrls.has('/study/'));
+    const links = head.children.filter(el => el.tagName === 'LINK' && el.rel === 'prefetch');
+    assert.ok(links.length >= 2);
+
+    const saveDataDom = makeFakeDOM();
+    saveDataDom.win.navigator.connection.saveData = true;
+    let scheduled = false;
+    saveDataDom.win.setTimeout = () => { scheduled = true; };
+    const {api: saveShell} = initAppShell({window: saveDataDom.win, document: saveDataDom.doc});
+    assert.equal(scheduled, false);
+    assert.equal(saveShell.prefetchedUrls.size, 0);
+});
+
+test('首次进入加载未完成时再次点击切书，加载后只打开最后指定的书和章节，返回仍可到上一条', () => {
+    const {shell, historyStack, triggerPopstate} = prewarmHome();
     const opened = [];
-    reader.frame.contentWindow = {__lanmaoOpenReaderTarget(search) { opened.push(search); return true; }};
     shell.navigate('/reader?book=first');
+    const reader = shell.panes.get('reader');
+    assert.ok(reader);
+    reader.frame.contentWindow = {__lanmaoOpenReaderTarget(search) { opened.push(search); return true; }};
     shell.navigate('/reader?book=second&chapter=3&page=4');
     assert.deepEqual(opened, []);
     reader.frame.dispatchEvent({type: 'load'});
@@ -259,25 +281,48 @@ test('预热未完成时点击继续阅读，加载后只打开最后指定的�
     assert.equal(historyStack.length, 3);
 });
 
-test('加载中切走不补开旧书，学习页锚点在预热完成后定位', () => {
-    const {shell, reader, study} = prewarmHome();
+test('加载中切走不补开旧书，学习页锚点在按需加载完成后定位，切页同步可见性事件', () => {
+    const {shell, root, dispatchedEvents} = prewarmHome();
     const opened = [];
-    reader.frame.contentWindow = {__lanmaoOpenReaderTarget(search) { opened.push(search); return true; }};
-    const scrolled = [];
-    study.frame.contentWindow = {location: {hash: ''}};
-    study.frame.contentDocument = {getElementById: id => ({scrollIntoView: () => scrolled.push(id)})};
+    const readerEvents = [];
     shell.navigate('/reader?book=first');
+    const reader = shell.panes.get('reader');
+    reader.frame.contentDocument = {documentElement: {dataset: {}}};
+    reader.frame.contentWindow = {
+        __lanmaoOpenReaderTarget(search) { opened.push(search); return true; },
+        dispatchEvent(ev) { readerEvents.push(ev.detail); },
+    };
+
+    // 先打开学习页基础路径，在尚未 load 完成前切到 #ambient 锚点
+    shell.navigate('/study/');
+    const study = shell.panes.get('study');
+    const scrolled = [];
+    study.frame.contentWindow = {location: {hash: ''}, dispatchEvent() {}};
+    study.frame.contentDocument = {documentElement: {dataset: {}}, getElementById: id => ({scrollIntoView: () => scrolled.push(id)})};
     shell.navigate('/study/#ambient');
     reader.frame.dispatchEvent({type: 'load'});
     study.frame.dispatchEvent({type: 'load'});
+    assert.equal(reader.frame.contentDocument.documentElement.dataset.shellPaneActive, '0');
+    assert.equal(study.frame.contentDocument.documentElement.dataset.shellPaneActive, '1');
+    assert.equal(root.dataset.shellPaneActive, '0');
+
     shell.navigate('/reader');
     assert.deepEqual(opened, []);
     assert.deepEqual(scrolled, ['ambient']);
+    assert.equal(reader.frame.contentDocument.documentElement.dataset.shellPaneActive, '1');
+    assert.equal(study.frame.contentDocument.documentElement.dataset.shellPaneActive, '0');
+    assert.equal(readerEvents.at(-1).active, true);
+
+    shell.navigate('/');
+    assert.equal(root.dataset.shellPaneActive, '1');
+    assert.equal(dispatchedEvents.filter(e => e.type === 'lanmao-pane-visibility').at(-1).detail.active, true);
 });
 
 test('冷启动未注册切书接口时仅替换子页地址，二次加载仍采用最新目标', () => {
-    const {shell, reader, historyStack} = prewarmHome();
+    const {shell, historyStack} = prewarmHome();
     const replaced = [];
+    shell.navigate('/reader.html');
+    const reader = shell.panes.get('reader');
     reader.frame.contentWindow = {location: {replace: url => replaced.push(url)}};
     shell.navigate('/reader?book=local_1&page=20');
     reader.frame.dispatchEvent({type: 'load'});
@@ -289,7 +334,7 @@ test('冷启动未注册切书接口时仅替换子页地址，二次加载仍�
     reader.frame.dispatchEvent({type: 'load'});
     assert.deepEqual(opened, ['?book=local_2']);
     assert.equal(replaced.length, 1);
-    assert.equal(historyStack.length, 3);
+    assert.equal(historyStack.length, 4);
     assert.equal(reader.ready, true);
 });
 

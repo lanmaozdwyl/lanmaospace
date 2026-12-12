@@ -96,17 +96,17 @@ test('不带 apikey 不转发；非本站 Origin 拒绝', async () => {
 });
 
 test('_worker.js 与 _routes.json 必须进 dist，且不能再拷贝 functions 目录', async () => {
-    const build = readFileSync(new URL('../scripts/build.mjs', import.meta.url), 'utf8');
-    const files = build.match(/const files=\[([^\]]+)\]/)[1];
-    assert.ok(files.includes("'_worker.js'"), '漏了 _worker.js 会退回静态模式，代理失效');
-    assert.ok(files.includes("'_routes.json'"), '漏了 _routes.json 会让所有静态资源与音频都消耗函数额度');
+    const manifest = JSON.parse(readFileSync(new URL('../config/assets.json', import.meta.url), 'utf8'));
+    const files = new Set(manifest.files || []);
+    assert.ok(files.has('_worker.js'), '漏了 _worker.js 会退回静态模式，代理失效');
+    assert.ok(files.has('_routes.json'), '漏了 _routes.json 会让所有静态资源与音频都消耗函数额度');
     const routes = JSON.parse(readFileSync(new URL('../_routes.json', import.meta.url), 'utf8'));
     assert.equal(routes.version, 1);
     assert.deepEqual(routes.include, ['/sbproxy', '/sbproxy/*']);
     assert.deepEqual(routes.exclude, []);
-    const dirs = build.match(/for\(const dir of \[([^\]]+)\]/)[1];
-    assert.ok(!dirs.includes('functions'), 'functions 目录已随 Pages Functions 版代理删除，列入会让 cpSync ENOENT 打断构建');
-    assert.ok(dirs.includes("'lib'"), 'lib 目录仍需拷贝');
+    const dirs = new Set(manifest.dirs || []);
+    assert.ok(!dirs.has('functions'), 'functions 目录已随 Pages Functions 版代理删除，列入会让 cpSync ENOENT 打断构建');
+    assert.ok(dirs.has('lib'), 'lib 目录仍需拷贝');
 });
 
 test('代理响应一律压成 no-store：_headers 管不到 worker 亲手造的响应', async () => {

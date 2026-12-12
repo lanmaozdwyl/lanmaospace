@@ -3,6 +3,7 @@
 export const TESTS = [
     'tests/study.test.mjs',
     'tests/reader-storage.test.mjs',
+    'tests/reader-book-db.test.mjs',
     'tests/memo.test.mjs',
     'tests/guestbook-admin.test.mjs',
     'tests/avatar.test.mjs',
@@ -16,6 +17,7 @@ export const TESTS = [
     'tests/mobile.test.mjs',
     'tests/android-export.test.mjs',
     'tests/android-native-bridge.test.mjs',
+    'tests/android-sync.test.mjs',
     'tests/ambient.test.mjs',
     'tests/ambient-cloud.test.mjs',
     'tests/app-shell.test.mjs',
@@ -29,6 +31,7 @@ export const TESTS = [
     'tests/sbproxy.test.mjs',
     'tests/seo-policy.test.mjs',
     'tests/sdk-vendor.test.mjs',
+    'tests/supabase-client.test.mjs',
     'tests/reference-integrity.test.mjs',
     'tests/guestbook-like.test.mjs',
     'tests/css-theme-guards.test.mjs',

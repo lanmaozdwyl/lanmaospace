@@ -6,7 +6,7 @@
 // 后才同步的，解密还要备忘录口令。CDN 加载失败时不锁死页面，只记日志。
 // 登录页本身不加载这个文件，避免跳转死循环。
 
-import { getSupabase, isConfigured } from './lib/supabase-client.js';
+import { getCachedSession, getSupabase, invalidateSessionCache, isConfigured } from './lib/supabase-client.js';
 import { avatarDisplay, avatarPublicUrl, fetchProfile } from './lib/avatar.mjs';
 import {bindSignOut} from './lib/signout.mjs';
 
@@ -42,7 +42,7 @@ async function guard() {
     }
     let sessionUserId = null;
     try {
-        const { data, error } = await supabase.auth.getSession();
+        const { data, error } = await getCachedSession({ client: supabase });
         if (error) throw error;
         if (!data.session) {
             replaceTopLocation(loginUrl());
@@ -61,7 +61,10 @@ async function guard() {
 
     // 已登录：在别的标签页退出时，本页也回到登录页。
     supabase.auth.onAuthStateChange((event) => {
-        if (event === "SIGNED_OUT") replaceTopLocation("/login.html");
+        if (event === "SIGNED_OUT") {
+            invalidateSessionCache();
+            replaceTopLocation("/login.html");
+        }
     });
 
     // 已登录：把本人头像填进导航占位（data-header-avatar）；没头像或表还没建好时保持默认 👤。

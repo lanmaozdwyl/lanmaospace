@@ -31,7 +31,7 @@ const read = path => readFileSync(join(root, path), 'utf8');
 // 只扫真正会上线的东西：tests/ 与 scripts/ 里的字符串是给 CI 看的，不是站内引用；
 // lib/vendor/ 是打包产物和它的清单，里面出现 "/vector" 这种字符串很正常，不该当引用解析
 // （它的完整性由 sdk-vendor.test.mjs 用 sha256 钉着）。
-const EXCLUDED = ['lib/pageflipopen/', 'lib/openpageflip/', 'lib/vendor/'];
+const EXCLUDED = ['lib/pageflipopen/', 'lib/openpageflip/', 'lib/vendor/', 'config/assets.json'];
 const RUNTIME = f => /\.(html|css|m?js|json)$/.test(f)
     && !/^(tests|scripts)\//.test(f)
     && !/^package(-lock)?\.json$/.test(f)
@@ -91,9 +91,9 @@ export function resolveRef(fromFile, target) {
 }
 
 function buildTargets() {
-    const build = read('scripts/build.mjs');
-    const listed = new Set(build.match(/const files=\[([^\]]+)\]/)[1].match(/'[^']+'/g).map(s => s.slice(1, -1)));
-    const dirs = build.match(/for\(const dir of \[([^\]]+)\]/)[1].match(/'[^']+'/g).map(s => s.slice(1, -1));
+    const manifest = JSON.parse(read('config/assets.json'));
+    const listed = new Set(manifest.files || []);
+    const dirs = manifest.dirs || [];
     const shipped = new Set(listed);
     for (const f of repoFiles) if (dirs.some(d => f.startsWith(d + '/'))) shipped.add(f);
     return shipped;

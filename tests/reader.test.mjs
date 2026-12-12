@@ -778,8 +778,8 @@ test('划线笔记接入：标签页、浮动按钮、脚本顺序、模式开�
     assert(cssSource.includes('.highlight-card'), '需包含划线笔记卡片样式');
 
     // 打包白名单
-    const buildSource = readFileSync(new URL('../scripts/build.mjs', import.meta.url), 'utf8');
-    assert(buildSource.includes("'reader-highlight.js'"), 'build.mjs 白名单需包含 reader-highlight.js');
+    const assetsManifest = JSON.parse(readFileSync(new URL('../config/assets.json', import.meta.url), 'utf8'));
+    assert(assetsManifest.files.includes('reader-highlight.js'), 'config/assets.json 白名单需包含 reader-highlight.js');
 });
 
 test('划线笔记进阶：支持全书 Markdown 导出与单条书摘卡片复制', () => {

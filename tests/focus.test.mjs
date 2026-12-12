@@ -207,3 +207,117 @@ test('学习计划可跨页暂停与恢复，只在确认下一步后开始，�
  s=changeFocus(s,'cancel-plan',end).state;
  assert.equal(s.plan,undefined);assert.equal(s.reviewWindow.end,end);
 });
+
+test('番茄钟按需启动单一定时器：空闲不空转，同源子框架直接代理顶层宿主且隐藏态暂停重绘', async () => {
+ const code = readFileSync(new URL('../focus.js', import.meta.url), 'utf8').replace(/^import .*;\s*$/gm, '');
+ let nextTimerId = 1;
+ const hostIntervals = new Set();
+ const hostTimeouts = new Set();
+ const childIntervals = new Set();
+ const hostWinListeners = new Map();
+ const childWinListeners = new Map();
+ const storage = new Map();
+ const hostTimerEls = { 'pomodoro-timer': { textContent: '' } };
+ const childTimerEls = { 'pomodoro-timer': { textContent: '' } };
+
+ const hostDoc = {
+  hidden: false,
+  documentElement: { dataset: { shellPaneActive: '1' } },
+  getElementById: id => hostTimerEls[id] || null,
+  querySelectorAll: () => [],
+  addEventListener() {},
+ };
+ const hostWin = {
+  location: { origin: 'https://lanmaospace.pages.dev' },
+  dispatchEvent(ev) {
+   for (const fn of hostWinListeners.get(ev.type) || []) fn(ev);
+  },
+  addEventListener(k, fn) {
+   if (!hostWinListeners.has(k)) hostWinListeners.set(k, []);
+   hostWinListeners.get(k).push(fn);
+  },
+ };
+ hostWin.top = hostWin;
+
+ const hostCtx = vm.createContext({
+  MODES, freshFocus, readFocus, reconcileFocus, changeFocus,
+  document: hostDoc,
+  window: hostWin,
+  CustomEvent: class { constructor(type, init = {}) { this.type = type; this.detail = init.detail; } },
+  localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) },
+  navigator: {},
+  setInterval: () => { const id = nextTimerId++; hostIntervals.add(id); return id; },
+  clearInterval: id => { hostIntervals.delete(id); },
+  setTimeout: () => { const id = nextTimerId++; hostTimeouts.add(id); return id; },
+  clearTimeout: id => { hostTimeouts.delete(id); },
+  getSupabase: async () => ({
+   auth: {
+    async getSession() { return { data: { session: { user: { id: 'u1' } } }, error: null }; },
+    onAuthStateChange() {},
+   },
+  }),
+ });
+ vm.runInContext(code, hostCtx);
+ await new Promise(resolve => setImmediate(resolve));
+
+ // 1. 停止/未开始时 0 个运行中定时器
+ assert.equal(hostIntervals.size, 0);
+ assert.equal(hostTimeouts.size, 0);
+ assert.ok(hostWin.__lanmaoFocusHost, '顶层窗口必须注册唯一 __lanmaoFocusHost');
+
+ // 2. 接入同源保活子框架，绝不重复 getSession 或启动子定时器
+ let childGetSessionCalls = 0;
+ const childDoc = {
+  hidden: false,
+  documentElement: { dataset: { shellPaneActive: '1' } },
+  getElementById: id => childTimerEls[id] || null,
+  querySelectorAll: () => [],
+  addEventListener() {},
+ };
+ const childWin = {
+  top: hostWin,
+  location: { origin: 'https://lanmaospace.pages.dev' },
+  dispatchEvent() {},
+  addEventListener(k, fn) {
+   if (!childWinListeners.has(k)) childWinListeners.set(k, []);
+   childWinListeners.get(k).push(fn);
+  },
+ };
+ const childCtx = vm.createContext({
+  MODES, freshFocus, readFocus, reconcileFocus, changeFocus,
+  document: childDoc,
+  window: childWin,
+  CustomEvent: class { constructor(type, init = {}) { this.type = type; this.detail = init.detail; } },
+  localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) },
+  navigator: {},
+  setInterval: () => { const id = nextTimerId++; childIntervals.add(id); return id; },
+  clearInterval: id => { childIntervals.delete(id); },
+  setTimeout: () => 0,
+  clearTimeout() {},
+  getSupabase: async () => {
+   childGetSessionCalls += 1;
+   return { auth: { async getSession() { return { data: { session: null } }; }, onAuthStateChange() {} } };
+  },
+ });
+ vm.runInContext(code, childCtx);
+ await new Promise(resolve => setImmediate(resolve));
+ assert.equal(childGetSessionCalls, 0, '子框架复用顶层 __lanmaoFocusHost 时不应重复查会话');
+ assert.equal(childIntervals.size, 0, '子框架禁止启动自己的 setInterval');
+
+ // 3. 在子框架点击启动，实际由宿主启动唯一 1 个定时器，并同步双方显示；暂停即清除定时器
+ await childCtx.mutate('toggle');
+ assert.equal(hostIntervals.size, 1);
+ assert.equal(childIntervals.size, 0);
+ assert.equal(JSON.parse(storage.get('lanmao_focus_v3_u1')).isRunning, true);
+
+ // 4. 子框架隐藏时跳过重绘，切回可见时同步刷新
+ childDoc.documentElement.dataset.shellPaneActive = '0';
+ for (const fn of childWinListeners.get('lanmao-pane-visibility') || []) fn({ detail: { active: false } });
+ childTimerEls['pomodoro-timer'].textContent = 'stale';
+ await hostCtx.mutate('toggle');
+ assert.equal(hostIntervals.size, 0, '暂停后宿主必须清除定时器');
+ assert.equal(childTimerEls['pomodoro-timer'].textContent, 'stale', '隐藏态跳过 DOM 重绘');
+ childDoc.documentElement.dataset.shellPaneActive = '1';
+ for (const fn of childWinListeners.get('lanmao-pane-visibility') || []) fn({ detail: { active: true } });
+ assert.notEqual(childTimerEls['pomodoro-timer'].textContent, 'stale', '恢复可见后立即同步最新倒计时');
+});

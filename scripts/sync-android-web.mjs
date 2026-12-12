@@ -1,9 +1,9 @@
-import {copyFileSync, cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync} from 'node:fs';
-import {join, resolve} from 'node:path';
+import {createHash} from 'node:crypto';
+import {copyFileSync, cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs';
+import {dirname, join, relative, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const SERVER_ONLY = new Set(['_worker.js', '_headers', '_redirects', '_routes.json', 'robots.txt', 'sitemap.xml']);
 
 function parseArgs(argv) {
     let outDir = join(root, 'android', 'app', 'build', 'generated', 'webAssets', 'web');
@@ -18,56 +18,69 @@ function parseArgs(argv) {
     return {outDir};
 }
 
-function readBuildManifest() {
-    const buildSrc = readFileSync(join(root, 'scripts', 'build.mjs'), 'utf8');
-    const filesMatch = buildSrc.match(/const files=\[([^\]]+)\]/);
-    const dirsMatch = buildSrc.match(/for\(const dir of \[([^\]]+)\]/);
-    if (!filesMatch || !dirsMatch) {
-        throw new Error('Could not parse files/dirs list from scripts/build.mjs');
-    }
-    const extractStrings = raw => [...raw.matchAll(/'([^']+)'/g)].map(m => m[1]);
-    const files = extractStrings(filesMatch[1]).filter(f => !SERVER_ONLY.has(f));
-    const dirs = extractStrings(dirsMatch[1]);
-    return {files, dirs};
+export function readBuildManifest(repoRoot = root) {
+    const raw = JSON.parse(readFileSync(join(repoRoot, 'config', 'assets.json'), 'utf8'));
+    const serverOnly = new Set(Array.isArray(raw.serverOnly) ? raw.serverOnly : []);
+    const excludeSuffixes = Array.isArray(raw.excludeSuffixes) ? raw.excludeSuffixes : [];
+    const files = (Array.isArray(raw.files) ? raw.files : []).filter(f => !serverOnly.has(f));
+    const dirs = Array.isArray(raw.dirs) ? raw.dirs : [];
+    return {files, dirs, serverOnly, excludeSuffixes};
 }
 
-function measureDir(dir) {
+function collectSyncedFiles(dir, baseDir = dir, out = {}) {
     let count = 0;
     let bytes = 0;
     for (const name of readdirSync(dir)) {
+        if (dir === baseDir && name === 'web-sync-manifest.json') continue;
         const full = join(dir, name);
         const st = statSync(full);
         if (st.isDirectory()) {
-            const sub = measureDir(full);
+            const sub = collectSyncedFiles(full, baseDir, out);
             count += sub.count;
             bytes += sub.bytes;
         } else if (st.isFile()) {
+            const rel = relative(baseDir, full).replaceAll('\\', '/');
+            out[rel] = createHash('sha256').update(readFileSync(full)).digest('hex');
             count++;
             bytes += st.size;
         }
     }
-    return {count, bytes};
+    return {count, bytes, files: out};
 }
 
-export function syncAndroidWeb({outDir} = {}) {
-    const target = outDir || join(root, 'android', 'app', 'build', 'generated', 'webAssets', 'web');
-    const {files, dirs} = readBuildManifest();
+export function syncAndroidWeb({outDir, root: repoRoot = root} = {}) {
+    const target = outDir || join(repoRoot, 'android', 'app', 'build', 'generated', 'webAssets', 'web');
+    const {files, dirs, excludeSuffixes} = readBuildManifest(repoRoot);
+    const versionMeta = JSON.parse(readFileSync(join(repoRoot, 'config', 'version.json'), 'utf8'));
 
     rmSync(target, {recursive: true, force: true});
     mkdirSync(target, {recursive: true});
 
     for (const file of files) {
-        copyFileSync(join(root, file), join(target, file));
+        const dest = join(target, file);
+        mkdirSync(dirname(dest), {recursive: true});
+        copyFileSync(join(repoRoot, file), dest);
     }
     for (const dir of dirs) {
-        cpSync(join(root, dir), join(target, dir), {
+        cpSync(join(repoRoot, dir), join(target, dir), {
             recursive: true,
-            filter: src => !src.replaceAll('\\', '/').endsWith('/pdf.worker.mjs'),
+            filter: src => {
+                const normalized = src.replaceAll('\\', '/');
+                return !excludeSuffixes.some(suffix => normalized.endsWith(suffix));
+            },
         });
     }
 
-    const stats = measureDir(target);
-    return {outDir: target, ...stats};
+    const stats = collectSyncedFiles(target);
+    writeFileSync(join(target, 'web-sync-manifest.json'), JSON.stringify({
+        webVersion: versionMeta.webVersion,
+        schemaVersion: versionMeta.schemaVersion,
+        androidMinVersion: versionMeta.androidMinVersion,
+        fileCount: stats.count,
+        files: stats.files,
+    }, null, 2));
+
+    return {outDir: target, count: stats.count, bytes: stats.bytes};
 }
 
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
