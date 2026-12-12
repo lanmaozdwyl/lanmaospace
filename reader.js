@@ -269,7 +269,7 @@
             let scrollY = 0;
             let scrollRatio = 0;
             let scrollAnchorVersion = 1;
-            if (state.settings.mode === 'scroll' && viewport) {
+            if (!state.isPdfMode && state.settings.mode === 'scroll' && viewport) {
                 const anchor = getChapterScrollAnchor(viewport);
                 scrollY = anchor.scrollY; scrollRatio = anchor.scrollRatio; scrollAnchorVersion = anchor.scrollAnchorVersion;
             }
@@ -282,7 +282,7 @@
                 scrollY: scrollY,
                 scrollRatio: scrollRatio,
                 scrollAnchorVersion: scrollAnchorVersion,
-                mode: state.settings.mode,
+                mode: state.isPdfMode ? 'flip' : state.settings.mode,
                 hasRead: true,
                 timestamp: Date.now()
             };
@@ -300,8 +300,8 @@
                     totalPages: state.totalPages,
                     scrollY: scrollY,
                     scrollRatio: scrollRatio,
-                scrollAnchorVersion: scrollAnchorVersion,
-                    mode: state.settings.mode,
+                    scrollAnchorVersion: scrollAnchorVersion,
+                    mode: data.mode,
                     hasRead: true,
                     timestamp: Date.now()
                 };
@@ -312,6 +312,13 @@
 
         // ===== 统一阅读进度计算 (书架大厅与阅读器页统一口径) =====
     function calculateReadingProgress(book, chapterIndex, page, totalPages, scrollRatio, isScrollMode) {
+        // PDF 的目录项和页码描述同一位置，不能再按章节权重叠加一次。
+        if (book?.format === 'pdf') {
+            const total = Number(totalPages) || Number(book.totalPages);
+            if (!Number.isFinite(total) || total <= 0) return 0;
+            const current = Math.max(1, Math.min(total, Number(page) || 1));
+            return Math.round(current / total * 100);
+        }
         if (!book || !book.chapters || book.chapters.length === 0) return 0;
         const totalChapters = book.chapters.length;
         chapterIndex = Math.max(0, Math.min(totalChapters - 1, chapterIndex || 0));
@@ -1470,7 +1477,7 @@
         } else if (tabName === 'search') {
             const searchInput = document.getElementById('reader-inbook-search-input');
             if (searchInput) {
-                setTimeout(() => searchInput.focus(), 60);
+                if (!searchInput.closest('[hidden]')) searchInput.focus({preventScroll: true});
                 if (!searchInput.value.trim()) {
                     searchInBook('');
                 }
@@ -1503,7 +1510,7 @@
         if (type === 'initial') {
             icon.textContent = '📖';
             title.textContent = '正文全文检索';
-            desc.textContent = '毫秒级检索全书各章节正文，支持原位快速跳转与一键返回。';
+            desc.textContent = '搜索全书正文，点选结果跳转，也可以随时返回原位。';
             const hint = document.createElement('div');
             hint.innerHTML = '快捷键：<kbd>Ctrl</kbd> + <kbd>F</kbd>';
             wrap.appendChild(icon);
@@ -1570,19 +1577,6 @@
             return;
         }
 
-        if (typeof bookDb !== 'undefined' && bookDb && book.chapters.some(ch => ch?._lazy && !Array.isArray(ch.content))) {
-            if (metaContainer) metaContainer.textContent = '正在读取全书章节以检索…';
-            ensureAllChaptersLoaded(book).then(() => {
-                if (!readerSessionActive || reqSeq !== searchRequestSeq || state.currentBook !== book) return;
-                searchInBook(query);
-            }).catch(() => {
-                if (!readerSessionActive || reqSeq !== searchRequestSeq || state.currentBook !== book) return;
-                if (metaContainer) metaContainer.textContent = '未能读取全书';
-                showReadRetry(resultsContainer, '部分章节暂时无法读取，请重试。', () => searchInBook(query));
-            });
-            return;
-        }
-
         const finishSearchRender = (matches, matchedChapters, truncated = false) => {
             if (badge) {
                 badge.textContent = truncated ? `${matches.length}+` : String(matches.length);
@@ -1596,69 +1590,28 @@
                 return;
             }
             if (metaContainer) {
-                const limitNote = truncated ? '（已达单次显示上限）' : '';
-                metaContainer.innerHTML = `共找到 <span class="meta-count-highlight">${matches.length}</span> 处匹配（${matchedChapters} 个章节）${limitNote}`;
+                metaContainer.textContent = truncated
+                    ? `仅显示前 ${matches.length} 处匹配，可输入更完整的关键词`
+                    : `共找到 ${matches.length} 处匹配（${matchedChapters} 个章节）`;
             }
             renderSearchResults(matches, trimmed);
         };
 
-        const needsWorkerSearch = typeof readerWorkerClient !== 'undefined' && readerWorkerClient && (
-            book.chapters.length >= 10 ||
-            book.chapters.reduce((sum, ch) => sum + (Array.isArray(ch?.content) ? ch.content.join('\n').length : (typeof ch?.content === 'string' ? ch.content.length : 0)), 0) >= 20000
-        );
-        if (needsWorkerSearch) {
-            if (metaContainer) metaContainer.textContent = '正在后台检索全书…';
-            readerWorkerClient.searchChapters(book.chapters, trimmed).then(res => {
-                if (!readerSessionActive || reqSeq !== searchRequestSeq || state.currentBook !== book) return;
-                finishSearchRender(res.matches || [], res.matchedChapterCount || 0, Boolean(res.truncated));
-            }).catch(() => {
-                if (!readerSessionActive || reqSeq !== searchRequestSeq || state.currentBook !== book) return;
-                if (metaContainer) metaContainer.textContent = '搜索未完成';
-                showReadRetry(resultsContainer, '搜索暂时中断，请重试。', () => searchInBook(query));
+        const isCurrent = () => readerSessionActive && reqSeq === searchRequestSeq &&
+            state.currentBook === book && state.activeView === 'reader';
+        if (badge) badge.hidden = true;
+        resultsContainer.replaceChildren();
+        if (metaContainer) metaContainer.textContent = '正在检索全书…';
+        searchBookBatches(book, trimmed, isCurrent).then(result => {
+            if (!result || !isCurrent()) return;
+            finishSearchRender(result.matches, result.matchedChapters, result.truncated);
+        }).catch(() => {
+            if (!isCurrent()) return;
+            if (metaContainer) metaContainer.textContent = '未能完成全文搜索';
+            showReadRetry(resultsContainer, '部分章节暂时无法检索，请重试。', () => {
+                if (isCurrent()) searchInBook(query);
             });
-            return;
-        }
-
-        const matches = [];
-        const lowerQuery = trimmed.toLowerCase();
-
-        book.chapters.forEach((chapter, chIdx) => {
-            let text = '';
-            if (Array.isArray(chapter.content)) {
-                text = chapter.content.join('\n');
-            } else if (typeof chapter.content === 'string') {
-                text = chapter.content;
-            }
-            if (!text) return;
-
-            const lowerText = text.toLowerCase();
-            let pos = 0;
-            let indexInChapter = 0;
-            while ((pos = lowerText.indexOf(lowerQuery, pos)) !== -1) {
-                const start = Math.max(0, pos - 26);
-                const end = Math.min(text.length, pos + lowerQuery.length + 26);
-                const prefix = (start > 0 ? '…' : '') + text.slice(start, pos).replace(/\s+/g, ' ');
-                const matchText = text.slice(pos, pos + lowerQuery.length);
-                const suffix = text.slice(pos + lowerQuery.length, end).replace(/\s+/g, ' ') + (end < text.length ? '…' : '');
-                
-                matches.push({
-                    id: `m-${chIdx}-${indexInChapter}`,
-                    chapterIndex: chIdx,
-                    chapterTitle: chapter.title || `第 ${chIdx + 1} 章`,
-                    indexInChapter,
-                    matchOffset: pos,
-                    prefix,
-                    matchText,
-                    suffix
-                });
-
-                indexInChapter++;
-                pos += lowerQuery.length;
-            }
         });
-
-        const matchedChapters = new Set(matches.map(m => m.chapterIndex)).size;
-        finishSearchRender(matches, matchedChapters, false);
     }
 
     function renderSearchResults(matches, query) {
@@ -1666,69 +1619,63 @@
         if (!resultsContainer) return;
         resultsContainer.replaceChildren();
 
-        const groups = new Map();
-        matches.forEach(m => {
-            if (!groups.has(m.chapterIndex)) {
-                groups.set(m.chapterIndex, []);
-            }
-            groups.get(m.chapterIndex).push(m);
-        });
+        resultsContainer.scrollTop = 0;
+        const totals = new Map();
+        for (const match of matches) totals.set(match.chapterIndex, (totals.get(match.chapterIndex) || 0) + 1);
 
-        groups.forEach((items) => {
-            const groupEl = document.createElement('div');
-            groupEl.className = 'search-chapter-group';
-
-            const headerEl = document.createElement('div');
-            headerEl.className = 'search-chapter-header';
-            
-            const titleEl = document.createElement('span');
-            titleEl.className = 'search-chapter-title';
-            titleEl.textContent = items[0].chapterTitle;
-
-            const countEl = document.createElement('span');
-            countEl.className = 'search-chapter-count';
-            countEl.textContent = `${items.length} 处`;
-
-            headerEl.appendChild(titleEl);
-            headerEl.appendChild(countEl);
-            groupEl.appendChild(headerEl);
-
-            items.forEach(match => {
-                const card = document.createElement('div');
+        const batchSize = 40;
+        let index = 0;
+        let group = null;
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'search-results-more';
+        function appendBatch() {
+            const keyboard = document.activeElement === more;
+            more.remove();
+            const end = Math.min(matches.length, index + batchSize);
+            const fragment = document.createDocumentFragment();
+            let first;
+            for (; index < end; index++) {
+                const match = matches[index];
+                if (!group || match.chapterIndex !== matches[index - 1].chapterIndex) {
+                    group = document.createElement('div');
+                    group.className = 'search-chapter-group';
+                    const header = document.createElement('div');
+                    header.className = 'search-chapter-header';
+                    const title = document.createElement('span');
+                    title.className = 'search-chapter-title';
+                    title.textContent = match.chapterTitle;
+                    const count = document.createElement('span');
+                    count.className = 'search-chapter-count';
+                    count.textContent = `${totals.get(match.chapterIndex)} 处`;
+                    header.append(title, count);
+                    group.appendChild(header);
+                    fragment.appendChild(group);
+                }
+                const card = document.createElement('button');
+                card.type = 'button';
                 card.className = 'search-result-card';
-                card.setAttribute('role', 'button');
-                card.setAttribute('tabindex', '0');
                 card.dataset.matchId = match.id;
-
-                const snippet = document.createElement('p');
+                const snippet = document.createElement('span');
                 snippet.className = 'search-result-snippet';
-
-                const prefixText = document.createTextNode(match.prefix);
-                const markEl = document.createElement('mark');
-                markEl.className = 'search-snippet-match';
-                markEl.textContent = match.matchText;
-                const suffixText = document.createTextNode(match.suffix);
-
-                snippet.appendChild(prefixText);
-                snippet.appendChild(markEl);
-                snippet.appendChild(suffixText);
+                const mark = document.createElement('mark');
+                mark.className = 'search-snippet-match';
+                mark.textContent = match.matchText;
+                snippet.append(match.prefix, mark, match.suffix);
                 card.appendChild(snippet);
-
-                card.addEventListener('click', () => {
-                    jumpToSearchResult(match, matches, query);
-                });
-                card.addEventListener('keydown', (e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        jumpToSearchResult(match, matches, query);
-                    }
-                });
-
-                groupEl.appendChild(card);
-            });
-
-            resultsContainer.appendChild(groupEl);
-        });
+                card.addEventListener('click', () => jumpToSearchResult(match, matches, query));
+                group.appendChild(card);
+                if (!first) first = card;
+            }
+            if (index < matches.length) {
+                more.textContent = `继续显示 ${Math.min(batchSize, matches.length - index)} 处（已显示 ${index}/${matches.length}）`;
+                fragment.appendChild(more);
+            }
+            resultsContainer.appendChild(fragment);
+            if (keyboard) first?.focus({preventScroll: true});
+        }
+        more.addEventListener('click', appendBatch);
+        appendBatch();
     }
 
     function jumpToSearchResult(match, matches, query) {
@@ -1884,18 +1831,28 @@
                 if (state.searchSession && state.searchSession.query !== input.value.trim()) exitSearchSession();
                 const val = input.value;
                 if (clearBtn) clearBtn.hidden = !val;
+                const badge = document.getElementById('search-count-badge');
+                if (badge) badge.hidden = true;
+                document.getElementById('reader-inbook-search-results')?.replaceChildren();
+                if (!val.trim()) {
+                    searchInBook('');
+                    return;
+                }
+                const meta = document.getElementById('reader-inbook-search-meta');
+                if (meta) meta.textContent = '正在检索全书…';
                 searchTimer = setTimeout(() => {
                     if (seq !== searchRequestSeq || !readerSessionActive || state.activeView !== 'reader') return;
                     searchInBook(val);
                 }, 160);
             });
             input.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') {
+                if (e.key === 'Enter' && !e.isComposing) {
                     e.preventDefault();
                     clearTimeout(searchTimer);
-                    searchInBook(input.value);
-                    if (state.searchSession && state.searchSession.matches.length > 0) {
+                    if (state.searchSession?.matches.length && state.searchSession.query === input.value.trim()) {
                         navigateSearchMatch(e.shiftKey ? -1 : 1);
+                    } else {
+                        searchInBook(input.value);
                     }
                 }
             });
@@ -1934,7 +1891,8 @@
 
         // 全局键盘监听：Ctrl+F 与 F3 / Esc
         document.addEventListener('keydown', (e) => {
-            if (state.activeView !== 'reader') return;
+            if (state.activeView !== 'reader' || e.isComposing || e.defaultPrevented ||
+                document.querySelector('dialog[open]') || document.querySelector('.reader-drawer:not([hidden])')) return;
 
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
                 const activeTag = (document.activeElement && document.activeElement.tagName) || '';
@@ -2001,7 +1959,8 @@
         // 翻页模式与 3D 书卷动效
         const stage = document.getElementById('reader-stage');
         if (stage) {
-            stage.classList.toggle('mode-scroll', state.settings.mode === 'scroll');
+            stage.classList.toggle('mode-scroll', !state.isPdfMode && state.settings.mode === 'scroll');
+            stage.classList.toggle('pdf-active', Boolean(state.isPdfMode));
         }
         document.querySelectorAll('.flip-anim-chip').forEach(chip => {
             chip.classList.toggle('active', chip.dataset.anim === state.settings.animMode);
@@ -2045,10 +2004,15 @@
         const dockModeIcon = document.getElementById('dock-mode-icon');
         const dockModeText = document.getElementById('dock-mode-text');
         if (btnModeToggle && dockModeIcon && dockModeText) {
-            const isScroll = state.settings.mode === 'scroll';
+            const isScroll = !state.isPdfMode && state.settings.mode === 'scroll';
+            btnModeToggle.disabled = Boolean(state.isPdfMode);
             btnModeToggle.classList.toggle('active', isScroll);
             btnModeToggle.setAttribute('aria-pressed', String(isScroll));
-            if (isScroll) {
+            if (state.isPdfMode) {
+                dockModeIcon.textContent = '📄';
+                dockModeText.textContent = '固定分页';
+                btnModeToggle.title = 'PDF 使用原文档页码';
+            } else if (isScroll) {
                 dockModeIcon.textContent = '📖';
                 dockModeText.textContent = '左右翻页';
                 btnModeToggle.title = '当前为长卷连续滚动，点击切换至左右分页翻页';
@@ -2089,12 +2053,17 @@
     let lastDrawerTrigger = null;
 
     function openDrawer(drawerId, triggerEl) {
-        lastDrawerTrigger = triggerEl || (document.activeElement && document.activeElement !== document.body ? document.activeElement : null);
+        const previous = lastDrawerTrigger || document.activeElement;
         closeAllDrawers();
+        lastDrawerTrigger = triggerEl || (previous && previous !== document.body ? previous : null);
         const drawer = document.getElementById(drawerId);
         const backdrop = document.getElementById('reader-backdrop');
         const stage = document.getElementById('reader-stage');
-        if (drawer) drawer.hidden = false;
+        if (drawer) {
+            drawer.hidden = false;
+            const initial = drawer.querySelector('[role="tab"][aria-selected="true"]') || drawer.querySelector('.drawer-close-btn');
+            initial?.focus({preventScroll: true});
+        }
         if (backdrop) backdrop.hidden = false;
         if (stage) stage.classList.add('drawer-opened');
 
@@ -2226,7 +2195,7 @@
 
         const chapter = (book.chapters && book.chapters[chapterIndex]) ? book.chapters[chapterIndex] : null;
         if (heroChapter) {
-            heroChapter.textContent = chapter ? chapter.title : '第一章';
+            heroChapter.textContent = book.format === 'pdf' ? `第 ${page} 页` : chapter ? chapter.title : '第一章';
         }
 
         const totalChapters = (book.chapters && book.chapters.length) || 1;
@@ -2583,21 +2552,50 @@
         ensureChapterLoaded(book, nextIndex).catch(() => {});
     }
 
-    async function ensureAllChaptersLoaded(book) {
-        if (!book || book.format === 'pdf' || !bookDb) return;
-        const rows = await bookDb.loadAllChapters(book.id);
-        if (!Array.isArray(rows) || rows.length !== book.chapters.length ||
-            rows.some((row, index) => !validChapterRow(row, book, index))) {
-            throw new Error('部分章节读取失败');
+    // 逐批读取检索所需的章节。搜索不把未打开的正文挂到常驻书架对象上。
+    async function searchBookBatches(book, query, isCurrent) {
+        const matches = [];
+        const maxMatches = 500;
+        const batchSize = 12;
+        const search = readerWorkerClient
+            ? readerWorkerClient.searchChapters.bind(readerWorkerClient)
+            : (await import('/lib/reader-text-engine.mjs')).searchBookChapters;
+        let matchedChapters = 0;
+        for (let start = 0; start < book.chapters.length; start += batchSize) {
+            if (!isCurrent()) return null;
+            const chapters = book.chapters.slice(start, start + batchSize);
+            const missing = [];
+            for (let i = 0; i < chapters.length; i++) {
+                if (chapters[i]?._lazy) missing.push(start + i);
+            }
+            if (missing.length) {
+                // 兼容旧版本缓存的单章读取接口。
+                const rows = bookDb.loadChapterBatch
+                    ? await bookDb.loadChapterBatch(book.id, missing)
+                    : await Promise.all(missing.map(index => bookDb.loadChapter(book.id, index)));
+                if (!isCurrent()) return null;
+                for (let j = 0; j < missing.length; j++) {
+                    const index = missing[j];
+                    if (!validChapterRow(rows[j], book, index)) throw Error('章节读取失败');
+                    const localIndex = index - start;
+                    chapters[localIndex] = {title: rows[j].title || chapters[localIndex].title, content: rows[j].content};
+                }
+            }
+            const result = await search(chapters, query, {maxMatches: maxMatches - matches.length});
+            if (!isCurrent()) return null;
+            for (const hit of result.matches) {
+                const chapterIndex = start + hit.chapterIndex;
+                matches.push({...hit, chapterIndex, id: `m-${chapterIndex}-${hit.indexInChapter}`,
+                    chapterTitle: chapters[hit.chapterIndex].title || `第 ${chapterIndex + 1} 章`});
+            }
+            matchedChapters += result.matchedChapterCount;
+            if (result.truncated) return {matches, matchedChapters, truncated: true};
+            // Worker 不可用或整书都已在内存时，也给输入事件机会取消旧查询。
+            if (!missing.length && start + batchSize < book.chapters.length) {
+                await new Promise(resolve => setTimeout(resolve, 0));
+            }
         }
-        for (const row of rows) {
-            const chapter = book.chapters[row.index];
-            if (!chapter._lazy) continue;
-            chapter.content = row.content;
-            if (row.title) chapter.title = row.title;
-            delete chapter._lazy;
-        }
-        delete book._lazyBody;
+        return {matches, matchedChapters, truncated: false};
     }
 
     async function ensurePdfLoaded(book) {
@@ -2795,9 +2793,8 @@
         if (viewport) viewport.hidden = true;
         if (opfWrap) opfWrap.hidden = true;
         if (pdfWrap) pdfWrap.hidden = false;
-        if (stageEl) stageEl.classList.add('flip-3d-active');
-
         destroyOpenPageFlip();
+        if (stageEl) stageEl.classList.add('flip-3d-active');
         if (state.pdfFlipInstance) {
             try { state.pdfFlipInstance.destroy(); } catch (_) {}
             state.pdfFlipInstance = null;
@@ -2812,7 +2809,9 @@
                 () => { if (current()) renderPdfBook(book, pageTarget); },
                 () => {
                     if (!current()) return;
-                    container.innerHTML = '<div style="padding: 40px; text-align: center; color: var(--r-text);">PDF 3D 翻页组件加载失败，请刷新页面重试。</div>';
+                    showReadRetry(container, 'PDF 阅读组件加载失败，请检查网络后重试。', () => {
+                        if (current()) renderPdfBook(book, pageTarget);
+                    });
                 }
             );
             return;
@@ -2864,12 +2863,13 @@
             const isMobileScreen = window.innerWidth < 768;
             const pdfInstance = new window.PageFlipOpen(container, {
                 source: pdfSource,
-                flipDuration: 600,
+                flipDuration: readerScrollBehavior() === 'auto' ? 1 : 600,
                 startPage: Number(pageTarget) || 1,
                 autoLayout: true,
                 singlePageMode: isMobileScreen,
                 enableZoom: true,
-                enableKeyboard: true,
+                // 统一由阅读器处理按键，避免浏览器快捷键和抽屉输入同时触发 PDF 翻页。
+                enableKeyboard: false,
                 enableTouch: true,
                 toolbar: true,
                 onReady: () => {
@@ -2880,7 +2880,7 @@
                         state.totalPages = total;
                         state.currentPage = state.pdfFlipInstance.currentPage || 1;
                         book.totalPages = total;
-                        if (!book.chapters || book.chapters.length <= 1) {
+                        if (!book.chapters || book.chapters.length !== total) {
                             book.chapters = Array.from({ length: total }, (_, idx) => ({
                                 title: `第 ${idx + 1} 页`,
                                 page: idx + 1
@@ -2888,6 +2888,7 @@
                         }
                         state.currentChapterIndex = Math.max(0, Math.min(state.currentPage - 1, (book.chapters?.length || 1) - 1));
                         renderToc();
+                        saveProgress();
                         updateChapterNavButtons();
                         updateFooterInfo();
                         updateSlider();
@@ -2911,6 +2912,7 @@
                         headerChapter.textContent = `${book.title} · 第 ${pageNum} / ${state.totalPages} 页`;
                     }
                     updateChapterNavButtons();
+                    highlightActiveToc();
                     updateFooterInfo();
                     updateSlider();
                     saveProgress();
@@ -2918,13 +2920,18 @@
                 onError: (err) => {
                     if (!current()) return;
                     console.error('PageFlipOpen error:', err);
-                    showToast('PDF 解析异常: ' + (err.message || '文件损坏'));
+                    state.pdfRenderPending = true;
+                    showReadRetry(container, '暂时无法打开 PDF，请确认文件完整后重试。', () => {
+                        if (current()) renderPdfBook(book, pageTarget);
+                    });
                 }
             });
             state.pdfFlipInstance = pdfInstance;
         } catch (err) {
             console.error('PageFlipOpen instantiation failed:', err);
-            showToast('PDF 翻页引擎启动失败');
+            showReadRetry(container, 'PDF 阅读组件启动失败，请重试。', () => {
+                if (current()) renderPdfBook(book, pageTarget);
+            });
         }
     }
 
@@ -3477,6 +3484,7 @@
     let zeroWidthRetries = 0;
 
     function updatePaginationMetrics(preserveAnchor = true) {
+        if (state.isPdfMode || state.openPageFlipInstance) return;
         if (state.settings.mode === 'scroll') {
             state.totalPages = 1;
             state.currentPage = 1;
@@ -3563,14 +3571,16 @@
     }
 
     function goToPage(pageNumber) {
-        state.currentPage = Math.max(1, Math.min(state.totalPages, pageNumber));
-        if (state.isPdfMode && state.pdfFlipInstance) {
-            state.pdfFlipInstance.flipTo(state.currentPage);
-            updateFooterInfo();
-            updateSlider();
-            saveProgress();
+        const targetPage = Math.max(1, Math.min(state.totalPages, pageNumber));
+        if (state.isPdfMode) {
+            // 只在引擎确认真实页码后才记录，双页模式的左页可能与请求值不同。
+            if (!state.pdfRenderPending && state.pdfFlipInstance) {
+                state.pdfFlipInstance.flipTo(targetPage);
+                updateSlider();
+            }
             return;
         }
+        state.currentPage = targetPage;
         if (state.openPageFlipInstance) {
             state.openPageFlipInstance.turnTo(state.currentPage - 1);
             updateFooterInfo();
@@ -3688,11 +3698,8 @@
 
     function goToChapter(chapterIndex, pageTarget = 1) {
         if (!state.currentBook) return;
-        if (state.isPdfMode && state.pdfFlipInstance) {
-            state.currentChapterIndex = chapterIndex;
-            const targetPage = chapterIndex + 1;
-            state.pdfFlipInstance.flipTo(targetPage);
-            saveProgress();
+        if (state.isPdfMode) {
+            goToPage(chapterIndex + 1);
             return;
         }
         if (chapterIndex < 0 || chapterIndex >= state.currentBook.chapters.length) return;
@@ -3705,7 +3712,7 @@
         updateBookmarkButtonState();
         if (!footerInfo || !footerPercent) return;
 
-        if (state.settings.mode === 'scroll') {
+        if (!state.isPdfMode && state.settings.mode === 'scroll') {
             const viewport = document.getElementById('reader-viewport');
             const scrollRatio = getChapterScrollAnchor(viewport).scrollRatio;
             const totalChapters = state.currentBook ? state.currentBook.chapters.length : 1;
@@ -3723,7 +3730,7 @@
     function updateSlider() {
         const slider = document.getElementById('reader-page-slider');
         if (!slider) return;
-        if (state.settings.mode === 'scroll') {
+        if (!state.isPdfMode && state.settings.mode === 'scroll') {
             if (slider.min !== '0') slider.min = '0';
             if (slider.max !== '100') slider.max = '100';
             const vp = document.getElementById('reader-viewport');
@@ -5679,8 +5686,19 @@
         const viewport = document.getElementById('reader-viewport');
         const content = document.getElementById('reader-content');
 
+        // PDF 两侧点按、滑动与缩放归 PDF 组件处理，中间区域唤起阅读器菜单。
+        const pdfWrap = document.getElementById('pdf-wrap');
+        pdfWrap?.addEventListener('click', event => {
+            if (!state.isPdfMode || event.defaultPrevented || event.target.closest('button,input,a,select,textarea')) return;
+            if (!state.pdfRenderPending && !event.target.matches('canvas')) return;
+            const bounds = (state.pdfRenderPending ? pdfWrap : event.target).getBoundingClientRect();
+            const position = (event.clientX - bounds.left) / bounds.width;
+            if (position >= 0.3 && position <= 0.7) toggleMenu();
+        });
+
         if (stage && viewport && content) {
             const gestureEnabled = () => {
+                if (state.isPdfMode) return false;
                 if (isFlipping || stage.classList.contains('waiting-for-chapter')) return false;
                 if (state.openPageFlipInstance) return false;
                 if (state.highlightMode) return false; // 划线模式沿用原生文字选择，暂不介入
@@ -5804,7 +5822,8 @@
             if (!state.settings.volumeKeyEnabled) return false;
             if (state.activeView !== 'reader') return false;
             // 弹窗或抽屉打开时，阻止翻页以避免误触
-            if (document.querySelector('dialog[open]') || document.querySelector('.reader-drawer.open')) return false;
+            if (state.chapterLayout || state.pdfRenderPending || document.querySelector('dialog[open]') ||
+                document.querySelector('.reader-drawer:not([hidden])')) return false;
             if (keyName === 'VolumeDown' || keyName === 25 || keyName === 174) {
                 nextPage();
                 return true;
@@ -5933,11 +5952,30 @@
 
         // 键盘按键翻页支持
         document.addEventListener('keydown', (e) => {
-            if (document.querySelector('dialog[open]')) return;
+            if (state.activeView !== 'reader' || document.querySelector('dialog[open]')) return;
+            if (document.querySelector('.reader-drawer:not([hidden])')) {
+                if (e.key === 'Escape' && !e.isComposing) {
+                    e.preventDefault();
+                    closeAllDrawers();
+                }
+                return;
+            }
             if (e.target.closest?.('input, textarea, select, button, [contenteditable="true"]')) return;
-
-            if (state.activeView !== 'reader') return;
-            if (e.key !== 'Escape' && (state.chapterLayout || state.pdfRenderPending || document.querySelector('.reader-drawer.open'))) return;
+            if (e.key !== 'Escape' && (state.chapterLayout || state.pdfRenderPending)) return;
+            if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+            if (state.isPdfMode && state.pdfFlipInstance) {
+                const pdf = state.pdfFlipInstance;
+                const actions = new Map([
+                    ['Home', 'first'], ['End', 'last'], ['+', 'zoomIn'], ['=', 'zoomIn'],
+                    ['-', 'zoomOut'], ['f', 'toggleFullscreen'], ['F', 'toggleFullscreen'],
+                ]);
+                if (actions.has(e.key)) {
+                    e.preventDefault();
+                    pdf[actions.get(e.key)]();
+                    return;
+                }
+                if (e.key === 'Escape' && document.fullscreenElement) document.exitFullscreen?.();
+            }
             // 手机硬件音量键翻页（用户在设置抽屉中主动开启）
             if (state.settings.volumeKeyEnabled) {
                 const isVolDown = e.key === 'AudioVolumeDown' || e.key === 'VolumeDown' || e.code === 'AudioVolumeDown' || e.keyCode === 174;
@@ -5973,6 +6011,8 @@
         const slider = document.getElementById('reader-page-slider');
         if (slider) {
             slider.addEventListener('input', (e) => {
+                // PDF 松手后再提交，避免拖动期间排队播放每个经过的页码。
+                if (state.isPdfMode || state.chapterLayout) return;
                 if (state.settings.mode === 'scroll') {
                     const vp = document.getElementById('reader-viewport');
                     if (vp) {
@@ -5986,6 +6026,10 @@
                 goToPage(Number(e.target.value));
             });
             slider.addEventListener('change', () => {
+                if (state.isPdfMode) {
+                    goToPage(Number(slider.value));
+                    return;
+                }
                 saveProgress();
             });
         }

@@ -197,6 +197,13 @@ test('书籍元数据与正文/PDF 彻底分离：listBookMeta 零正文读取�
     assert.deepEqual(ch2.content, ['第三段']);
     assert.equal(idb.stats.chapterGet, 1);
 
+    const batch = await db.loadChapterBatch('txt_1', [2, 0, 1, 50]);
+    assert.deepEqual(batch.map(row => row?.index), [2, 0, 1, undefined]);
+    assert.equal(idb.stats.chapterGet, 5);
+    assert.deepEqual(await db.loadChapterBatch('txt_1', []), []);
+    await assert.rejects(db.loadChapterBatch('txt_1', [-1]));
+    assert.equal(stub.chapters[1].content, undefined);
+
     // 按需读取单本 PDF
     const loadedPdf = await db.loadPdfData('pdf_1');
     assert.equal(loadedPdf.byteLength, 8);

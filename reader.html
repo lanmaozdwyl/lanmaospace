@@ -10,10 +10,10 @@
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="lib/openpageflip/openpageflip.css">
     <link rel="stylesheet" href="lib/pageflipopen/pageflipopen.css">
-    <link rel="stylesheet" href="reader.css?v=20261213a">
+    <link rel="stylesheet" href="reader.css?v=20261213b">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📖</text></svg>">
     <link rel="manifest" href="manifest.json">
-    <link rel="preload" as="script" href="reader.js?v=20261213a">
+    <link rel="preload" as="script" href="reader.js?v=20261213b">
     <link rel="modulepreload" href="/lib/reader-account.mjs">
     <link rel="modulepreload" href="/lib/supabase-client.js">
     <link rel="modulepreload" href="/lib/vendor/supabase-js-2.39.0.mjs">
@@ -372,13 +372,13 @@
     <!-- 目录、书签与正文搜索抽屉 (左侧滑出) -->
         <aside class="reader-drawer drawer-left" id="drawer-toc" aria-label="书籍目录与书签" hidden>
             <div class="drawer-header">
-                <div class="drawer-tabs-segment" role="tablist" aria-label="目录与书签切换">
-                    <button type="button" class="drawer-tab active" id="tab-btn-toc" role="tab" aria-selected="true" aria-controls="reader-toc-list">📑 目录大纲</button>
-                    <button type="button" class="drawer-tab" id="tab-btn-bookmarks" role="tab" aria-selected="false" aria-controls="reader-bookmarks-list">🔖 珍藏书签 <span class="tab-count-badge" id="bookmark-count-badge">0</span></button>
-                    <button type="button" class="drawer-tab" id="tab-btn-highlights" role="tab" aria-selected="false" aria-controls="reader-highlights-list">✎ 划线笔记 <span class="tab-count-badge" id="highlight-count-badge">0</span></button>
-                    <button type="button" class="drawer-tab" id="tab-btn-search" role="tab" aria-selected="false" aria-controls="reader-search-panel">🔍 全文搜索 <span class="tab-count-badge" id="search-count-badge" hidden>0</span></button>
+                <div class="drawer-tabs-segment" role="tablist" aria-label="阅读导航">
+                    <button type="button" class="drawer-tab active" id="tab-btn-toc" role="tab" aria-selected="true" aria-controls="reader-toc-list" title="目录大纲">目录</button>
+                    <button type="button" class="drawer-tab" id="tab-btn-bookmarks" role="tab" aria-selected="false" aria-controls="reader-bookmarks-list" title="珍藏书签">书签 <span class="tab-count-badge" id="bookmark-count-badge">0</span></button>
+                    <button type="button" class="drawer-tab" id="tab-btn-highlights" role="tab" aria-selected="false" aria-controls="reader-highlights-list" title="划线笔记">划线 <span class="tab-count-badge" id="highlight-count-badge">0</span></button>
+                    <button type="button" class="drawer-tab" id="tab-btn-search" role="tab" aria-selected="false" aria-controls="reader-search-panel" title="全文搜索">搜索 <span class="tab-count-badge" id="search-count-badge" hidden>0</span></button>
                 </div>
-                <button type="button" class="drawer-close-btn" id="close-toc" aria-label="关闭目录与书签">✕</button>
+                <button type="button" class="drawer-close-btn" id="close-toc" aria-label="关闭阅读导航">✕</button>
             </div>
             <div class="drawer-body toc-list" id="reader-toc-list" role="tabpanel" aria-labelledby="tab-btn-toc">
                 <!-- 章节列表项 -->
@@ -731,9 +731,9 @@
     <script src="reader-books.js" defer></script>
     <script src="reader-highlight.js?v=20261213a" defer></script>
     <script src="reader-gesture.js" defer></script>
-    <script src="reader.js?v=20261213a" defer></script>
+    <script src="reader.js?v=20261213b" defer></script>
     <script type="module" src="/focus.js?v=20261212c"></script>
     <script type="module" src="reader-audio.js?v=20261212f"></script>
-    <script type="module" src="/lib/app-shell.mjs?v=20261212c"></script>
+    <script type="module" src="/lib/app-shell.mjs?v=20261213b"></script>
 </body>
 </html>

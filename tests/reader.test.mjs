@@ -592,7 +592,7 @@ test('审查缺陷修复：Android 原生音量键桥梁严格核验 activeView 
     assert(jsSource.includes("state.activeView !== 'reader'"), '原生音量键必须校验 state.activeView 而非未定义的 currentView');
     assert(!jsSource.includes("state.currentView !== 'reader'"), '严禁使用未定义的 state.currentView');
     assert(jsSource.includes("document.querySelector('dialog[open]')"), '弹窗打开时必须拦截音量键翻页');
-    assert(jsSource.includes("document.querySelector('.reader-drawer.open')"), '抽屉打开时必须拦截音量键翻页');
+    assert(jsSource.includes("document.querySelector('.reader-drawer:not([hidden])')"), '抽屉打开时必须拦截音量键翻页');
 });
 
 test('审查缺陷修复：IndexedDB 纯异步超大书籍刷新路由恢复不依赖被改写的 URL', () => {

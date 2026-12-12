@@ -1076,8 +1076,9 @@ html, body.reader-body {
     font-weight: 600;
 }
 .drawer-close-btn {
-    width: 32px;
-    height: 32px;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
     border-radius: 50%;
     background: var(--r-card-bg);
     color: var(--r-text);
@@ -2269,29 +2270,47 @@ body.reader-body dialog.reader-audio-panel { background: var(--r-bg); color: var
     border-color: rgba(231, 111, 81, 0.35);
 }
 
+#drawer-toc .drawer-header {
+    height: auto;
+    padding: calc(6px + env(safe-area-inset-top, 0px)) 6px 6px;
+    gap: 4px;
+}
+
 .drawer-tabs-segment {
-    display: inline-flex;
-    align-items: center;
+    flex: 1 1 auto;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     background: var(--r-card-bg);
     border: 1px solid var(--r-bar-border);
-    border-radius: 20px;
+    border-radius: 16px;
     padding: 3px;
-    gap: 4px;
+    gap: 2px;
 }
 
 .drawer-tab {
     background: transparent;
     border: none;
-    border-radius: 16px;
-    padding: 4px 12px;
-    font-size: 13px;
+    border-radius: 12px;
+    padding: 4px 1px;
+    min-width: 0;
+    min-height: 44px;
+    font-size: 14px;
+    line-height: 1.25;
     color: var(--r-text-muted);
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: color 0.2s ease, background-color 0.2s ease;
     display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: 6px;
-    white-space: nowrap;
+    justify-content: center;
+    gap: 2px;
+}
+
+.drawer-tab:focus-visible,
+.drawer-close-btn:focus-visible {
+    outline: 2px solid var(--r-accent);
+    outline-offset: 1px;
 }
 
 .drawer-tab:hover {
@@ -2305,9 +2324,11 @@ body.reader-body dialog.reader-audio-panel { background: var(--r-bg); color: var
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
 }
 
+.tab-count-badge[hidden] { display: none; }
+
 .tab-count-badge {
     display: inline-block;
-    padding: 1px 6px;
+    padding: 1px 4px;
     font-size: 11px;
     border-radius: 10px;
     background: var(--r-bar-border);
@@ -3566,7 +3587,13 @@ body.reader-body dialog.reader-audio-panel { background: var(--r-bg); color: var
     border: 1px solid var(--r-bar-border);
 }
 
+.search-results-more,
 .search-result-card {
+    min-height: 44px;
+    flex-shrink: 0;
+    font: inherit;
+    text-align: start;
+    color: var(--r-text);
     background: var(--r-card-bg);
     border: 1px solid var(--r-bar-border);
     border-radius: 7px;
@@ -3575,6 +3602,19 @@ body.reader-body dialog.reader-audio-panel { background: var(--r-bg); color: var
     transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
 }
 
+.search-results-more {
+    text-align: center;
+    color: var(--r-accent);
+    font-size: 13px;
+}
+
+.search-results-more:focus-visible,
+.search-result-card:focus-visible {
+    outline: 2px solid var(--r-accent);
+    outline-offset: 2px;
+}
+
+.search-results-more:hover,
 .search-result-card:hover {
     transform: translateY(-1px);
     border-color: var(--r-accent);
@@ -4129,6 +4169,7 @@ body.reader-body[data-reader-ready] > #reader-session-status { display: none; }
 }
 
 /* 读取失败时，翻页热区和上一章的横向偏移不能挡住“重新读取”。 */
+.reader-stage.pdf-active .reader-touch-zones,
 .reader-stage.waiting-for-chapter .reader-touch-zones { pointer-events: none; }
 .reader-stage.waiting-for-chapter .reader-content {
   transform: none !important;

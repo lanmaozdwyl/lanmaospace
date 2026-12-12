@@ -232,6 +232,7 @@ try {
         await prepareSlowBook(page, open);
         await open('/reader.html?book=slow');
         await page.waitForFunction(() => document.querySelector('#reader-viewport').scrollTop > 500);
+        await page.evaluate(() => { window.fixture.started = true; });
         const original = await page.locator('#reader-viewport').evaluate(el => el.scrollTop);
         const type = value => page.evaluate(val => {
             const input = document.querySelector('#reader-inbook-search-input');
@@ -255,6 +256,213 @@ try {
         assert.equal(await page.locator('.search-result-card').count(), 0);
         assert.match(await page.locator('#reader-inbook-search-meta').textContent(), /输入关键词/);
     });
+
+    async function typeSearch(page, value) {
+        await page.evaluate(val => {
+            const input = document.getElementById('reader-inbook-search-input');
+            input.value = val;
+            input.dispatchEvent(new Event('input'));
+        }, value);
+    }
+    await scenario('bounded frequent word in short book', 360, async (page, open) => {
+        await open('/study/');
+        await page.evaluate(async () => {
+            const {createReaderBookDb} = await import('/lib/reader-book-db.mjs');
+            const db = createReaderBookDb({dbName: 'lanmao_reader_db_v1:account:00000000-0000-4000-8000-000000000001'});
+            const chapters = [{title: '重复字词', content: ['学习'.repeat(8000)]}];
+            if (!await db.saveBook({id: 'short', title: '检索上限', chapters})) throw Error('写入测试书失败');
+        });
+        await open('/reader.html?book=short');
+        await page.waitForFunction(() => document.querySelector('#reader-content p')?.textContent.includes('学习'));
+        await typeSearch(page, '学');
+        await page.waitForFunction(() => document.querySelector('.search-result-card'));
+        assert.equal(await page.locator('.search-result-card').count(), 40);
+        const more = page.locator('.search-results-more');
+        await page.evaluate(() => document.querySelector('.search-results-more').click());
+        assert.equal(await page.locator('.search-result-card').count(), 80);
+        assert.equal(await page.locator('.search-chapter-group').count(), 1);
+        await page.evaluate(() => {
+            const button = document.querySelector('.search-results-more');
+            for (let i = 0; i < 15 && button.isConnected; i++) button.click();
+        });
+        assert.equal(await more.count(), 0);
+        assert.equal(await page.locator('.search-result-card').count(), 500);
+        assert.equal(await page.locator('#search-count-badge').textContent(), '500+');
+    });
+
+    await scenario('cancel stale batch, retry unavailable data and locate a late chapter', 390, async (page, open) => {
+        await page.emulateMedia({reducedMotion: 'reduce'});
+        await prepareSlowBook(page, open, 'slide');
+        await page.evaluate(async () => {
+            const {createReaderBookDb} = await import('/lib/reader-book-db.mjs');
+            const db = createReaderBookDb({dbName: 'lanmao_reader_db_v1:account:00000000-0000-4000-8000-000000000001'});
+            const chapters = Array.from({length: 31}, (_, i) => ({
+                title: '长书章节' + i,
+                content: ['正文内容'.repeat(600), '定位第' + i + '章', i === 4 ? '样'.repeat(500) : i === 28 ? '样' : ''],
+            }));
+            if (!await db.saveBook({id: 'slow', title: '分批测试', chapters})) throw Error('写入测试书失败');
+        });
+        await page.addInitScript(() => {
+            const original = IDBObjectStore.prototype.get;
+            window.chapterReads = [];
+            IDBObjectStore.prototype.get = function (key) {
+                if (this.name === 'book_chapters') window.chapterReads.push(key);
+                return original.call(this, key);
+            };
+        });
+        await open('/reader.html?book=slow');
+        await page.waitForFunction(() => document.querySelector('#reader-content p')?.textContent);
+        await typeSearch(page, '定位第15章');
+        await page.waitForFunction(() => window.fixture.release);
+        assert.equal(await page.evaluate(() => window.chapterReads.includes('slow::27')), false);
+        await typeSearch(page, '定位第27章');
+        await page.waitForFunction(() => document.querySelector('[data-match-id="m-27-0"]'));
+        await page.evaluate(() => window.fixture.release());
+        await page.waitForTimeout(120);
+        assert.equal(await page.locator('.search-result-card').getAttribute('data-match-id'), 'm-27-0');
+        assert.equal(await page.evaluate(() => window.chapterReads.filter(k => k === 'slow::27').length), 1);
+        await page.evaluate(() => { window.fixture.started = false; window.fixture.release = null; });
+        await typeSearch(page, '样');
+        await page.waitForFunction(() => window.fixture.release);
+        await page.evaluate(() => window.fixture.release(true));
+        await page.waitForFunction(() => document.querySelector('#reader-inbook-search-results .reader-load-error button'));
+        await page.evaluate(() => document.querySelector('#reader-inbook-search-results .reader-load-error button').click());
+        await page.waitForFunction(() => document.querySelector('#search-count-badge')?.textContent === '500+');
+        const before = await page.evaluate(() => window.chapterReads.length);
+        await typeSearch(page, '正文');
+        await page.waitForFunction(() => document.querySelector('.search-result-card .search-snippet-match')?.textContent === '正文');
+        assert.ok(await page.evaluate(start => window.chapterReads.length - start <= 12, before));
+        await typeSearch(page, '定位第27章');
+        await page.waitForFunction(() => document.querySelector('.search-result-card[data-match-id="m-27-0"]'));
+        const countReads = () => page.evaluate(() => window.chapterReads.filter(k => k === 'slow::27').length);
+        const times = await countReads();
+        await page.evaluate(() => document.querySelector('.search-result-card').click());
+        await page.waitForFunction(() => document.querySelector('mark.reader-search-hit.active'));
+        assert.equal(await page.locator('mark.reader-search-hit.active').textContent(), '定位第27章');
+        assert.equal(await countReads(), times + 1);
+    });
+
+    await scenario('narrow drawer buttons, volume guard, native Back and focus', 320, async (page, open) => {
+        await page.emulateMedia({reducedMotion: 'reduce'});
+        await open('/reader.html?book=prince');
+        await page.waitForFunction(() => document.querySelector('#reader-content p')?.textContent);
+        await page.evaluate(() => {
+            const button = document.getElementById('btn-toggle-volume-flip');
+            if (button.getAttribute('aria-pressed') !== 'true') button.click();
+        });
+        await page.tap('#zone-menu');
+        await page.tap('#reader-btn-toc');
+        assert.equal(await page.evaluate(() => window.__lanmaoVolumeKey('VolumeDown')), false);
+        for (const tab of ['bookmarks', 'highlights', 'toc', 'search']) {
+            await page.tap('#tab-btn-' + tab);
+            assert.equal(await page.getAttribute('#tab-btn-' + tab, 'aria-selected'), 'true');
+        }
+        await page.locator('#reader-inbook-search-input').fill('的');
+        await page.waitForFunction(() => document.querySelector('.search-result-card'));
+        assert.ok(await page.evaluate(() => {
+            const drawer = document.querySelector('#drawer-toc').getBoundingClientRect();
+            return [...document.querySelectorAll('#drawer-toc .drawer-header button')].every(btn => {
+                const r = btn.getBoundingClientRect();
+                return r.left >= drawer.left && r.right <= drawer.right && r.width >= 44 && r.height >= 44;
+            });
+        }));
+        assert.equal(await page.evaluate(() => window.__lanmaoHandleBack()), true);
+        assert.equal(await page.isVisible('#drawer-toc'), false);
+        assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('reader-stage')).pointerEvents), 'auto');
+        await page.locator('#reader-btn-toc').focus();
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Escape');
+        assert.equal(await page.isVisible('#drawer-toc'), false);
+        assert.equal(await page.evaluate(() => document.activeElement?.id), 'reader-btn-toc');
+    });
+
+    async function preparePdf(page, open, mode = 'scroll') {
+        await open('/study/');
+        await page.evaluate(async mode => {
+            const {createReaderBookDb} = await import('/lib/reader-book-db.mjs');
+            const suffix = ':account:00000000-0000-4000-8000-000000000001';
+            const db = createReaderBookDb({dbName: 'lanmao_reader_db_v1' + suffix});
+            const pages = Array.from({length: 8}, (_, i) => i + 3);
+            const objects = [
+                '<< /Type /Catalog /Pages 2 0 R >>',
+                '<< /Type /Pages /Kids [' + pages.map(i => i + ' 0 R').join(' ') + '] /Count 8 >>',
+                ...pages.map(() => '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 420 600] /Resources << >> >>'),
+            ];
+            const offsets = [];
+            let pdf = '%PDF-1.4\n';
+            for (const obj of objects) {
+                offsets.push(String(pdf.length).padStart(10, '0') + ' 00000 n \n');
+                pdf += offsets.length + ' 0 obj\n' + obj + '\nendobj\n';
+            }
+            const start = pdf.length;
+            pdf += 'xref\n0 11\n0000000000 65535 f \n' + offsets.join('') +
+                'trailer\n<< /Size 11 /Root 1 0 R >>\nstartxref\n' + start + '\n%%EOF\n';
+            if (!await db.saveBook({id: 'paper', title: '合成测试文档', format: 'pdf', chapters: [{title: '测试文档', page: 1}],
+                pdfData: new TextEncoder().encode(pdf).buffer})) throw Error('写入测试 PDF 失败');
+            const save = (key, value) => localStorage.setItem('lanmao_reader_' + key + suffix, JSON.stringify(value));
+            save('settings_v1', {animMode: mode});
+            save('book_progress_v2', {paper: {chapterIndex: 2, page: 3, totalPages: 8, mode: 'scroll', scrollRatio: 0}});
+        }, mode);
+        await open('/reader.html?book=paper');
+        if (mode === 'scroll') {
+            await page.locator('#pdf-flipbook-container .reader-load-error button').click();
+        }
+        await page.waitForFunction(() => document.getElementById('reader-header-chapter')?.textContent.includes('/ 8 页'));
+    }
+
+    async function pdfState(page) {
+        return page.evaluate(() => {
+            const slider = document.getElementById('reader-page-slider');
+            const saved = JSON.parse(localStorage.getItem('lanmao_reader_book_progress_v2:account:00000000-0000-4000-8000-000000000001')).paper;
+            return {page: saved.page, chapter: saved.chapterIndex, total: saved.totalPages,
+                label: document.getElementById('reader-footer-info').textContent,
+                pct: document.getElementById('reader-footer-percent').textContent,
+                min: slider.min, max: slider.max, current: slider.value};
+        });
+    }
+
+    for (const mode of ['scroll', 'slide']) {
+        await scenario('PDF retry, scrub, reload and keyboard after ' + mode, 390, async (page, open) => {
+            await page.emulateMedia({reducedMotion: 'reduce'});
+            if (mode === 'scroll') {
+                await page.route('**/lib/pageflipopen/pageflipopen.js', route => route.abort(), {times: 1});
+            }
+            await preparePdf(page, open, mode);
+            const start = {page: 3, chapter: 2, total: 8, label: '第 3 / 8 页', pct: '38%', min: '1', max: '8', current: '3'};
+            assert.deepEqual(await pdfState(page), start);
+            const canvas = page.locator('#pdf-flipbook-container canvas:visible').first();
+            await canvas.tap();
+            await page.waitForFunction(() => !document.querySelector('#reader-bottombar').classList.contains('menu-hidden'));
+            await page.locator('#reader-btn-toc').tap();
+            await page.waitForFunction(() => document.querySelector('#drawer-toc:not([hidden])'));
+            await page.locator('#close-toc').tap();
+            await page.waitForFunction(() => !document.querySelector('#drawer-toc:not([hidden])'));
+            await page.evaluate(() => { document.activeElement.blur(); document.querySelector('#btn-toggle-sound').click(); });
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+            assert.deepEqual(await pdfState(page), start);
+            await page.evaluate(() => {
+                const slider = document.getElementById('reader-page-slider');
+                for (const page of [1, 4, 7, 6]) {
+                    slider.value = String(page);
+                    slider.dispatchEvent(new Event('input'));
+                }
+            });
+            assert.equal((await pdfState(page)).page, 3);
+            await page.evaluate(() => document.getElementById('reader-page-slider').dispatchEvent(new Event('change')));
+            await page.waitForFunction(() => document.getElementById('reader-footer-info').textContent === '第 6 / 8 页');
+            const target = {...start, page: 6, chapter: 5, label: '第 6 / 8 页', pct: '75%', current: '6'};
+            assert.deepEqual(await pdfState(page), target);
+            await page.reload();
+            await page.waitForFunction(() => document.getElementById('reader-header-chapter')?.textContent.includes('/ 8 页'));
+            assert.deepEqual(await pdfState(page), target);
+            await page.keyboard.press('ArrowLeft');
+            await page.waitForFunction(() => document.getElementById('reader-footer-info').textContent === '第 5 / 8 页');
+            assert.equal((await pdfState(page)).page, 5);
+            await page.keyboard.press('End');
+            await page.waitForFunction(() => document.getElementById('reader-footer-info').textContent === '第 8 / 8 页');
+            assert.equal((await pdfState(page)).pct, '100%');
+        });
+    }
 
     await scenario('one shared clock and one session on home', 390, async (page, open, go) => {
         await open('/');
