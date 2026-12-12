@@ -132,6 +132,130 @@ try {
         } finally { await context.close(); }
     }
 
+    async function prepareSlowBook(page, open, mode = 'scroll') {
+        await open('/study/');
+        await page.evaluate(async mode => {
+            const {createReaderBookDb} = await import('/lib/reader-book-db.mjs');
+            const suffix = ':account:00000000-0000-4000-8000-000000000001';
+            const db = createReaderBookDb({dbName: 'lanmao_reader_db_v1' + suffix});
+            const paragraphs = Array.from({length: 100}, (_, i) => '用于验证本机章节加载和跳转的位置。' + i);
+            const chapters = [0, 1, 2, 3].map(i => ({
+                title: '测试章节' + i, content: [...paragraphs, '专属目标' + i, ...paragraphs],
+            }));
+            if (!await db.saveBook({id: 'slow', title: '慢速加载测试', author: '测试', chapters})) throw Error('写入测试书失败');
+            const save = (key, value) => localStorage.setItem('lanmao_reader_' + key + suffix, JSON.stringify(value));
+            save('settings_v1', {animMode: mode});
+            save('highlights_v1', {slow: [{id: 'anchor', bookId: 'slow', chapterIndex: 2, exact: '目标2', prefix: '', suffix: ''}]});
+            save('book_progress_v2', {slow: {chapterIndex: 0, page: 2, scrollRatio: 0.25, scrollAnchorVersion: 2}});
+        }, mode);
+        await page.addInitScript(() => {
+            const get = IDBObjectStore.prototype.get;
+            IDBObjectStore.prototype.get = function (key) {
+                const original = get.call(this, key);
+                if (this.name !== 'book_chapters' || key !== 'slow::2' || window.fixture.started) return original;
+                window.fixture.started = true;
+                const delayed = {};
+                original.onsuccess = () => {
+                    delayed.result = original.result;
+                    window.fixture.release = (missing = false) => {
+                        if (missing) delayed.result = null;
+                        delayed.onsuccess();
+                    };
+                };
+                original.onerror = () => delayed.onerror();
+                return delayed;
+            };
+            window.fixture.progress = () => JSON.parse(localStorage.getItem('lanmao_reader_book_progress_v2:account:00000000-0000-4000-8000-000000000001')).slow;
+        });
+    }
+
+    const settleLayout = page => page.evaluate(() => new Promise(resolve => {
+        requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    }));
+
+    await scenario('delayed deep link, retry and highlight reveal', 390, async (page, open) => {
+        await page.emulateMedia({reducedMotion: 'reduce'});
+        await prepareSlowBook(page, open);
+        await open('/reader.html?book=slow&chapter=2&highlight=anchor');
+        await page.waitForFunction(() => window.fixture.release);
+        await settleLayout(page);
+        assert.equal(await page.evaluate(() => document.body.textContent.includes('原文已无法定位')), false);
+        await page.evaluate(() => window.fixture.release(true));
+        await page.locator('.reader-load-error button').waitFor();
+        assert.equal(await page.evaluate(() => window.fixture.progress().chapterIndex), 0);
+        await page.locator('.reader-load-error button').click();
+        await page.waitForFunction(() => {
+            const mark = document.querySelector('#reader-content .reader-highlight--flash');
+            const vp = document.querySelector('#reader-viewport').getBoundingClientRect();
+            return mark && mark.getBoundingClientRect().top > vp.top && mark.getBoundingClientRect().bottom < vp.bottom;
+        });
+        assert.equal(await page.evaluate(() => window.fixture.progress().chapterIndex), 2);
+    });
+
+    await scenario('preserve scroll across reload and delayed chapter switches', 360, async (page, open) => {
+        await prepareSlowBook(page, open);
+        await open('/reader.html?book=slow');
+        const top = () => page.locator('#reader-viewport').evaluate(el => el.scrollTop);
+        await page.waitForFunction(() => document.querySelector('#reader-viewport').scrollTop > 500);
+        const original = await top();
+        await open('/reader.html?book=slow');
+        await page.waitForFunction(() => document.querySelector('#reader-viewport').scrollTop > 500);
+        assert.ok(Math.abs(original - await top()) <= 1, '刷新不应逐次向章首偏移');
+        await page.evaluate(() => document.querySelectorAll('#reader-toc-list button')[2].click());
+        await page.waitForFunction(() => window.fixture.release);
+        await settleLayout(page);
+        assert.equal(await page.evaluate(() => window.fixture.progress().chapterIndex), 0);
+        await page.evaluate(() => window.fixture.release());
+        await page.waitForFunction(() => window.fixture.progress()?.chapterIndex === 2);
+        assert.equal(await top(), 0);
+        await page.keyboard.press('ArrowLeft');
+        await page.waitForFunction(() => window.fixture.progress().chapterIndex === 1);
+        assert.ok(await top() > 500, '上一页应回到上一章尾部');
+        await page.waitForFunction(() => document.querySelector('#scroll-chapter-2 mark.reader-highlight'));
+    });
+
+    await scenario('late chapter cannot replace a newer book', 390, async (page, open) => {
+        await prepareSlowBook(page, open, 'slide');
+        await open('/reader.html?book=slow&chapter=2&highlight=anchor');
+        await page.waitForFunction(() => window.fixture.release);
+        await page.evaluate(() => window.__lanmaoOpenReaderTarget('?book=flow&chapter=1'));
+        await page.waitForFunction(() => document.querySelector('#reader-header-title').textContent.includes('专注学习入门笔记'));
+        await page.evaluate(() => window.fixture.release());
+        await settleLayout(page);
+        assert.equal(await page.locator('.reader-highlight--flash').count(), 0);
+        assert.equal(await page.evaluate(() => window.fixture.progress().chapterIndex), 0);
+        assert.equal(await page.evaluate(() => document.querySelector('#reader-content').textContent.includes('专属目标2')), false);
+    });
+
+    await scenario('search through highlighted text, return and clear', 390, async (page, open) => {
+        await page.emulateMedia({reducedMotion: 'reduce'});
+        await prepareSlowBook(page, open);
+        await open('/reader.html?book=slow');
+        await page.waitForFunction(() => document.querySelector('#reader-viewport').scrollTop > 500);
+        const original = await page.locator('#reader-viewport').evaluate(el => el.scrollTop);
+        const type = value => page.evaluate(val => {
+            const input = document.querySelector('#reader-inbook-search-input');
+            input.value = val;
+            input.dispatchEvent(new Event('input'));
+        }, value);
+        await type('专属目标2');
+        await page.waitForFunction(() => document.querySelector('.search-result-card'));
+        await page.evaluate(() => document.querySelector('.search-result-card').click());
+        await page.waitForFunction(() => document.querySelector('mark.reader-search-hit.active'));
+        const active = page.locator('mark.reader-search-hit.active');
+        assert.equal((await active.allTextContents()).join(''), '专属目标2');
+        await page.evaluate(() => document.querySelector('#btn-search-return').click());
+        await page.waitForFunction(() => window.fixture.progress()?.chapterIndex === 0);
+        await settleLayout(page);
+        assert.equal(await page.locator('#reader-viewport').evaluate(el => el.scrollTop), original);
+        await type('目标');
+        await page.evaluate(() => document.querySelector('#reader-inbook-search-clear').click());
+        // 等过输入防抖期，确保旧结果不会再次回到已清空的面板。
+        await page.waitForTimeout(300);
+        assert.equal(await page.locator('.search-result-card').count(), 0);
+        assert.match(await page.locator('#reader-inbook-search-meta').textContent(), /输入关键词/);
+    });
+
     await scenario('one shared clock and one session on home', 390, async (page, open, go) => {
         await open('/');
         await page.waitForFunction(() => window.__lanmaoFocusHost);

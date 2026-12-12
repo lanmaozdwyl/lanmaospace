@@ -17,7 +17,8 @@ function readerTargetFixture(search) {
         initCustomBooksStorage(callback) { loaded = callback; }, finishCustomBooksLoad() {},
         loadBookProgress: () => ({chapterIndex: 1, page: 7}), loadSavedProgress: () => ({bookId: 'large'}),
         getBookHighlights: id => [{id: id + '-mark'}],
-        jumpToHighlight: mark => jumped.push(mark.id), requestAnimationFrame: fn => frames.push(fn),
+        jumpToHighlight: mark => jumped.push(mark.id), afterChapterReady: fn => frames.push(fn),
+        requestAnimationFrame: fn => frames.push(fn),
         switchView(view, bookId, chapter, page) {
             state.activeView = view;
             state.currentBookId = bookId;
@@ -39,7 +40,7 @@ test('预热书架直达大文件等本机数据库就绪，沿用书籍进度�
     assert.equal(reader.open('?book=second&chapter=5&highlight=second-mark'), true);
     assert.deepEqual(reader.opened, []);
     reader.load({first: {}, second: {}});
-    assert.deepEqual(reader.opened, [['second', 5, 7]]);
+    assert.deepEqual(reader.opened, [['second', 5, 1]], '指定其他章节时不能把旧章节的页码带过去');
     assert.deepEqual(reader.jumped, ['second-mark']);
 });
 

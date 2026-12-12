@@ -10,10 +10,10 @@
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="lib/openpageflip/openpageflip.css">
     <link rel="stylesheet" href="lib/pageflipopen/pageflipopen.css">
-    <link rel="stylesheet" href="reader.css?v=20261212b">
+    <link rel="stylesheet" href="reader.css?v=20261213a">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📖</text></svg>">
     <link rel="manifest" href="manifest.json">
-    <link rel="preload" as="script" href="reader.js?v=20261212c">
+    <link rel="preload" as="script" href="reader.js?v=20261213a">
     <link rel="modulepreload" href="/lib/reader-account.mjs">
     <link rel="modulepreload" href="/lib/supabase-client.js">
     <link rel="modulepreload" href="/lib/vendor/supabase-js-2.39.0.mjs">
@@ -168,7 +168,7 @@
                     </div>
                     <span class="import-big-icon" aria-hidden="true">📥</span>
                     <h4>打开手机 / 电脑中的本地电子书</h4>
-                    <p>支持 <b>.txt</b>、<b>.md</b> 文本与 <b>.pdf</b> 文档。书籍和记录保存在当前账号的此浏览器中，换设备或清除网站数据前请先导出备份。</p>
+                    <p>支持 <b>.txt</b>、<b>.md</b> 文本与 <b>.pdf</b> 文档。书架保存在当前账号的此浏览器中。换网址或设备前，请在原站「导出学习备份」，再到新站「恢复书架备份」。核对后再清理旧数据。</p>
                     <div id="reader-legacy-backup" hidden>
                         <p>这个浏览器可能有升级前的旧书架。如果这些资料属于你，请先下载备份，再用下方的「恢复书架备份」导入当前账号。</p>
                         <button type="button" class="shelf-backup-btn" id="reader-legacy-download">下载旧书架备份</button>
@@ -729,9 +729,9 @@
     <script src="lib/openpageflip/openpageflip.js" defer></script>
     <!-- pageflipopen.js 约 1.9 MB，只有 PDF 3D 翻页用得到，由 reader.js 按需注入。 -->
     <script src="reader-books.js" defer></script>
-    <script src="reader-highlight.js" defer></script>
+    <script src="reader-highlight.js?v=20261213a" defer></script>
     <script src="reader-gesture.js" defer></script>
-    <script src="reader.js?v=20261212c" defer></script>
+    <script src="reader.js?v=20261213a" defer></script>
     <script type="module" src="/focus.js?v=20261212c"></script>
     <script type="module" src="reader-audio.js?v=20261212f"></script>
     <script type="module" src="/lib/app-shell.mjs?v=20261212c"></script>

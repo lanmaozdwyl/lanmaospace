@@ -492,7 +492,7 @@ test('存储空间异常与超限失败路径友好提示保障', () => {
 test('第一梯队修复：长章节目录打开自动居中当前阅读章节', () => {
     // 1. openDrawer 针对 drawer-toc 自动滚动激活项
     assert(jsSource.includes("drawerId === 'drawer-toc'"), 'openDrawer 需专门处理目录抽屉');
-    assert(jsSource.includes("scrollIntoView({ block: 'center', behavior: 'smooth' })"), '打开目录必须对激活章节执行居中平滑滚动');
+    assert(jsSource.includes("scrollIntoView({ block: 'center', behavior: readerScrollBehavior() })"), '打开目录必须对激活章节执行居中平滑滚动');
     assert(jsSource.includes('highlightActiveToc'), '打开目录需触发高亮校验');
 });
 
@@ -754,7 +754,7 @@ test('划线笔记接入：标签页、浮动按钮、脚本顺序、模式开�
     assert(htmlSource.includes('id="reader-highlight-fab"'), '需包含选区划线浮动按钮');
     assert(htmlSource.includes('id="reader-btn-highlight-mode"'), '需包含划线模式开关按钮');
     // reader-highlight.js 必须先于 reader.js 加载
-    const hlPos = htmlSource.indexOf('src="reader-highlight.js"');
+    const hlPos = htmlSource.search(/src="reader-highlight\.js(?:\?[^"]*)?"/);
     const rdPos = htmlSource.search(/src="reader\.js(?:\?[^"]*)?"/);
     assert(hlPos > 0 && rdPos > hlPos, 'reader-highlight.js 必须在 reader.js 之前引入');
 
@@ -1057,8 +1057,13 @@ test('连续长卷滚动模式移动端防假死人机工程：手势点按唤�
     assert(/slider\.addEventListener\('input'[\s\S]*?if\s*\(state\.settings\.mode === 'scroll'\)\s*\{[\s\S]*?vp\.scrollTop = Math\.round\(maxScroll \* pct\);/.test(readerJs), '长卷模式下拖动进度条必须实时平滑滚动视口');
 
     // 4. nextPage 与 prevPage 在长卷模式下的滚动步进与跨章衔接
-    assert(/function nextPage\(\)[\s\S]*?if\s*\(state\.settings\.mode === 'scroll'\)\s*\{[\s\S]*?vp\.scrollBy\(\{ top: step, behavior: 'smooth' \}\);/.test(readerJs), '长卷模式下下一页需平滑向下滚动一屏');
-    assert(/function prevPage\(\)[\s\S]*?if\s*\(state\.settings\.mode === 'scroll'\)\s*\{[\s\S]*?vp\.scrollBy\(\{ top: -step, behavior: 'smooth' \}\);/.test(readerJs), '长卷模式下上一页需平滑向上滚动一屏');
+    assert(readerJs.includes("window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'auto' : 'smooth'"));
+    const nextCode = readerJs.slice(readerJs.indexOf('function nextPage()'), readerJs.indexOf('function prevPage()'));
+    assert(nextCode.includes("state.settings.mode === 'scroll' && !state.isPdfMode"));
+    assert(nextCode.includes("vp.scrollBy({ top: step, behavior: readerScrollBehavior() });"), '下一页应按用户动效偏好向下滚动');
+    const prevCode = readerJs.slice(readerJs.indexOf('function prevPage()'), readerJs.indexOf('function goToChapter('));
+    assert(prevCode.includes("state.settings.mode === 'scroll' && !state.isPdfMode"));
+    assert(prevCode.includes("vp.scrollBy({ top: -step, behavior: readerScrollBehavior() });"), '上一页应按用户动效偏好向上滚动');
 });
 
 test('阅读器原生 Web Speech 离线语音听书：DOM/样式/逻辑/全链路闭环与自动翻章', () => {

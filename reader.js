@@ -263,7 +263,7 @@
     }
 
     function saveProgress() {
-        if (!readerSessionActive || state.activeView !== 'reader') return;
+        if (!readerSessionActive || state.activeView !== 'reader' || state.chapterLayout || state.pdfRenderPending) return;
         try {
             const viewport = document.getElementById('reader-viewport');
             let scrollY = 0;
@@ -1039,14 +1039,27 @@
         return !!(book && book.format !== 'pdf' && !state.isPdfMode && !state.openPageFlipInstance && window.ReaderHighlight);
     }
 
-    function applyChapterHighlights() {
+    function chapterContainers(content, section) {
+        if (section) return [section];
+        if (state.settings.mode !== 'scroll') return [content];
+        // 长卷只枚举正文的直接子节点，避免重新遍历已经加载过的段落。
+        return Array.from(content.children).filter(node => node.classList.contains('scroll-chapter-section'));
+    }
+
+    function applyChapterHighlights(section) {
         const content = document.getElementById('reader-content');
         if (!content || !highlightsSupported()) return;
-        const list = getBookHighlights().filter(h => h && h.chapterIndex === state.currentChapterIndex);
-        try {
-            window.ReaderHighlight.restoreHighlights(content, list, { chapterIndex: state.currentChapterIndex });
-        } catch (err) {
-            console.error('Highlight restore failed:', err);
+        const list = getBookHighlights();
+        for (const root of chapterContainers(content, section)) {
+            const chapterIndex = root === content ? state.currentChapterIndex : Number(root.dataset.chapterIndex);
+            const marks = list.filter(h => h && h.chapterIndex === chapterIndex);
+            if (!marks.length && !root.querySelector('mark.reader-highlight')) continue;
+            try {
+                if (state.searchSession) window.ReaderHighlight.clearSearchMarks(root);
+                window.ReaderHighlight.restoreHighlights(root, marks, {chapterIndex});
+            } catch (err) {
+                console.error('Highlight restore failed:', err);
+            }
         }
     }
 
@@ -1125,9 +1138,19 @@
             showToast('本书划线已达 ' + MAX_HIGHLIGHTS_PER_BOOK + ' 条上限，请先删除部分旧划线');
             return;
         }
-        const anchor = window.ReaderHighlight.createHighlightAnchor(range, content, {
-            bookId: state.currentBookId,
-            chapterIndex: state.currentChapterIndex
+        let root = content;
+        let chapterIndex = state.currentChapterIndex;
+        if (state.settings.mode === 'scroll') {
+            const sectionOf = node => (node.nodeType === 1 ? node : node.parentElement)?.closest('.scroll-chapter-section');
+            root = sectionOf(range.startContainer);
+            if (!root || root !== sectionOf(range.endContainer) || !content.contains(root)) {
+                showToast('请在同一章内选择文字，跨章内容可以分开划线');
+                return;
+            }
+            chapterIndex = Number(root.dataset.chapterIndex);
+        }
+        const anchor = window.ReaderHighlight.createHighlightAnchor(range, root, {
+            bookId: state.currentBookId, chapterIndex
         });
         if (!anchor) {
             showToast('请先选中要划线的文字');
@@ -1137,8 +1160,8 @@
             showToast('单次划线过长，请分段选择');
             return;
         }
-        const chapter = state.currentBook && state.currentBook.chapters && state.currentBook.chapters[state.currentChapterIndex];
-        anchor.chapterTitle = (chapter && chapter.title) ? chapter.title : ('第 ' + (state.currentChapterIndex + 1) + ' 章');
+        const chapter = state.currentBook?.chapters?.[chapterIndex];
+        anchor.chapterTitle = chapter?.title || ('第 ' + (chapterIndex + 1) + ' 章');
         anchor.rawText = String(anchor.rawText || '').slice(0, MAX_HIGHLIGHT_LENGTH);
 
         list.unshift(anchor);
@@ -1150,7 +1173,8 @@
         }
         if (sel && sel.removeAllRanges) sel.removeAllRanges();
         hideHighlightFab(true);
-        applyChapterHighlights();
+        applyChapterHighlights(root);
+        if (state.searchSession) applySearchHighlights(root);
         renderHighlightsList();
         showToast('已添加划线');
     }
@@ -1167,8 +1191,15 @@
             return;
         }
         applyChapterHighlights();
+        if (state.searchSession) applySearchHighlights();
         renderHighlightsList();
         showToast('划线已移除');
+    }
+
+    // 定位跟随当前渲染任务，换书或切章会直接丢弃旧任务。失败后重试沿用同一个定位。
+    function afterChapterReady(locate) {
+        if (state.chapterLayout) state.chapterLayout.locate = locate;
+        else locate();
     }
 
     function jumpToHighlight(h) {
@@ -1198,13 +1229,8 @@
                 showToast('这处划线的原文已无法定位，可能书籍内容有变动');
             }
         };
-        if (state.currentChapterIndex !== h.chapterIndex) {
-            goToChapter(h.chapterIndex, 1);
-            // renderChapter 在下一帧才完成分页测量，等两帧再定位
-            requestAnimationFrame(() => requestAnimationFrame(locate));
-        } else {
-            locate();
-        }
+        if (state.currentChapterIndex !== h.chapterIndex) goToChapter(h.chapterIndex, 1);
+        afterChapterReady(locate);
     }
 
     function createHlEl(tag, className, text) {
@@ -1709,7 +1735,9 @@
         if (!match || !matches) return;
         const viewport = document.getElementById('reader-viewport');
         
-        if (!state.searchSession || state.searchSession.query !== query) {
+        if (!state.searchSession || state.searchSession.query !== query || state.searchSession.matches !== matches) {
+            if (state.searchSession) exitSearchSession();
+            const section = document.getElementById('scroll-chapter-' + state.currentChapterIndex);
             state.searchSession = {
                 query,
                 matches,
@@ -1717,7 +1745,8 @@
                 origin: {
                     chapterIndex: state.currentChapterIndex,
                     page: state.currentPage,
-                    scrollTop: viewport ? viewport.scrollTop : 0
+                    scrollTop: viewport ? viewport.scrollTop : 0,
+                    chapterOffset: viewport && section ? viewport.scrollTop - section.offsetTop : null
                 }
             };
         } else {
@@ -1729,16 +1758,17 @@
         }
 
         const targetChapterIdx = match.chapterIndex;
+        const session = state.searchSession;
         const locate = () => {
-            applySearchHighlights();
+            if (state.searchSession !== session || session.matches[session.currentMatchIdx] !== match) return;
             const content = document.getElementById('reader-content');
             if (!content) return;
-            const hits = content.querySelectorAll('mark.reader-search-hit');
-            if (hits.length > 0) {
-                const activeHit = hits[match.indexInChapter] || hits[0];
-                hits.forEach(h => h.classList.remove('active'));
-                activeHit.classList.add('active');
-
+            let activeHit = activateSearchHit(content, match);
+            if (!activeHit) {
+                applySearchHighlights();
+                activeHit = activateSearchHit(content, match);
+            }
+            if (activeHit) {
                 if (state.settings.mode !== 'scroll') {
                     const gap = window.innerWidth >= 900 ? 60 : 48;
                     const step = (viewport?.clientWidth || 360) + gap;
@@ -1747,80 +1777,40 @@
                     const rel = rect.left - content.getBoundingClientRect().left;
                     goToPage(Math.floor(Math.max(0, rel) / step) + 1);
                 } else {
-                    activeHit.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    activeHit.scrollIntoView({ behavior: readerScrollBehavior(), block: 'center' });
                 }
             }
             updateSearchDock();
         };
 
-        if (state.currentChapterIndex !== targetChapterIdx) {
-            renderChapter(targetChapterIdx, 1);
-            requestAnimationFrame(() => requestAnimationFrame(locate));
-        } else {
-            locate();
-        }
+        if (state.currentChapterIndex !== targetChapterIdx) renderChapter(targetChapterIdx, 1);
+        afterChapterReady(locate);
     }
 
-    function applySearchHighlights() {
-        if (!state.searchSession || !state.searchSession.query) return;
+    function activateSearchHit(content, match) {
+        let first = null;
+        for (const hit of content.querySelectorAll('mark.reader-search-hit')) {
+            const active = hit.dataset.matchId === match.id;
+            hit.classList.toggle('active', active);
+            if (!first && active) first = hit;
+        }
+        return first;
+    }
+
+    function applySearchHighlights(section) {
+        const session = state.searchSession;
+        if (!session?.query || !window.ReaderHighlight?.markSearchMatches) return;
         const content = document.getElementById('reader-content');
         if (!content) return;
-        const query = state.searchSession.query;
-        if (!query.trim()) return;
-
-        // 清理已存在的搜索高亮标注（复用文本）
-        content.querySelectorAll('mark.reader-search-hit').forEach(mark => {
-            const parent = mark.parentNode;
-            if (parent) {
-                parent.replaceChild(document.createTextNode(mark.textContent), mark);
-                parent.normalize();
-            }
-        });
-
-        const regex = new RegExp(`(${escapeRegex(query.trim())})`, 'gi');
-        const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT, null);
-        const textNodes = [];
-        let node;
-        while ((node = walker.nextNode())) {
-            if (node.parentElement && node.parentElement.tagName === 'MARK') {
-                continue;
-            }
-            textNodes.push(node);
+        const regex = new RegExp(escapeRegex(session.query.trim()), 'gi');
+        for (const root of chapterContainers(content, section)) {
+            const index = root === content ? state.currentChapterIndex : Number(root.dataset.chapterIndex);
+            const matches = session.matches.filter(match => match.chapterIndex === index);
+            window.ReaderHighlight.clearSearchMarks(root);
+            if (matches.length) window.ReaderHighlight.markSearchMatches(root, regex, matches);
         }
-
-        for (const tn of textNodes) {
-            const text = tn.nodeValue;
-            if (!regex.test(text)) continue;
-            regex.lastIndex = 0;
-            const fragment = document.createDocumentFragment();
-            let lastIdx = 0;
-            let m;
-            while ((m = regex.exec(text)) !== null) {
-                if (m.index > lastIdx) {
-                    fragment.appendChild(document.createTextNode(text.slice(lastIdx, m.index)));
-                }
-                const mark = document.createElement('mark');
-                mark.className = 'reader-search-hit';
-                mark.textContent = m[0];
-                fragment.appendChild(mark);
-                lastIdx = regex.lastIndex;
-            }
-            if (lastIdx < text.length) {
-                fragment.appendChild(document.createTextNode(text.slice(lastIdx)));
-            }
-            if (tn.parentNode) {
-                tn.parentNode.replaceChild(fragment, tn);
-            }
-        }
-
-        // 若当前匹配项属于当前章节，标记 active
-        const curMatch = state.searchSession.matches[state.searchSession.currentMatchIdx];
-        if (curMatch && curMatch.chapterIndex === state.currentChapterIndex) {
-            const hits = content.querySelectorAll('mark.reader-search-hit');
-            if (hits.length > curMatch.indexInChapter) {
-                hits[curMatch.indexInChapter].classList.add('active');
-            }
-        }
+        const current = session.matches[session.currentMatchIdx];
+        if (current) activateSearchHit(content, current);
     }
 
     function navigateSearchMatch(direction) {
@@ -1836,13 +1826,15 @@
         const origin = state.searchSession.origin;
         exitSearchSession();
         goToChapter(origin.chapterIndex, origin.page);
-        if (state.settings.mode === 'scroll') {
-            const vp = document.getElementById('reader-viewport');
-            if (vp && typeof origin.scrollTop === 'number') {
-                vp.scrollTop = origin.scrollTop;
+        afterChapterReady(() => {
+            if (state.settings.mode === 'scroll') {
+                const vp = document.getElementById('reader-viewport');
+                const section = document.getElementById('scroll-chapter-' + origin.chapterIndex);
+                if (vp) vp.scrollTop = section && Number.isFinite(origin.chapterOffset)
+                    ? section.offsetTop + origin.chapterOffset : origin.scrollTop || 0;
             }
-        }
-        showToast('已返回搜索前阅读位置');
+            showToast('已返回搜索前阅读位置');
+        });
     }
 
     function exitSearchSession() {
@@ -1850,15 +1842,7 @@
         const dock = document.getElementById('reader-search-dock');
         if (dock) dock.hidden = true;
         const content = document.getElementById('reader-content');
-        if (content) {
-            content.querySelectorAll('mark.reader-search-hit').forEach(mark => {
-                const parent = mark.parentNode;
-                if (parent) {
-                    parent.replaceChild(document.createTextNode(mark.textContent), mark);
-                    parent.normalize();
-                }
-            });
-        }
+        if (content) window.ReaderHighlight?.clearSearchMarks?.(content);
     }
 
     function updateSearchDock() {
@@ -1896,9 +1880,12 @@
         if (input) {
             input.addEventListener('input', () => {
                 clearTimeout(searchTimer);
+                const seq = ++searchRequestSeq;
+                if (state.searchSession && state.searchSession.query !== input.value.trim()) exitSearchSession();
                 const val = input.value;
                 if (clearBtn) clearBtn.hidden = !val;
                 searchTimer = setTimeout(() => {
+                    if (seq !== searchRequestSeq || !readerSessionActive || state.activeView !== 'reader') return;
                     searchInBook(val);
                 }, 160);
             });
@@ -1916,8 +1903,10 @@
 
         if (clearBtn && input) {
             clearBtn.addEventListener('click', () => {
+                clearTimeout(searchTimer);
                 input.value = '';
                 clearBtn.hidden = true;
+                if (state.searchSession) exitSearchSession();
                 searchInBook('');
                 input.focus();
             });
@@ -2115,7 +2104,7 @@
             requestAnimationFrame(() => {
                 const activeItem = drawer.querySelector('.toc-item.active');
                 if (activeItem) {
-                    activeItem.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                    activeItem.scrollIntoView({ block: 'center', behavior: readerScrollBehavior() });
                 }
             });
         }
@@ -2180,6 +2169,9 @@
             if (state.activeView === 'reader') {
                 saveProgress();
             }
+            chapterRenderId++;
+            state.chapterLayout = null;
+            searchRequestSeq++;
             destroyOpenPageFlip();
             destroyPdfBook();
             if (typeof stopTTS === 'function') stopTTS();
@@ -2483,6 +2475,7 @@
             item.classList.toggle('active', item.dataset.book === bookId);
         });
 
+        searchRequestSeq++;
         // 换书时重置正文搜索会话
         if (state.searchSession) {
             exitSearchSession();
@@ -2621,6 +2614,7 @@
 
     function destroyPdfBook() {
         pdfRenderId++;
+        state.pdfRenderPending = false;
         if (state.pdfFlipInstance) {
             try {
                 state.pdfFlipInstance.destroy();
@@ -2786,6 +2780,7 @@
     }
 
     function renderPdfBook(book, pageTarget = 1) {
+        state.pdfRenderPending = true;
         const id = ++pdfRenderId;
         const current = () => readerSessionActive && id === pdfRenderId &&
             state.activeView === 'reader' && state.currentBook === book;
@@ -2880,6 +2875,7 @@
                 onReady: () => {
                     if (!current()) return;
                     if (state.pdfFlipInstance) {
+                        state.pdfRenderPending = false;
                         const total = state.pdfFlipInstance.totalPages || 1;
                         state.totalPages = total;
                         state.currentPage = state.pdfFlipInstance.currentPage || 1;
@@ -2952,8 +2948,9 @@
         return parts.join('\n');
     }
 
-    function renderChapter(chapterIndex, pageTarget = 1) {
+    function renderChapter(chapterIndex, pageTarget = 1, layout = {}) {
         const renderId = ++chapterRenderId;
+        state.chapterLayout = null;
         const stage = document.getElementById('reader-stage');
         stage?.classList.remove('waiting-for-chapter');
         state.scrollState.isAppending = false;
@@ -2976,6 +2973,10 @@
         state.currentChapterIndex = chapterIndex;
         const chapter = book.chapters[chapterIndex];
 
+        state.chapterLayout = layout;
+        const current = () => readerSessionActive && renderId === chapterRenderId &&
+            state.activeView === 'reader' && state.currentBook === book && state.currentChapterIndex === chapterIndex;
+
         // 更新页眉章节名称
         const headerChapter = document.getElementById('reader-header-chapter');
         if (headerChapter) {
@@ -2992,14 +2993,9 @@
             if (content) {
                 content.innerHTML = `<div style="padding: 60px 20px; text-align: center; color: var(--r-text); opacity: 0.75;">正在加载「${escapeHtml(chapter.title)}」…</div>`;
             }
-            const current = () => readerSessionActive && renderId === chapterRenderId &&
-                state.activeView === 'reader' && state.currentBook === book && state.currentChapterIndex === chapterIndex;
-            ensureChapterLoaded(book, chapterIndex).then(() => {
-                if (current()) renderChapter(chapterIndex, pageTarget);
-            }, () => {
-                if (current()) showReadRetry(content, '本章暂时无法读取，原书未修改。', () => {
-                    if (current()) renderChapter(chapterIndex, pageTarget);
-                });
+            const resume = () => { if (current()) renderChapter(chapterIndex, pageTarget, layout); };
+            ensureChapterLoaded(book, chapterIndex).then(resume, () => {
+                if (current()) showReadRetry(content, '本章暂时无法读取，原书未修改。', resume);
             });
             return;
         }
@@ -3008,7 +3004,9 @@
         // 优先使用 @openpageflip/core 处理 3D 书卷 (curl) 模式
         if (state.settings.animMode === 'curl' && window.OpenPageFlip && typeof window.OpenPageFlip.createBook === 'function') {
             destroyPdfBook();
+            state.chapterLayout = null;
             renderOpenPageFlipBook(chapterIndex, pageTarget);
+            layout.locate?.();
             updateChapterNavButtons();
             highlightActiveToc();
             return;
@@ -3080,22 +3078,25 @@
             viewport.scrollTop = 0;
         }
 
-        // 重新排版计算分页
+        // 排版与定位期间不保存过渡页码，也不让上一章的回调改写新章。
         requestAnimationFrame(() => {
-            updatePaginationMetrics();
+            if (!current()) return;
+            updatePaginationMetrics(false);
             if (state.settings.mode === 'scroll') {
                 if (pageTarget && typeof pageTarget === 'object' && pageTarget.bookmark) {
                     scrollViewportToBookmark(pageTarget.bookmark);
-                    updateFooterInfo();
-                    updateSlider();
-                    saveProgress();
+                } else if (pageTarget === 'last' && viewport) {
+                    viewport.scrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
                 } else {
                     // 滚动模式恢复章内垂直滚动位置
-                    const saved = loadBookProgress(state.currentBookId) || loadSavedProgress();
+                    const saved = loadBookProgress(state.currentBookId);
+                    if (viewport) viewport.scrollTop = 0;
                     if (saved && saved.chapterIndex === chapterIndex && viewport) {
                         if (saved.scrollAnchorVersion === 2 && Number.isFinite(saved.scrollRatio)) {
                             const section = content.querySelector('.scroll-chapter-section');
-                            viewport.scrollTop = Math.min(Math.max(0, viewport.scrollHeight - viewport.clientHeight), (section ? section.offsetHeight : viewport.scrollHeight) * Math.max(0, Math.min(1, saved.scrollRatio)));
+                            const ratio = Math.max(0, Math.min(1, saved.scrollRatio));
+                            const offset = section && ratio > 0 ? section.offsetTop + section.offsetHeight * ratio : viewport.scrollHeight * ratio;
+                            viewport.scrollTop = Math.min(Math.max(0, viewport.scrollHeight - viewport.clientHeight), offset);
                         } else if (typeof saved.scrollRatio === 'number' && saved.scrollRatio > 0) {
                             const maxScroll = viewport.scrollHeight - viewport.clientHeight;
                             viewport.scrollTop = Math.round(maxScroll * saved.scrollRatio);
@@ -3103,8 +3104,9 @@
                             viewport.scrollTop = saved.scrollY;
                         }
                     }
-                    updateFooterInfo();
                 }
+                updateFooterInfo();
+                updateSlider();
             } else if (pageTarget && typeof pageTarget === 'object' && pageTarget.bookmark) {
                 const bm = pageTarget.bookmark;
                 const paras = content.querySelectorAll('p');
@@ -3129,6 +3131,9 @@
             updateChapterNavButtons();
             highlightActiveToc();
             updateBookmarkButtonState();
+            state.chapterLayout = null;
+            layout.locate?.();
+            if (current()) saveProgress();
         });
     }
 
@@ -3160,7 +3165,7 @@
             item.classList.toggle('active', isActive);
             if (isActive && autoScroll) {
                 requestAnimationFrame(() => {
-                    item.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                    item.scrollIntoView({ block: 'center', behavior: readerScrollBehavior() });
                 });
             }
         });
@@ -3579,8 +3584,13 @@
         saveProgress();
     }
 
+    function readerScrollBehavior() {
+        return window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'auto' : 'smooth';
+    }
+
     function nextPage() {
-        if (state.settings.mode === 'scroll') {
+        if (state.activeView !== 'reader' || state.chapterLayout || state.pdfRenderPending) return;
+        if (state.settings.mode === 'scroll' && !state.isPdfMode) {
             const vp = document.getElementById('reader-viewport');
             if (vp) {
                 const step = vp.clientHeight * 0.85;
@@ -3592,7 +3602,7 @@
                         showToast('已读到本书最后一页');
                     }
                 } else {
-                    vp.scrollBy({ top: step, behavior: 'smooth' });
+                    vp.scrollBy({ top: step, behavior: readerScrollBehavior() });
                 }
             }
             return;
@@ -3628,7 +3638,8 @@
     }
 
     function prevPage() {
-        if (state.settings.mode === 'scroll') {
+        if (state.activeView !== 'reader' || state.chapterLayout || state.pdfRenderPending) return;
+        if (state.settings.mode === 'scroll' && !state.isPdfMode) {
             const vp = document.getElementById('reader-viewport');
             if (vp) {
                 const step = vp.clientHeight * 0.85;
@@ -3640,7 +3651,7 @@
                         showToast('已经是第一页了');
                     }
                 } else {
-                    vp.scrollBy({ top: -step, behavior: 'smooth' });
+                    vp.scrollBy({ top: -step, behavior: readerScrollBehavior() });
                 }
             }
             return;
@@ -3686,7 +3697,6 @@
         }
         if (chapterIndex < 0 || chapterIndex >= state.currentBook.chapters.length) return;
         renderChapter(chapterIndex, pageTarget);
-        saveProgress();
     }
 
     function updateFooterInfo() {
@@ -5297,7 +5307,7 @@
         // 滚动模式
         if (state.settings.mode === 'scroll') {
             try {
-                el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                el.scrollIntoView({ behavior: readerScrollBehavior(), block: 'center' });
             } catch (_) {
                 el.scrollIntoView();
             }
@@ -5814,6 +5824,7 @@
             // 而这个回调既要读布局又要写页眉与进度条，逐事件执行等于把主线程绑死在滚动速率上。
             const runScrollPass = () => {
                 scrollFrame = 0;
+                if (!readerSessionActive || state.activeView !== 'reader' || state.settings.mode !== 'scroll' || state.chapterLayout || state.isPdfMode) return;
                 // 笔趣阁同款无限连续长卷：接近底端自动加载下一章
                 if (state.currentBook && Array.isArray(state.currentBook.chapters)) {
                     const totalCh = state.currentBook.chapters.length;
@@ -5854,8 +5865,10 @@
                                     `;
                                     contentEl.appendChild(endCard);
                                 }
-                                applyChapterHighlights();
-                                applySearchHighlights();
+                                if (sec) {
+                                    applyChapterHighlights(sec);
+                                    applySearchHighlights(sec);
+                                }
                                 // 新章进文档后所有后续分区的顶边都变了，缓存必须作废重测。
                                 invalidateScrollSections();
                                 prefetchNextChapter(activeBook, nextIdx + 1);
@@ -5896,8 +5909,9 @@
                 updateFooterInfo();
                 updateSlider();
                 clearTimeout(scrollSaveTimer);
+                const saveId = chapterRenderId;
                 scrollSaveTimer = setTimeout(() => {
-                    saveProgress();
+                    if (saveId === chapterRenderId) saveProgress();
                 }, 120);
             };
             readerVp.addEventListener('scroll', () => {
@@ -5922,6 +5936,8 @@
             if (document.querySelector('dialog[open]')) return;
             if (e.target.closest?.('input, textarea, select, button, [contenteditable="true"]')) return;
 
+            if (state.activeView !== 'reader') return;
+            if (e.key !== 'Escape' && (state.chapterLayout || state.pdfRenderPending || document.querySelector('.reader-drawer.open'))) return;
             // 手机硬件音量键翻页（用户在设置抽屉中主动开启）
             if (state.settings.volumeKeyEnabled) {
                 const isVolDown = e.key === 'AudioVolumeDown' || e.key === 'VolumeDown' || e.code === 'AudioVolumeDown' || e.keyCode === 174;
@@ -6507,19 +6523,20 @@
             const chapter = parseInt(params.get('chapter'), 10);
             const page = parseInt(params.get('page'), 10);
             const targetChap = Number.isNaN(chapter) ? (bookProg?.chapterIndex ?? 0) : Math.max(0, chapter);
-            const targetPg = Number.isNaN(page) ? (bookProg?.page ?? 1) : Math.max(1, page);
+            const resumePage = targetChap === bookProg?.chapterIndex ? (bookProg.page ?? 1) : 1;
+            const targetPg = Number.isNaN(page) ? resumePage : Math.max(1, page);
             switchView('reader', bookParam, targetChap, targetPg,
                 params === initialParams && !params.has('shell') ? true : null);
             renderedTarget = params;
             const wantedMark = params.get('highlight');
             if (!wantedMark) return;
             const mark = getBookHighlights(bookParam).find(item => item.id === wantedMark);
-            requestAnimationFrame(() => requestAnimationFrame(() => {
+            afterChapterReady(() => {
                 if (!readerSessionActive || latestTarget !== params ||
                     state.currentBookId !== bookParam || state.activeView !== 'reader') return;
                 if (mark) jumpToHighlight(mark);
                 else showToast('这条划线已移除，可在本章查阅原文。');
-            }));
+            });
         }
 
         // 2. 同步加载本机离线书籍 (localStorage 快速镜像 + 异步 IndexedDB)

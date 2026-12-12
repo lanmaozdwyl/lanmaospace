@@ -933,7 +933,8 @@ html, body.reader-body {
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior-y: contain;
-    scroll-behavior: smooth;
+    /* 章节恢复要在同一次布局内完成，手动翻页的动画由阅读器单独控制。 */
+    scroll-behavior: auto;
 }
 .reader-stage.mode-scroll .reader-content {
     height: auto;

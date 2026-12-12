@@ -503,7 +503,63 @@
     return true;
   }
 
+  // 一处搜索命中可能被已有划线拆成几个文本节点，保留原标签和统一的结果编号。
+  function clearSearchMarks(container) {
+    var parents = new Set();
+    container.querySelectorAll('mark.reader-search-hit').forEach(function (mark) {
+      if (!mark.parentNode) return;
+      parents.add(mark.parentNode);
+      mark.replaceWith(document.createTextNode(mark.textContent));
+    });
+    parents.forEach(function (parent) { parent.normalize(); });
+  }
+
+  function markSearchMatches(container, regex, matches) {
+    var count = 0;
+    for (const p of container.querySelectorAll('p')) {
+      if (count >= matches.length) break;
+      const text = p.textContent;
+      const segments = [];
+      regex.lastIndex = 0;
+      let found;
+      while (count < matches.length && (found = regex.exec(text)) && found[0].length) {
+        segments.push({start: found.index, end: regex.lastIndex, id: matches[count++].id});
+      }
+      if (!segments.length) continue;
+      const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+      const nodes = [];
+      while (walker.nextNode()) nodes.push(walker.currentNode);
+      let offset = 0, index = 0;
+      for (const node of nodes) {
+        const start = offset;
+        offset += node.length;
+        while (index < segments.length && segments[index].end <= start) index++;
+        if (index >= segments.length) break;
+        if (segments[index].start >= offset) continue;
+        const fragment = document.createDocumentFragment();
+        let last = 0;
+        for (let i = index; i < segments.length && segments[i].start < offset; i++) {
+          const hit = segments[i];
+          const left = Math.max(0, hit.start - start);
+          const right = Math.min(node.length, hit.end - start);
+          if (left >= right) continue;
+          if (last < left) fragment.appendChild(document.createTextNode(node.data.slice(last, left)));
+          const piece = document.createElement('mark');
+          piece.className = 'reader-search-hit';
+          piece.dataset.matchId = hit.id;
+          piece.textContent = node.data.slice(left, right);
+          fragment.appendChild(piece);
+          last = right;
+        }
+        if (last < node.length) fragment.appendChild(document.createTextNode(node.data.slice(last)));
+        node.replaceWith(fragment);
+      }
+    }
+  }
+
   return {
+    clearSearchMarks: clearSearchMarks,
+    markSearchMatches: markSearchMatches,
     SCHEMA_VERSION: SCHEMA_VERSION,
     HIGHLIGHT_SCHEMA: HIGHLIGHT_SCHEMA,
     createHighlightAnchor: createHighlightAnchor,

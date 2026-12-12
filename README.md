@@ -13,7 +13,7 @@
 
 ## 本地运行
 
-纯 HTML / CSS / JavaScript，本地预览无需 npm 安装或构建；部署时 Cloudflare 会执行 `node scripts/build.mjs`（先做语法检查与测试，再打包到 dist）。
+网站使用原生 HTML、CSS 和 JavaScript。本地预览无需 npm 安装或构建。发布前由 GitHub Actions 执行 `node scripts/build.mjs`，先做语法检查与测试，再打包到 `dist`。
 
 ```powershell
 git clone https://github.com/lanmaozdwyl/lanmaospace.git
@@ -33,7 +33,7 @@ python -m http.server 8766 --bind 127.0.0.1
 
 ## 部署
 
-Cloudflare Pages 免费项目 `lanmaospace` 关联 GitHub `main` 分支，Framework 为 None，构建命令为 `node scripts/build.mjs`，发布目录为 `dist`，推送后自动部署。运行 `node scripts/verify-live.mjs` 核验新站资源。
+正式站为 [Lanmao Space](https://lanmaospace-app.pages.dev/)。推送 GitHub `main` 后，`Website checks` 工作流运行测试，再由 `deploy-pages` 将 `dist` 发布到 Cloudflare Pages 项目 `lanmaospace-app`，最后运行 `verify-live`。本地可通过 `node scripts/verify-live.mjs` 核验正式站资源。
 
 验收会先查看正式站版本文件，再对照发布清单检查页面和资源。若输出 `NOT_READY`，请对照本次提交和 Cloudflare Pages 的部署记录。若输出 `INCONCLUSIVE`，表示请求未能确认，待网络恢复再验证。GitHub 上的测试通过、Cloudflare 构建完成和正式站版本匹配需要分别确认。
 
@@ -41,9 +41,9 @@ Cloudflare Pages 免费项目 `lanmaospace` 关联 GitHub `main` 分支，Framew
 
 商店为人工接单，未接在线支付或自动发货；价格为人工维护。留言通过 Supabase 保存，审核后公开显示；联系方式受数据库列权限保护。具体维护说明及已知待完善项见 [HANDOFF.md](HANDOFF.md)。
 
-## 最近部署状态
+## 换网址或设备后恢复书架
 
-正式站为 Cloudflare Pages（https://lanmaospace-app.pages.dev/），推送 main 后自动构建部署；用 `node scripts/verify-live.mjs` 核验（2026-11-02 已扩展覆盖商店/工具站/首页/登录页与商品图片）。Netlify 旧站不再更新。
+本机书架按账号、浏览器和网址分别保存。请在原浏览器打开旧网址的阅读页，点击「导出学习备份」。在新网址的阅读页登录同一账号，点击「恢复书架备份」，选择下载的 JSON。先核对书籍、阅读进度、划线和学习资料，再考虑清理旧站数据。备份含个人阅读资料，请妥善保管。备忘录和云端曲库使用各自的存储方式。
 
 ## 自然伴读声音（2026-11-03）
 
