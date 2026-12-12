@@ -175,3 +175,87 @@ test('getCachedSession 支持并发去重、TTL 复用，并在鉴权变更或�
     assert.equal(getSessionCalls, 3);
     assert.equal(f.data.session, null);
 });
+
+test('服务端可能已收到的写操作不会自动重放，含未知 RPC、表写入和上传', async () => {
+    for (const mode of ['direct', 'proxy']) {
+        for (const [method, path] of [
+            ['POST', 'rest/v1/rpc/guestbook_submit'], ['POST', 'rest/v1/rpc/new_rpc'],
+            ['POST', 'rest/v1/rpc/ambient_delete_track_atomic'], ['PATCH', 'rest/v1/items'],
+            ['PUT', 'storage/v1/object/bucket/test'], ['DELETE', 'rest/v1/items'],
+        ]) {
+            const seen = [];
+            const fetch = createSmartSupabaseFetch({
+                baseUrl: SUPABASE_BASE, proxyOrigin: SITE_ORIGIN,
+                routeState: {mode, proxyUntil: Infinity},
+                fetchImpl: async url => { seen.push(url); throw new TypeError('lost reply'); },
+            });
+            await assert.rejects(fetch(SUPABASE_BASE + '/' + path, {method, body: '{}'}), /lost reply/);
+            assert.equal(seen.length, 1, path);
+            assert.equal(seen[0].startsWith(SITE_ORIGIN), mode === 'proxy');
+        }
+    }
+});
+
+test('只读 RPC 仍能回退，静态站或不健康的代理不得被记为健康路由', async () => {
+    for (const origin of [SITE_ORIGIN, 'https://lanmaospace.netlify.app', 'http://localhost:8000']) {
+        const state = {mode: 'direct', proxyUntil: 0};
+        const seen = [];
+        let healthy = false;
+        const fetch = createSmartSupabaseFetch({
+            baseUrl: SUPABASE_BASE, proxyOrigin: origin, routeState: state,
+            fetchImpl: async (url, init) => {
+                seen.push(url);
+                assert.equal(init.body, '{}');
+                if (url.startsWith(SUPABASE_BASE)) throw new TypeError('no network');
+                return healthy ? new Response('[]') : new Response('offline', {status: 503});
+            },
+        });
+        const query = () => fetch(SUPABASE_BASE + '/rest/v1/rpc/ambient_track_quota', {method: 'POST', body: '{}'});
+        await assert.rejects(query(), /no network/);
+        assert.equal(state.mode, 'direct');
+        assert.equal(seen.length, origin === SITE_ORIGIN ? 2 : 1);
+        if (origin === SITE_ORIGIN) {
+            healthy = true;
+            assert.equal((await query()).status, 200);
+            assert.equal(state.mode, 'proxy');
+        }
+    }
+});
+
+test('已选代理的 Request 保留正文与覆盖请求头，读请求遇到代理错误只回退一次', async () => {
+    const state = {mode: 'proxy', proxyUntil: Infinity};
+    const calls = [];
+    const fetch = createSmartSupabaseFetch({
+        baseUrl: SUPABASE_BASE, proxyOrigin: SITE_ORIGIN, routeState: state,
+        fetchImpl: async (input, init) => {
+            const req = new Request(input, init);
+            calls.push([req.url, req.headers.get('x-test'), await req.text()]);
+            return new Response('', {status: req.method === 'GET' && req.url.startsWith(SITE_ORIGIN) ? 502 : 200});
+        },
+    });
+    const path = '/rest/v1/items';
+    const override = {headers: {'x-test': 'present'}};
+    await fetch(new Request(SUPABASE_BASE + path, {method: 'POST', body: 'content'}), override);
+    await fetch(new Request(SUPABASE_BASE + path), override);
+    assert.deepEqual(calls, [
+        [SITE_ORIGIN + '/sbproxy' + path, 'present', 'content'],
+        [SITE_ORIGIN + '/sbproxy' + path, 'present', ''],
+        [SUPABASE_BASE + path, 'present', ''],
+    ]);
+    assert.equal(state.mode, 'direct');
+});
+
+test('FormData 音频使用上传时限，普通查询超时时间再短也不会中断上传', async () => {
+    const body = new FormData();
+    body.append('file', new Blob(['sound']), 'clip.mp3');
+    const fetch = createSmartSupabaseFetch({
+        baseUrl: SUPABASE_BASE, proxyOrigin: SITE_ORIGIN,
+        timeoutMs: 1, uploadTimeoutMs: 5000,
+        fetchImpl: async (_url, init) => {
+            await new Promise(resolve => setTimeout(resolve, 12));
+            assert.equal(init.signal.aborted, false);
+            return new Response('{}');
+        },
+    });
+    assert.equal((await fetch(SUPABASE_BASE + '/storage/v1/object/bucket/file', {method: 'POST', body})).status, 200);
+});

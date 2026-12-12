@@ -123,3 +123,30 @@ test('createReaderWorkerClient：小任务主线程快速返回、大任务零�
 
     client.dispose();
 });
+
+test('后台无响应时，触发超时的导入和并发搜索都能回退，并可重建 Worker', {timeout: 3000}, async () => {
+    const workers = [];
+    class StalledWorker {
+        constructor() { workers.push(this); }
+        postMessage() {}
+        terminate() { this.closed = true; }
+    }
+    const client = createReaderWorkerClient({WorkerCtor: StalledWorker, timeoutMs: 20, parseWorkerThresholdBytes: 1});
+    const text = new TextEncoder().encode('第一章 开场\n没有丢失的数据').buffer;
+    const chapters = [{title: '开场', content: ['没有丢失的数据']}];
+    const [parsed, results] = await Promise.all([
+        client.parseBuffer('保留原文.txt', text),
+        client.searchChapters(chapters, '数据', {forceWorker: true}),
+    ]);
+    assert.equal(parsed.book.title, '保留原文');
+    assert.equal(results.matches.length, 1);
+    assert.equal(workers[0].closed, true);
+    const latest = client.searchChapters(chapters, '数据', {forceWorker: true});
+    workers[0].onerror(new Error('stale'));
+    assert.equal(workers[1].closed, undefined);
+    workers[1].onmessageerror(new Error('decode failure'));
+    assert.equal((await latest).matches.length, 1);
+    const cancelled = client.parseBuffer('已退出.txt', text);
+    client.dispose();
+    await assert.rejects(cancelled, /disposed/);
+});

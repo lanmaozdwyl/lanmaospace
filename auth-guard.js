@@ -60,11 +60,20 @@ async function guard() {
     }
 
     // 已登录：在别的标签页退出时，本页也回到登录页。
-    supabase.auth.onAuthStateChange((event) => {
-        if (event === "SIGNED_OUT") {
+    let ended = false;
+    const subscription = supabase.auth.onAuthStateChange((event, session) => {
+        if (ended) return;
+        const changed = session?.user?.id && session.user.id !== sessionUserId;
+        if (event === "SIGNED_OUT" || changed || (event === "INITIAL_SESSION" && !session)) {
+            ended = true;
+            // 切号时不要让旧页面在重新登录前继续接受操作。
+            document.documentElement.hidden = true;
             invalidateSessionCache();
-            replaceTopLocation("/login.html");
+            replaceTopLocation(event === "SIGNED_OUT" ? "/login.html" : loginUrl());
         }
+    });
+    window.addEventListener("pagehide", event => {
+        if (!event.persisted) subscription?.data?.subscription?.unsubscribe?.();
     });
 
     // 已登录：把本人头像填进导航占位（data-header-avatar）；没头像或表还没建好时保持默认 👤。
@@ -93,7 +102,21 @@ async function fillHeaderAvatar(client, userId) {
     if (!display) {
         let profile = null;
         try {
-            profile = await fetchProfile(client, userId);
+            if (topWin) {
+                let job = topWin.__lanmaoAvatarPromise;
+                if (!job || job.userId !== userId) {
+                    job = {userId, promise: fetchProfile(client, userId)};
+                    topWin.__lanmaoAvatarPromise = job;
+                }
+                try {
+                    profile = await job.promise;
+                } finally {
+                    if (topWin.__lanmaoAvatarPromise === job) delete topWin.__lanmaoAvatarPromise;
+                }
+                if (topWin.__lanmaoAuthedUserId !== userId) return;
+            } else {
+                profile = await fetchProfile(client, userId);
+            }
         } catch {
             return;
         }

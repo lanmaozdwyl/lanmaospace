@@ -255,3 +255,46 @@ test('extractBookMeta 不泄露正文或临时属性；reader.js 启动路径已
     assert.equal(initSlice.includes('getAll('), false, 'initCustomBooksStorage 禁止对 custom_books 调用 getAll()');
     assert.ok(initSlice.includes('listBookMeta()'), 'initCustomBooksStorage 必须只读取轻量书架元数据');
 });
+
+test('旧副本不得覆盖同 ID 新书，切换格式会清理旧正文和 PDF', async () => {
+    const idb = createMockBookIdb();
+    const db = createReaderBookDb({dbName: 'replace', indexedDB: idb.indexedDB});
+    const txt = {id: 'a', title: '新版', chapters: [{title: '起点', content: '保留字符串正文'}]};
+    assert.equal(await db.saveBook(txt), true);
+    assert.equal(await db.saveBook({...txt, title: '过期镜像'}, {ifMissing: true}), false);
+    const [saved] = await db.exportAllBooks();
+    assert.equal(saved.title, '新版');
+    assert.equal(saved.chapters[0].content, '保留字符串正文');
+    const pdf = {id: 'a', title: 'PDF', format: 'pdf', pdfData: new ArrayBuffer(10), chapters: []};
+    assert.equal(await db.saveBook(pdf), true);
+    assert.equal((await db.loadAllChapters('a')).length, 0);
+    assert.equal(await db.saveBook({...pdf, pdfData: null}), false);
+    assert.equal((await db.loadPdfData('a')).byteLength, 10);
+    assert.equal(await db.saveBook(txt), true);
+    assert.equal(await db.loadPdfData('a'), null);
+});
+
+test('拒绝占位内容覆盖和缺章备份，章节恢复后可直接重试', async () => {
+    const idb = createMockBookIdb();
+    const db = createReaderBookDb({dbName: 'no-empty-backup', indexedDB: idb.indexedDB});
+    const chapters = [{title: '序言', content: ['开头']}, {title: '后记', content: ['完结']}];
+    await db.saveBook({id: 'b', title: '两章', chapters});
+    const [meta] = await db.listBookMeta();
+    assert.equal(await db.saveBook(hydrateStubBook(meta)), false);
+    const map = idb.stores.get(CHAPTER_STORE).data;
+    const row = map.get('b::0');
+    map.delete('b::0');
+    await assert.rejects(db.exportAllBooks(), /章节正文缺失/);
+    map.set('b::0', row);
+    assert.deepEqual((await db.exportAllBooks())[0].chapters, chapters);
+});
+
+test('旧库正文不全时保留原始行，不能把迁移失败伪装成空书架备份', async () => {
+    const raw = {id: 'old', title: '缺失正文', chapters: [{title: '标题'}]};
+    const idb = createMockBookIdb({initialVersion: 1, seedLegacyBooks: [raw]});
+    const db = createReaderBookDb({dbName: 'partial', indexedDB: idb.indexedDB});
+    await db.listBookMeta();
+    assert.equal(db.migrationIncomplete, true);
+    assert.deepEqual(idb.stores.get(LEGACY_BOOK_STORE).data.get('old'), raw);
+    await assert.rejects(db.exportAllBooks(), /尚未完整/);
+});

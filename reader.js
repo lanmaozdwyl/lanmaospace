@@ -348,71 +348,85 @@
         return book;
     }
 
+    function readOldBookMirror() {
+        const raw = readerStorage.getItem(STORAGE_KEY_CUSTOM_BOOKS);
+        const rows = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(rows)) throw new Error('书架旧副本暂时无法读取。');
+        return rows;
+    }
+
+    function removeBookMirror(bookId, expected = null) {
+        const old = readOldBookMirror();
+        const remaining = old.filter(book => book?.id !== bookId ||
+            (expected && JSON.stringify(book) !== JSON.stringify(expected)));
+        if (remaining.length === old.length) return;
+        if (remaining.length) readerStorage.setItem(STORAGE_KEY_CUSTOM_BOOKS, JSON.stringify(remaining));
+        else readerStorage.removeItem(STORAGE_KEY_CUSTOM_BOOKS);
+    }
+
     function initCustomBooksStorage(callback) {
-        // 1. 同步加载 localStorage 镜像，首屏零延迟渲染
-        try {
-            const raw = readerStorage.getItem(STORAGE_KEY_CUSTOM_BOOKS);
-            if (raw) {
-                const list = JSON.parse(raw);
-                if (Array.isArray(list)) {
-                    list.forEach(b => {
-                        if (typeof b?.id === 'string' && typeof b.title === 'string' && Array.isArray(b.chapters)) {
-                            state.books[b.id] = labelShelfEdition(b);
-                        }
-                    });
+        const valid = book => typeof book?.id === 'string' && book.id && typeof book.title === 'string' &&
+            !Object.hasOwn(Object.prototype, book.id) && !Object.hasOwn(BUILTIN_BOOKS, book.id);
+        const finish = (metas, readable) => {
+            if (!readerSessionActive) return;
+            let hasNew = false;
+            for (const meta of metas || []) {
+                if (!valid(meta) || Object.hasOwn(state.books, meta.id)) continue;
+                const stub = hydrateStubBookFn(meta);
+                if (stub) {
+                    state.books[meta.id] = labelShelfEdition(stub);
+                    hasNew = true;
                 }
             }
-        } catch (_) {}
-
-        // 同步加载后立即渲染书架网格与英雄榜，确保首屏刷新即呈现所有本地导入书籍
+            // 新版以 IndexedDB 为准。旧副本只补缺，读库失败绝不反向覆盖。
+            try {
+                for (const book of readOldBookMirror()) {
+                    if (!valid(book) || !Array.isArray(book.chapters) || Object.hasOwn(state.books, book.id)) continue;
+                    if (book.format === 'pdf' && !book.pdfData?.byteLength) continue;
+                    const item = labelShelfEdition(book);
+                    state.books[item.id] = item;
+                    hasNew = true;
+                    if (readable) {
+                        bookDb.saveBook(item, {ifMissing: true}).then(saved => {
+                            if (saved && readerSessionActive) removeBookMirror(item.id, book);
+                        }).catch(() => {});
+                    }
+                }
+            } catch { showToast('旧书架副本未能读取，原数据已保留。'); }
+            state.dbLoaded = true;
+            renderBookshelfGrid();
+            updateBookshelfHero();
+            if (typeof callback === 'function') callback(hasNew);
+        };
         renderBookshelfGrid();
         updateBookshelfHero();
-
-        // 2. 异步打开 IndexedDB v2（元数据与正文/PDF 分离，启动零正文读取）
-        if (typeof bookDb !== 'undefined' && bookDb) {
-            bookDb.listBookMeta().then(metas => {
-                let hasNew = false;
-                const pendingMirrorSync = [];
-                const metaIds = new Set();
-                for (const meta of metas || []) {
-                    if (typeof meta?.id !== 'string' || typeof meta.title !== 'string') continue;
-                    metaIds.add(meta.id);
-                    const existing = state.books[meta.id];
-                    const hasFullMirror = existing && existing.format !== 'pdf' && !existing._lazyBody
-                        && Array.isArray(existing.chapters) && existing.chapters.some(ch => Array.isArray(ch?.content) && !ch._lazy);
-                    if (!hasFullMirror && typeof hydrateStubBookFn === 'function') {
-                        const stub = hydrateStubBookFn(meta);
-                        if (stub) {
-                            if (!existing || (meta.hasPdf && !existing._lazyPdf && !existing.pdfData)) hasNew = true;
-                            state.books[meta.id] = labelShelfEdition(stub);
-                        }
-                    }
-                }
-                for (const existing of Object.values(state.books)) {
-                    if (existing?.id && !Object.hasOwn(BUILTIN_BOOKS, existing.id) && !metaIds.has(existing.id)) {
-                        pendingMirrorSync.push(existing);
-                    }
-                }
-                for (const item of pendingMirrorSync) {
-                    bookDb.saveBook(item).catch(() => {});
-                }
-                state.dbLoaded = true;
-                renderBookshelfGrid();
-                updateBookshelfHero();
-                if (typeof callback === 'function') callback(hasNew);
-            }).catch(() => {
-                state.dbLoaded = true;
-                if (typeof callback === 'function') callback(false);
-            });
+        if (!bookDb) {
+            finish([], false);
             return;
         }
-        state.dbLoaded = true;
-        if (typeof callback === 'function') callback(false);
+        bookDb.listBookMeta().then(metas => {
+            if (bookDb.migrationIncomplete) showToast('部分旧书尚未迁移，已保留原文件。请检查本机存储后刷新。', 5000);
+            finish(metas, true);
+        }, () => {
+            if (readerSessionActive) showToast('未能读取本机书架，请关闭其他旧版阅读页后刷新。原数据已保留。', 5000);
+            finish([], false);
+        });
     }
 
     function saveCustomBook(book, callback) {
         state.books[book.id] = book;
 
+        // 正常路径只写 IndexedDB。同步 JSON 镜像仅保留给没有新版存储的旧环境。
+        if (typeof bookDb !== 'undefined' && bookDb) {
+            bookDb.saveBook(book).then(ok => {
+                if (ok && book.format === 'pdf' && book.pdfData?.byteLength) book._lazyPdf = true;
+                if (ok && readerSessionActive) {
+                    try { removeBookMirror(book.id); } catch {}
+                }
+                callback?.(Boolean(ok));
+            }, () => callback?.(false));
+            return;
+        }
         let mirrorOk = false;
         // PDF 正文必须写入 IndexedDB。只保存书名会留下刷新后无法打开的书目。
         if (book.format !== 'pdf') {
@@ -466,19 +480,6 @@
             }
         };
 
-        if (typeof bookDb !== 'undefined' && bookDb) {
-            bookDb.saveBook(book).then(
-                ok => {
-                    if (ok && book.format === 'pdf' && book.pdfData?.byteLength) {
-                        book._lazyPdf = true;
-                    }
-                    done(Boolean(ok || mirrorOk));
-                },
-                () => done(mirrorOk)
-            );
-            return;
-        }
-
         if (dbInstance) {
             executePut(dbInstance);
         } else if (window.indexedDB) {
@@ -527,34 +528,30 @@
         return true;
     }
 
-    function deleteCustomBook(bookId) {
+    async function deleteCustomBook(bookId) {
         const book = state.books[bookId];
-        const title = (book && book.title) || '';
-        delete state.books[bookId];
-
-        // 1. 从 localStorage 镜像移除
+        if (!readerSessionActive || !book || Object.hasOwn(BUILTIN_BOOKS, bookId)) return;
+        const title = book.title || '';
         try {
-            const raw = readerStorage.getItem(STORAGE_KEY_CUSTOM_BOOKS);
-            if (raw) {
-                let list = JSON.parse(raw);
-                if (Array.isArray(list)) {
-                    list = list.filter(b => b.id !== bookId);
-                    readerStorage.setItem(STORAGE_KEY_CUSTOM_BOOKS, JSON.stringify(list));
-                }
-            }
-        } catch (_) {}
-
-        // 2. 从 IndexedDB 移除
-        if (typeof bookDb !== 'undefined' && bookDb) {
-            bookDb.deleteBook(bookId).catch(() => {});
-        } else {
-            try {
-                if (dbInstance) {
+            if (bookDb) {
+                if (!await bookDb.deleteBook(bookId)) throw new Error('Delete failed');
+            } else if (dbInstance) {
+                await new Promise((resolve, reject) => {
                     const tx = dbInstance.transaction('custom_books', 'readwrite');
+                    tx.oncomplete = resolve;
+                    tx.onabort = tx.onerror = reject;
                     tx.objectStore('custom_books').delete(bookId);
-                }
-            } catch (_) {}
+                });
+            } else if (window.indexedDB) {
+                throw new Error('Database unavailable');
+            }
+            if (!readerSessionActive || state.books[bookId] !== book) return;
+            removeBookMirror(bookId);
+        } catch {
+            showToast('移除未完成，进度、书签和划线仍保留。请检查本机存储后重试。', 4600);
+            return;
         }
+        delete state.books[bookId];
 
         // 3. 从进度记录中移除
         try {
@@ -1552,7 +1549,11 @@
             ensureAllChaptersLoaded(book).then(() => {
                 if (!readerSessionActive || reqSeq !== searchRequestSeq || state.currentBook !== book) return;
                 searchInBook(query);
-            }).catch(() => {});
+            }).catch(() => {
+                if (!readerSessionActive || reqSeq !== searchRequestSeq || state.currentBook !== book) return;
+                if (metaContainer) metaContainer.textContent = '未能读取全书';
+                showReadRetry(resultsContainer, '部分章节暂时无法读取，请重试。', () => searchInBook(query));
+            });
             return;
         }
 
@@ -1584,7 +1585,11 @@
             readerWorkerClient.searchChapters(book.chapters, trimmed).then(res => {
                 if (!readerSessionActive || reqSeq !== searchRequestSeq || state.currentBook !== book) return;
                 finishSearchRender(res.matches || [], res.matchedChapterCount || 0, Boolean(res.truncated));
-            }).catch(() => {});
+            }).catch(() => {
+                if (!readerSessionActive || reqSeq !== searchRequestSeq || state.currentBook !== book) return;
+                if (metaContainer) metaContainer.textContent = '搜索未完成';
+                showReadRetry(resultsContainer, '搜索暂时中断，请重试。', () => searchInBook(query));
+            });
             return;
         }
 
@@ -2454,6 +2459,7 @@
         } else {
             state.currentBookId = bookId;
         }
+        if (state.currentBook !== book && state.currentBook?.format === 'pdf') destroyPdfBook();
         state.currentBook = book;
         if (!Array.isArray(book.chapters) || book.chapters.length === 0) {
             if (book.format === 'pdf') {
@@ -2533,24 +2539,46 @@
         if (stage) stage.classList.remove('flip-3d-active');
     }
 
+    const chapterLoads = new WeakMap();
+    const pdfLoads = new WeakMap();
+    let chapterRenderId = 0;
+    let pdfRenderId = 0;
+
+    function showReadRetry(container, message, retry) {
+        if (!container) return;
+        const panel = document.createElement('div');
+        panel.className = 'reader-load-error';
+        panel.setAttribute('role', 'status');
+        const hint = document.createElement('p');
+        hint.textContent = message;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = '重新读取';
+        button.addEventListener('click', retry, {once: true});
+        panel.append(hint, button);
+        container.replaceChildren(panel);
+    }
+
+    function validChapterRow(row, book, index) {
+        return row?.bookId === book.id && row.index === index &&
+            (Array.isArray(row.content) || typeof row.content === 'string');
+    }
+
     async function ensureChapterLoaded(book, chapterIndex) {
         const chapter = book?.chapters?.[chapterIndex];
-        if (!book || !chapter) return null;
-        if (Array.isArray(chapter.content) && !chapter._lazy) return chapter;
-        if (typeof bookDb === 'undefined' || !bookDb) return chapter;
-        try {
+        if (!chapter || !chapter._lazy) return chapter || null;
+        if (chapterLoads.has(chapter)) return chapterLoads.get(chapter);
+        const task = (async () => {
             const row = await bookDb.loadChapter(book.id, chapterIndex);
-            if (row && (Array.isArray(row.content) || typeof row.content === 'string')) {
-                chapter.content = row.content;
-                if (row.title) chapter.title = row.title;
-            } else if (!Array.isArray(chapter.content)) {
-                chapter.content = ['本章暂无内容'];
-            }
-        } catch {
-            if (!Array.isArray(chapter.content)) chapter.content = ['本章暂无内容'];
-        }
-        delete chapter._lazy;
-        return chapter;
+            if (!validChapterRow(row, book, chapterIndex)) throw new Error('章节读取失败');
+            chapter.content = row.content;
+            if (row.title) chapter.title = row.title;
+            delete chapter._lazy;
+            return chapter;
+        })();
+        chapterLoads.set(chapter, task);
+        try { return await task; }
+        finally { chapterLoads.delete(chapter); }
     }
 
     function prefetchNextChapter(book, nextIndex) {
@@ -2561,44 +2589,36 @@
     }
 
     async function ensureAllChaptersLoaded(book) {
-        if (!book || book.format === 'pdf' || typeof bookDb === 'undefined' || !bookDb) return;
-        try {
-            const rows = await bookDb.loadAllChapters(book.id);
-            for (const row of rows || []) {
-                const idx = Number(row?.index);
-                if (Number.isInteger(idx) && book.chapters?.[idx]) {
-                    book.chapters[idx].content = Array.isArray(row.content) ? row.content : (typeof row.content === 'string' ? row.content : []);
-                    if (row.title) book.chapters[idx].title = row.title;
-                    delete book.chapters[idx]._lazy;
-                }
-            }
-        } catch {}
-        for (const ch of book.chapters || []) {
-            if (ch?._lazy) {
-                if (!Array.isArray(ch.content)) ch.content = [];
-                delete ch._lazy;
-            }
+        if (!book || book.format === 'pdf' || !bookDb) return;
+        const rows = await bookDb.loadAllChapters(book.id);
+        if (!Array.isArray(rows) || rows.length !== book.chapters.length ||
+            rows.some((row, index) => !validChapterRow(row, book, index))) {
+            throw new Error('部分章节读取失败');
+        }
+        for (const row of rows) {
+            const chapter = book.chapters[row.index];
+            if (!chapter._lazy) continue;
+            chapter.content = row.content;
+            if (row.title) chapter.title = row.title;
+            delete chapter._lazy;
         }
         delete book._lazyBody;
     }
 
     async function ensurePdfLoaded(book) {
-        if (!book || book.format !== 'pdf') return null;
         if (book.pdfData?.byteLength) return book.pdfData;
-        if (typeof bookDb === 'undefined' || !bookDb) return null;
-        try {
-            const buf = await bookDb.loadPdfData(book.id);
-            if (buf && buf.byteLength) {
-                book.pdfData = buf;
-                book._lazyPdf = true;
-                return buf;
-            }
-        } catch {}
-        book._lazyPdf = false;
-        return null;
+        if (pdfLoads.has(book)) return pdfLoads.get(book);
+        const task = bookDb.loadPdfData(book.id).then(buf => {
+            if (!buf?.byteLength) throw new Error('PDF 读取失败');
+            return buf;
+        });
+        pdfLoads.set(book, task);
+        try { return await task; }
+        finally { pdfLoads.delete(book); }
     }
 
     function destroyPdfBook() {
+        pdfRenderId++;
         if (state.pdfFlipInstance) {
             try {
                 state.pdfFlipInstance.destroy();
@@ -2764,6 +2784,9 @@
     }
 
     function renderPdfBook(book, pageTarget = 1) {
+        const id = ++pdfRenderId;
+        const current = () => readerSessionActive && id === pdfRenderId &&
+            state.activeView === 'reader' && state.currentBook === book;
         state.isPdfMode = true;
         applySettings();
         const viewport = document.getElementById('reader-viewport');
@@ -2789,8 +2812,9 @@
         if (!window.PageFlipOpen) {
             container.innerHTML = '<div style="padding: 40px; text-align: center; color: var(--r-text);">正在加载 PDF 3D 翻页组件…</div>';
             ensurePageFlipOpen().then(
-                () => renderPdfBook(book, pageTarget),
+                () => { if (current()) renderPdfBook(book, pageTarget); },
                 () => {
+                    if (!current()) return;
                     container.innerHTML = '<div style="padding: 40px; text-align: center; color: var(--r-text);">PDF 3D 翻页组件加载失败，请刷新页面重试。</div>';
                 }
             );
@@ -2808,16 +2832,18 @@
         let pdfSource = book.pdfUrl;
         if (!pdfSource && !book.pdfData && book._lazyPdf && typeof bookDb !== 'undefined' && bookDb) {
             container.innerHTML = '<div style="padding: 60px 20px; text-align: center; color: var(--r-text);"><div style="font-size: 32px; margin-bottom: 16px;">⏳</div><div style="font-size: 16px; font-weight: 500;">正在从本机离线数据库加载 PDF 文档…</div><div style="font-size: 13px; opacity: 0.7; margin-top: 8px;">仅在打开当前 PDF 时按需读取</div></div>';
-            if (!book._loadingPdf) {
-                book._loadingPdf = true;
-                ensurePdfLoaded(book).finally(() => {
-                    book._loadingPdf = false;
-                    if (!readerSessionActive || state.activeView !== 'reader' || state.currentBookId !== book.id) return;
-                    renderPdfBook(book, pageTarget);
+            ensurePdfLoaded(book).then(data => {
+                if (!current()) return;
+                book.pdfData = data;
+                renderPdfBook(book, pageTarget);
+            }, () => {
+                if (current()) showReadRetry(container, '暂时未能读取 PDF，原文件未修改。', () => {
+                    if (current()) renderPdfBook(book, pageTarget);
                 });
-            }
+            });
             return;
         }
+        if (!pdfSource && book.pdfData && book._blobUrl) pdfSource = book._blobUrl;
         if (!pdfSource && book.pdfData) {
             try {
                 const blob = new Blob([book.pdfData], { type: 'application/pdf' });
@@ -2850,6 +2876,7 @@
                 enableTouch: true,
                 toolbar: true,
                 onReady: () => {
+                    if (!current()) return;
                     if (state.pdfFlipInstance) {
                         const total = state.pdfFlipInstance.totalPages || 1;
                         state.totalPages = total;
@@ -2873,6 +2900,7 @@
                     }
                 },
                 onPageChange: (pageNum) => {
+                    if (!current()) return;
                     state.currentPage = pageNum;
                     if (state.pdfFlipInstance) {
                         state.totalPages = state.pdfFlipInstance.totalPages || state.totalPages;
@@ -2890,6 +2918,7 @@
                     saveProgress();
                 },
                 onError: (err) => {
+                    if (!current()) return;
                     console.error('PageFlipOpen error:', err);
                     showToast('PDF 解析异常: ' + (err.message || '文件损坏'));
                 }
@@ -2922,6 +2951,10 @@
     }
 
     function renderChapter(chapterIndex, pageTarget = 1) {
+        const renderId = ++chapterRenderId;
+        const stage = document.getElementById('reader-stage');
+        stage?.classList.remove('waiting-for-chapter');
+        state.scrollState.isAppending = false;
         const book = state.currentBook;
         if (!book) return;
 
@@ -2948,18 +2981,24 @@
         }
 
         if (chapter._lazy && !Array.isArray(chapter.content) && typeof bookDb !== 'undefined' && bookDb) {
+            destroyOpenPageFlip();
+            if (state.isPdfMode) destroyPdfBook();
+            stage?.classList.add('waiting-for-chapter');
+            const viewport = document.getElementById('reader-viewport');
+            if (viewport) { viewport.hidden = false; viewport.scrollTop = 0; }
             const content = document.getElementById('reader-content');
             if (content) {
                 content.innerHTML = `<div style="padding: 60px 20px; text-align: center; color: var(--r-text); opacity: 0.75;">正在加载「${escapeHtml(chapter.title)}」…</div>`;
             }
-            if (book._loadingChapter !== chapterIndex) {
-                book._loadingChapter = chapterIndex;
-                ensureChapterLoaded(book, chapterIndex).finally(() => {
-                    if (book._loadingChapter === chapterIndex) delete book._loadingChapter;
-                    if (!readerSessionActive || state.activeView !== 'reader' || state.currentBookId !== book.id || state.currentChapterIndex !== chapterIndex) return;
-                    renderChapter(chapterIndex, pageTarget);
+            const current = () => readerSessionActive && renderId === chapterRenderId &&
+                state.activeView === 'reader' && state.currentBook === book && state.currentChapterIndex === chapterIndex;
+            ensureChapterLoaded(book, chapterIndex).then(() => {
+                if (current()) renderChapter(chapterIndex, pageTarget);
+            }, () => {
+                if (current()) showReadRetry(content, '本章暂时无法读取，原书未修改。', () => {
+                    if (current()) renderChapter(chapterIndex, pageTarget);
                 });
-            }
+            });
             return;
         }
         prefetchNextChapter(book, chapterIndex + 1);
@@ -4534,9 +4573,7 @@
         let customBooks = legacy ? legacy.books : [];
         // 1. 优先从 IndexedDB v2 导出完整书籍正文与 PDF；无 v2 实例时回退旧 custom_books
         if (!legacy && typeof bookDb !== 'undefined' && bookDb) {
-            try {
-                customBooks = await bookDb.exportAllBooks();
-            } catch (_) {}
+            customBooks = await bookDb.exportAllBooks();
         } else if (!legacy && dbInstance) {
             try {
                 customBooks = await new Promise((resolve) => {
@@ -4561,9 +4598,10 @@
         const hasFullBody = book => Boolean(
             book?.format === 'pdf'
                 ? book.pdfData?.byteLength
-                : (!book?._lazyBody && Array.isArray(book?.chapters) && book.chapters.some(ch => Array.isArray(ch?.content) && !ch._lazy))
+                : (Array.isArray(book?.chapters) && book.chapters.length && book.chapters.every(ch =>
+                    !ch?._lazy && (Array.isArray(ch?.content) || typeof ch?.content === 'string')))
         );
-        for (const book of [...mirrorBooks, ...customBooks, ...openBooks]) {
+        for (const book of [...mirrorBooks, ...openBooks, ...customBooks]) {
             if (!book?.id || Object.hasOwn(BUILTIN_BOOKS, book.id)) continue;
             const existing = booksById.get(book.id);
             if (existing && hasFullBody(existing) && !hasFullBody(book)) continue;
@@ -4575,7 +4613,8 @@
         // 4. 对自定义书籍列表进行安全克隆与序列化增强，支持 PDF 二进制 ArrayBuffer 跨机导出
         const safeCustomBooks = (customBooks || []).map(book => {
             if (!book) return null;
-            const clone = Object.assign({}, book);
+            if (book.format !== 'pdf' && !hasFullBody(book)) throw new Error('书架包含未完整读取的章节，请重试。');
+            const clone = Object.fromEntries(Object.entries(book).filter(([key]) => !key.startsWith('_')));
             if (clone.pdfData && typeof clone.pdfData === 'object' && clone.pdfData.byteLength) {
                 try {
                     let binary = '';
@@ -4841,6 +4880,7 @@
                         }
                         if (!Array.isArray(book.chapters)) book.chapters = [{ title: book.title, page: 1 }];
                     }
+                    if (!readerSessionActive) return;
                     const saved = await saveOnlineBook(labelShelfEdition(book));
                     if (saved) restoredCount++;
                     else failedCount++;
@@ -5027,6 +5067,7 @@
                     }
                     finalizeImportedBook(parsed.book);
                 }).catch(() => {
+                    if (!readerSessionActive) { finishImport(); return; }
                     const text = decodeBookText(buffer);
                     if (!text || !text.trim()) {
                         finishImport();
@@ -5628,7 +5669,7 @@
 
         if (stage && viewport && content) {
             const gestureEnabled = () => {
-                if (isFlipping) return false;
+                if (isFlipping || stage.classList.contains('waiting-for-chapter')) return false;
                 if (state.openPageFlipInstance) return false;
                 if (state.highlightMode) return false; // 划线模式沿用原生文字选择，暂不介入
                 return true;
@@ -5780,7 +5821,9 @@
                         const activeBook = state.currentBook;
                         const nextIdx = state.scrollState.maxLoadedChapter + 1;
                         const nextCh = activeBook.chapters[nextIdx];
+                        const appendId = chapterRenderId;
                         const appendNextChapter = () => {
+                            if (appendId !== chapterRenderId || !readerSessionActive || state.activeView !== 'reader') return;
                             const contentEl = document.getElementById('reader-content');
                             if (nextCh && contentEl && state.currentBook === activeBook && state.settings.mode === 'scroll') {
                                 const divider = document.createElement('div');
@@ -5818,7 +5861,11 @@
                             state.scrollState.isAppending = false;
                         };
                         if (nextCh && nextCh._lazy && !Array.isArray(nextCh.content) && typeof bookDb !== 'undefined' && bookDb) {
-                            ensureChapterLoaded(activeBook, nextIdx).finally(appendNextChapter);
+                            ensureChapterLoaded(activeBook, nextIdx).then(appendNextChapter, () => {
+                                if (appendId !== chapterRenderId || !readerSessionActive || state.currentBook !== activeBook) return;
+                                state.scrollState.isAppending = false;
+                                showToast('下一章暂时无法读取，请稍后重试或从目录打开。');
+                            });
                         } else {
                             appendNextChapter();
                         }
@@ -5871,7 +5918,7 @@
         // 键盘按键翻页支持
         document.addEventListener('keydown', (e) => {
             if (document.querySelector('dialog[open]')) return;
-            if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+            if (e.target.closest?.('input, textarea, select, button, [contenteditable="true"]')) return;
 
             // 手机硬件音量键翻页（用户在设置抽屉中主动开启）
             if (state.settings.volumeKeyEnabled) {

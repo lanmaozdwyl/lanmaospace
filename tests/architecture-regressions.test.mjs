@@ -213,3 +213,51 @@ test('D03 弱网组合回退：/rest 与 /storage 超时自动切 /sbproxy 拉�
     assert.equal(downloaded.arrayBuffer.byteLength, 4);
     assert.deepEqual(seen, [`${SITE_ORIGIN}/sbproxy/storage/v1/object/ambient-tracks/u1/rain.mp3`], '冷却期内音频下载免等待直走 /sbproxy');
 });
+
+test('切号和注销期间返回的旧会话不会交给正在等待的任何页面', async () => {
+    for (const logout of [true, false]) {
+        const win = {location: {origin: 'https://app.invalid'}, __lanmaoAvatarCache: {userId: 'a'}};
+        win.top = win;
+        let finish, auth;
+        let reads = 0;
+        const session = id => ({data: {session: {user: {id}}}, error: null});
+        const client = {auth: {
+            onAuthStateChange(handler) { auth = handler; },
+            getSession() {
+                reads++;
+                if (reads > 1) return Promise.resolve(session('b'));
+                return new Promise(resolve => { finish = resolve; });
+            },
+        }};
+        const first = getCachedSession({client, win});
+        const second = getCachedSession({client, win});
+        auth('INITIAL_SESSION', {user: {id: 'a'}});
+        auth(logout ? 'SIGNED_OUT' : 'SIGNED_IN', logout ? null : {user: {id: 'b'}});
+        finish(session('a'));
+        for (const result of await Promise.all([first, second])) {
+            assert.equal(result.data.session?.user?.id, logout ? undefined : 'b');
+        }
+        assert.equal(reads, logout ? 1 : 2);
+        assert.equal(win.__lanmaoAvatarCache, undefined);
+    }
+});
+
+test('子框架与顶层 Map 构造器不同，刷新令牌保留曲库，退出时清空', async () => {
+    const {runInNewContext} = await import('node:vm');
+    const win = {location: {origin: 'https://app.invalid'}, __lanmaoCacheRegistry: runInNewContext('new Map()')};
+    win.top = win;
+    const child = {location: win.location, top: win};
+    const hub = createAccountCacheHub('audio', {win: child});
+    let auth;
+    const user = {id: 'user1'};
+    const client = {auth: {
+        onAuthStateChange(handler) { auth = handler; },
+        async getSession() { return {data: {session: {user}}, error: null}; },
+    }};
+    await getCachedSession({client, win: child});
+    hub.setSnapshot(user.id, hub.ensureUser(user.id), {userId: user.id, tracks: [1]});
+    auth('TOKEN_REFRESHED', {user});
+    assert.deepEqual(hub.getSnapshot(user.id).tracks, [1]);
+    auth('SIGNED_OUT', null);
+    assert.equal(hub.getSnapshot(user.id), null);
+});

@@ -4108,3 +4108,30 @@ body.reader-body[data-reader-ready] > #reader-session-status { display: none; }
   }
 }
 
+.reader-load-error {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  padding: 40px 20px;
+  text-align: center;
+  color: var(--r-text);
+}
+.reader-load-error button {
+  min-height: 44px;
+  padding: 0 20px;
+  border: 1px solid currentColor;
+  border-radius: 24px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+/* 读取失败时，翻页热区和上一章的横向偏移不能挡住“重新读取”。 */
+.reader-stage.waiting-for-chapter .reader-touch-zones { pointer-events: none; }
+.reader-stage.waiting-for-chapter .reader-content {
+  transform: none !important;
+  column-count: 1 !important;
+  column-width: auto !important;
+}
+.reader-load-error p { text-indent: 0; }
