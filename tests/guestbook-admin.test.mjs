@@ -26,6 +26,26 @@ test('店主读取待审核列表，用户内容以纯文本显示并支持审�
  await list.children[0].children[2].listeners.click();assert.equal(f.calls[1].name,'owner_guestbook_review');assert.equal(f.calls[1].args.p_expected,false);assert.equal(f.calls[1].args.p_approved,true);
 });
 test('退出登录移除审核内容，忽略尚未返回的列表',async()=>{const f=await fixture('owner',true);const panel=f.host.afterItem;f.signout();f.resolve();await new Promise(resolve=>setImmediate(resolve));assert(panel.removed);assert.equal(panel.children[4].children.length,0);});
+test('店主进入审核面板时自动检查数据库版本并在落后时展示提醒',async()=>{
+ const host=new El('host'),calls=[];
+ const client={
+  auth:{getUser:async()=>({data:{user:{id:'owner'}}}),onAuthStateChange:()=>{}},
+  rpc:async(name,args)=>{
+   calls.push({name,args});
+   if(name==='lanmao_schema_status')return {data:{ok:false,schema_version:'2026-11-01.0',missing:['table:public.guestbook_likes']},error:null};
+   return {data:[]};
+  }
+ };
+ const source=readFileSync(new URL('../guestbook-admin.js',import.meta.url),'utf8').replace(/^import .*;\r?\n/m,'');
+ const ctx=vm.createContext({document:{getElementById:()=>host,createElement:tag=>new El(tag),dispatchEvent(){}},window:{LANMAO_MEMO_CONFIG:{ownerUid:'owner'},confirm:()=>true},getSupabase:async()=>client,console,setTimeout:fn=>{fn();return {unref(){}};},Date,Event});
+ await vm.runInContext(`(async()=>{${source}\n})()`,ctx);
+ await new Promise(resolve=>setImmediate(resolve));
+ await new Promise(resolve=>setImmediate(resolve));
+ assert(calls.some(c=>c.name==='lanmao_schema_status'),'店主识别成功后必须真正触发 lanmao_schema_status 检查');
+ const notice=host.afterItem.children.at(-1);
+ assert.equal(notice.hidden,false,'数据库版本落后时应展示提醒节点');
+ assert.match(notice.textContent,/数据库版本未与站点同步/);
+});
 
 test('首页留言板：实时字数计数器（0/2000）、快捷打卡胶囊、草稿自动暂存恢复与失败一键重试', () => {
     const guestbookJs = readFileSync(new URL('../guestbook.js', import.meta.url), 'utf8');

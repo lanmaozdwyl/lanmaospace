@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {createHash} from 'node:crypto';
 import {AMBIENT_SOUNDS, AmbientPlayer, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from '../lib/ambient.mjs';
+import {attachAmbientCloudPanel} from '../lib/ambient-cloud-ui.mjs';
 const tick=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
 function fixture(o={}){
  const nodes=[],tasks=new Map();let n=0,fetches=0;
@@ -45,6 +46,7 @@ function uiFixture(o = {}){
  const code=fs.readFileSync(new URL('../ambient.js',import.meta.url),'utf8').replace(/^import .*;\s*/gm,'');
  vm.runInNewContext(code,{attachMixer:()=>null,AMBIENT_SOUNDS,AmbientPlayer:Player,LOCAL_AMBIENT_ID,document,window:{addEventListener:(k,fn)=>handlers[k]=fn},Date:{now:()=>now},setTimeout:fn=>{tasks.set(++task,fn);return task;},clearTimeout:id=>tasks.delete(id),localStorage,
   createAmbientCloudStore: o.cloudStore || (() => ({load: async () => ({signedIn: false, ready: true, tracks: [], quota: null}), subscribeAuth: async () => () => {}, clearCache: async () => {}})),
+  attachAmbientCloudPanel,
   formatBytes: b => `${b} B`,
   readAmbientPreferences: () => readAmbientPreferences(localStorage),
   saveAmbientSound: id => saveAmbientSound(id, localStorage),

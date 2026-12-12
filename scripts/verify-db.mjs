@@ -78,18 +78,36 @@ export async function verifyDatabaseSchema({url, anonKey, fetchImpl = fetch, exp
 
     const version = String(payload?.schema_version || '');
     const missing = Array.isArray(payload?.missing) ? payload.missing : [];
-    const ok = Boolean(payload?.ok) && version === expectedVersion && missing.length === 0;
+    const modules = payload?.modules && typeof payload.modules === 'object' ? payload.modules : null;
+    const failedModules = modules
+        ? ['memo', 'space', 'guestbook', 'ambient', 'storage'].filter(name => modules[name] !== true)
+        : ['modules_missing'];
+    const tablesExpected = Number(payload?.tables_expected) || 0;
+    const tablesPresent = Number(payload?.tables_present) || 0;
+    const rpcsExpected = Number(payload?.rpcs_expected) || 0;
+    const rpcsPresent = Number(payload?.rpcs_present) || 0;
+    const countsOk = tablesExpected > 0 && tablesPresent === tablesExpected
+        && rpcsExpected > 0 && rpcsPresent === rpcsExpected;
+    const ok = Boolean(payload?.ok)
+        && version === expectedVersion
+        && missing.length === 0
+        && failedModules.length === 0
+        && countsOk;
     if (!ok) {
+        const reasons = [];
+        if (version !== expectedVersion) reasons.push(`版本落后（线上 ${version || '未知'}，期望 ${expectedVersion}）`);
+        if (missing.length) reasons.push(`缺失项：${missing.join(', ')}`);
+        if (failedModules.length) reasons.push(`未通过模块：${failedModules.join(', ')}`);
+        if (!countsOk) reasons.push(`数量不匹配（表 ${tablesPresent}/${tablesExpected}，接口 ${rpcsPresent}/${rpcsExpected}）`);
         return {
             status: 'stale',
             ok: false,
             version,
             expectedVersion,
             missing,
+            failedModules,
             payload,
-            message: version !== expectedVersion
-                ? `数据库版本落后（线上 ${version || '未知'}，期望 ${expectedVersion}）`
-                : `数据库存在缺失项：${missing.join(', ')}`,
+            message: `数据库检查未通过：${reasons.join('；')}`,
         };
     }
 

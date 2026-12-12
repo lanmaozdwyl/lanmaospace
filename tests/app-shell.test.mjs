@@ -12,6 +12,7 @@ import {
 import {ReaderScene} from '../lib/reader-scene.mjs';
 import {AMBIENT_SOUNDS, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from '../lib/ambient.mjs';
 import {sceneNames, sceneLayers} from '../lib/ambient-scenes.mjs';
+import {attachAmbientCloudPanel} from '../lib/ambient-cloud-ui.mjs';
 
 const tick = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 
@@ -511,6 +512,7 @@ test('子框架内 ambient.js 与 reader-audio.js 自动代理至顶层唯一伴
         document: {getElementById: rEl, createElement: rEl},
         window: {top: topWindow, location: {origin: 'https://lanmaospace.pages.dev'}, addEventListener: (k, f) => readerEvents[k] = f},
         createAmbientCloudStore: () => ({load: async () => ({signedIn: false, ready: true, tracks: [], quota: null}), subscribeAuth: async () => () => {}, clearCache: async () => {}}),
+        attachAmbientCloudPanel,
         formatBytes: b => `${b} B`,
         readAmbientPreferences: () => readAmbientPreferences({getItem: k => readerStorage.get(k) ?? null}),
         saveAmbientSound: id => saveAmbientSound(id, {setItem: (k, v) => readerStorage.set(k, v)}),
@@ -565,6 +567,7 @@ test('子框架内 ambient.js 与 reader-audio.js 自动代理至顶层唯一伴
         window: {top: topWindow, location: {origin: 'https://lanmaospace.pages.dev'}, addEventListener: (k, fn) => studyEvents[k] = fn},
         localStorage: {getItem: () => null, setItem() {}, removeItem() {}},
         createAmbientCloudStore: () => ({load: async () => ({signedIn: false, ready: true, tracks: [], quota: null}), subscribeAuth: async () => () => {}, clearCache: async () => {}}),
+        attachAmbientCloudPanel,
         formatBytes: b => `${b} B`,
         readAmbientPreferences: () => ({sound: 'stream', volume: 40}),
         saveAmbientSound() {},

@@ -679,15 +679,173 @@ test('同源保活外壳共享云曲库加载请求与变更同步，避免首�
         fakeTop.top = fakeTop;
         globalThis.window = fakeTop;
 
-        const homeStore = createAmbientCloudStore({getClient: async () => mock.client, cache: makeMemoryCache(), storage: null});
-        // Explicitly test shared hub mode when only default dependencies are used? Wait: above passes getClient.
-        // Verify shared hub directly via window.__lanmaoAmbientCloudHub by testing concurrent load on one store and hub propagation:
-        const [a, b] = await Promise.all([homeStore.load(), homeStore.load()]);
+        const homeStore = createAmbientCloudStore({getClient: async () => mock.client, cache: makeMemoryCache(), storage: null, sharedHub: true});
+        const readerStore = createAmbientCloudStore({getClient: async () => mock.client, cache: makeMemoryCache(), storage: null, sharedHub: true});
+        const events = [];
+        const unsub = readerStore.subscribeChange(ev => events.push(ev));
+
+        // 1. 宿主与预热阅读器同时 load，合并为 1 次查询
+        const [a, b] = await Promise.all([homeStore.load(), readerStore.load()]);
         assert.equal(a.tracks.length, 1);
         assert.equal(b.tracks.length, 1);
-        assert.equal(listCalls, 1, '同一 store 并发 load 应合并为 1 次查询');
+        assert.equal(listCalls, 1, '同源保活外壳跨页面并发 load 应合并为 1 次查询');
         assert.equal(quotaCalls, 1, '正常无待清理时只查 1 次配额 RPC');
+
+        // 2. 近期再次 load 直接命中共享缓存（0 新增查询）
+        const cached = await readerStore.load();
+        assert.equal(cached.tracks.length, 1);
+        assert.equal(listCalls, 1);
+
+        // 3. 宿主上传新曲目后，预热子页收到变更通知并保持同步
+        const f = {name: '跨页同步.mp3', type: 'audio/mpeg', size: 128, async arrayBuffer() { return new ArrayBuffer(128); }};
+        const created = await homeStore.upload(f, a.tracks, a.quota);
+        assert.ok(events.some(ev => ev.type === 'upload' && ev.track?.id === created.id));
+        const synced = await readerStore.load();
+        assert.equal(synced.tracks.length, 2);
+        unsub();
     } finally {
         globalThis.window = savedWindow;
     }
+});
+
+test('跨账号切换隔离共享缓存，过期在途请求不会污染新账号数据', async () => {
+    const savedWindow = globalThis.window;
+    let activeUser = GUEST_UID;
+    let releaseGuestLoad;
+    const guestTracks = [{id: 'guest-t1', user_id: GUEST_UID, title: '访客曲目', file_path: `${GUEST_UID}/g1.mp3`, size_bytes: 512}];
+    const ownerTracks = [{id: 'owner-t1', user_id: OWNER_UID, title: '店主曲目', file_path: `${OWNER_UID}/o1.mp3`, size_bytes: 1024}];
+
+    const client = {
+        auth: {
+            async getSession() { return {data: {session: activeUser ? {user: {id: activeUser}} : null}, error: null}; },
+            onAuthStateChange() { return {data: {subscription: {unsubscribe() {}}}}; },
+        },
+        async rpc(name) {
+            if (name === 'ambient_track_quota') {
+                return {data: [{is_owner: activeUser === OWNER_UID, max_tracks: activeUser === OWNER_UID ? 50 : 10, max_file_bytes: 20971520, max_total_bytes: 104857600, used_tracks: 1, used_bytes: 512, pending_deletions: 0, pending_bytes: 0}], error: null};
+            }
+            return {data: null, error: {code: '42883'}};
+        },
+        from(table) {
+            if (table === 'user_ambient_tracks') {
+                let uid = null;
+                return {
+                    select() { return this; },
+                    eq(c, v) { if (c === 'user_id') uid = v; return this; },
+                    async order() {
+                        if (uid === GUEST_UID && !releaseGuestLoad) {
+                            await new Promise(resolve => { releaseGuestLoad = resolve; });
+                        }
+                        return {data: uid === OWNER_UID ? ownerTracks : guestTracks, error: null};
+                    },
+                };
+            }
+            return {
+                select() { return {eq() { return this; }, async order() { return {data: [], error: null}; }}; },
+            };
+        },
+    };
+
+    try {
+        const fakeTop = {location: {origin: 'https://lanmaospace.pages.dev'}, LANMAO_MEMO_CONFIG: {ownerUid: OWNER_UID}};
+        fakeTop.top = fakeTop;
+        globalThis.window = fakeTop;
+
+        const storeA = createAmbientCloudStore({getClient: async () => client, cache: makeMemoryCache(), storage: null, sharedHub: true});
+        const storeB = createAmbientCloudStore({getClient: async () => client, cache: makeMemoryCache(), storage: null, sharedHub: true});
+
+        // 访客 A 发起在途请求期间，账号切换为店主 B
+        const guestPending = storeA.load();
+        await new Promise(r => setImmediate(r));
+        activeUser = OWNER_UID;
+        const ownerRes = await storeB.load();
+        assert.equal(ownerRes.userId, OWNER_UID);
+        assert.equal(ownerRes.tracks[0].id, 'owner-t1', '切号后绝不能复用上一账号的在途请求或缓存');
+
+        // 访客 A 过期请求此刻才返回，绝不能覆盖店主 B 的共享缓存
+        releaseGuestLoad();
+        await guestPending;
+        const ownerAgain = await storeB.load();
+        assert.equal(ownerAgain.userId, OWNER_UID);
+        assert.equal(ownerAgain.tracks[0].id, 'owner-t1', '过期请求不得污染新账号的缓存');
+    } finally {
+        globalThis.window = savedWindow;
+    }
+});
+
+test('无法确认曲目引用状态时严禁删除存储文件，且弱网删队查询失败不虚报待清理数量', async () => {
+    const activePath = `${GUEST_UID}/precious.mp3`;
+    const mock = makeSupabaseMock({
+        userId: GUEST_UID,
+        initialRows: [{id: 't-keep', user_id: GUEST_UID, title: '重要音频', file_path: activePath, size_bytes: 2048}],
+        initialDeletions: [{id: 'd-1', user_id: GUEST_UID, file_path: activePath, size_bytes: 2048}],
+    });
+    mock.storageObjects.set(activePath, new ArrayBuffer(2048));
+
+    // 1. 模拟查询 user_ambient_tracks 返回 schema/缓存异常 -> 必须禁止删除 Storage 文件
+    const origFrom = mock.client.from;
+    let failTrackCheck = true;
+    let failDeletionSelect = false;
+    mock.client.from = table => {
+        if (table === 'user_ambient_tracks' && failTrackCheck) {
+            return {
+                select() { return {eq() { return this; }, async order() { return {data: null, error: {code: 'PGRST205', message: 'table temporarily unavailable'}}; }}; },
+            };
+        }
+        if (table === 'ambient_track_deletions' && failDeletionSelect) {
+            return {
+                select() { return {eq() { return this; }, async order() { return {data: null, error: new TypeError('Failed to fetch')}; }}; },
+            };
+        }
+        return origFrom(table);
+    };
+
+    const store = createAmbientCloudStore({getClient: async () => mock.client, ownerUid: OWNER_UID, cache: makeMemoryCache()});
+    const blocked = await store.drainPendingDeletions();
+    assert.equal(blocked.ok, false);
+    assert.equal(mock.removeCalls, 0, '无法确认引用状态时绝不能调用 storage.remove');
+    assert.equal(mock.storageObjects.has(activePath), true);
+
+    // 2. 弱网无法查询 ambient_track_deletions 时标记 unknown 且不虚构 remaining=1
+    failTrackCheck = false;
+    failDeletionSelect = true;
+    const unknownRes = await store.drainPendingDeletions();
+    assert.equal(unknownRes.ok, false);
+    assert.equal(unknownRes.unknown, true);
+    assert.equal(unknownRes.remaining, 0, '弱网未知态下不能把待清理数量虚构为 1');
+});
+
+test('满容量下重试已开始(started)的上传，保留未确认日志并交由服务端裁决不误删记录', async () => {
+    const {mock, open, entries, file} = retryFixture();
+    let firstAttempt = true;
+    const origStorageFrom = mock.client.storage.from.bind(mock.client.storage);
+    mock.client.storage.from = bucket => {
+        const api = origStorageFrom(bucket);
+        return {
+            ...api,
+            async upload(path, f, opts) {
+                if (firstAttempt) {
+                    firstAttempt = false;
+                    // 模拟文件其实已落盘到 Storage，但网络回包丢失
+                    mock.storageObjects.set(path, await f.arrayBuffer());
+                    throw new TypeError('Failed to fetch');
+                }
+                if (mock.storageObjects.has(path)) {
+                    return {data: null, error: {statusCode: '409', message: 'The resource already exists'}};
+                }
+                return api.upload(path, f, opts);
+            },
+        };
+    };
+
+    const f = file();
+    await assert.rejects(() => open().upload(f, [], {maxTracks: 1, maxFileBytes: 1024, maxTotalBytes: 32}), err => Boolean(err.retryableUpload));
+    assert.equal(entries.size, 1);
+
+    // 刷新后，由于 Storage 已计入这 32 B，服务端配额显示 usedBytes=32/32（已满额），此时重试必须成功且不清除日志导致孤儿文件
+    const fullQuota = {maxTracks: 1, maxFileBytes: 1024, maxTotalBytes: 32, usedBytes: 32};
+    const recovered = await open().upload(f, [], fullQuota);
+    assert.ok(recovered.id);
+    assert.equal(entries.size, 0);
+    assert.equal(mock.rows.length, 1);
 });

@@ -38,6 +38,8 @@ test('supabase/*.sql 中定义的所有表、函数与触发器均已纳入 sche
         assert.ok(schemaVersionSql.includes(`'${trg}:`), `schema-version.sql 漏掉了触发器 ${trg}`);
     }
     assert.ok(schemaVersionSql.includes(`'${EXPECTED_SCHEMA_VERSION}'`), 'schema-version.sql 与 verify-db.mjs 版本号必须一致');
+    const adminJs = readFileSync(join(root, 'guestbook-admin.js'), 'utf8');
+    assert.ok(adminJs.includes(`'${EXPECTED_SCHEMA_VERSION}'`), 'guestbook-admin.js 与 verify-db.mjs 版本号必须一致');
 });
 
 test('verifyDatabaseSchema 准确识别版本一致、版本落后、缺项、未部署与网络失败', async () => {
@@ -45,22 +47,46 @@ test('verifyDatabaseSchema 准确识别版本一致、版本落后、缺项、�
     const {url, anonKey} = parseMemoConfig(configText);
     assert.ok(url.startsWith('https://') && anonKey.length >= 20);
 
+    let capturedHeaders = null;
     const okRes = await verifyDatabaseSchema({
+        url,
+        anonKey,
+        fetchImpl: async (_u, opts) => {
+            capturedHeaders = opts?.headers;
+            return new Response(JSON.stringify({
+                schema_version: EXPECTED_SCHEMA_VERSION,
+                ok: true,
+                tables_expected: 13,
+                tables_present: 13,
+                rpcs_expected: 17,
+                rpcs_present: 17,
+                modules: {memo: true, space: true, guestbook: true, ambient: true, storage: true},
+                missing: [],
+            }), {status: 200});
+        },
+    });
+    assert.equal(okRes.status, 'ok');
+    assert.equal(okRes.ok, true);
+    assert.equal(capturedHeaders?.['Accept-Profile'], 'public');
+    assert.equal(capturedHeaders?.['Content-Profile'], 'public');
+
+    const badModulesRes = await verifyDatabaseSchema({
         url,
         anonKey,
         fetchImpl: async () => new Response(JSON.stringify({
             schema_version: EXPECTED_SCHEMA_VERSION,
             ok: true,
             tables_expected: 13,
-            tables_present: 13,
+            tables_present: 12,
             rpcs_expected: 17,
             rpcs_present: 17,
-            modules: {memo: true, space: true, guestbook: true, ambient: true, storage: true},
+            modules: {memo: true, space: true, guestbook: false, ambient: true, storage: true},
             missing: [],
         }), {status: 200}),
     });
-    assert.equal(okRes.status, 'ok');
-    assert.equal(okRes.ok, true);
+    assert.equal(badModulesRes.status, 'stale');
+    assert.equal(badModulesRes.ok, false);
+    assert.match(badModulesRes.message, /guestbook/);
 
     const staleRes = await verifyDatabaseSchema({
         url,

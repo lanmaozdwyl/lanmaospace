@@ -1,5 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';import {AMBIENT_SOUNDS, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from '../lib/ambient.mjs';
 import {sceneNames,sceneLayers} from '../lib/ambient-scenes.mjs';
+import {attachAmbientCloudPanel} from '../lib/ambient-cloud-ui.mjs';
 function fixture(preferences = new Map()){const map=new Map(),calls=[],events={};let config;
 function el(id){if(!map.has(id))map.set(id,{id,value:'',textContent:'',open:false,hidden:false,disabled:false,dataset:{},events:{},attrs:{},children:[],append(...x){this.children.push(...x);if(id==='reader-audio-select'&&!this.value)this.value=x[0].value;},replaceChildren(...x){this.children=[...x];},querySelectorAll(){return [];},addEventListener(k,f){this.events[k]=f;},setAttribute(k,v){this.attrs[k]=v;},showModal(){this.open=true;},close(){this.open=false;this.events.close?.();},focus(){this.focused=true;}});return map.get(id);}
 class Player{constructor(c){config=c;this.state='paused';this.localName='';this.hasLocal=false;this.activeCloudId=null;}play(id){calls.push(['play',id]);this.current=id;this.state='playing';config.onState({id,state:'playing',title:id===LOCAL_AMBIENT_ID?(this.localName||'本地音频'):undefined,cloudId:this.activeCloudId});}playFile(file){calls.push(['playFile',file.name]);this.current=LOCAL_AMBIENT_ID;this.localName=file.name.replace(/\.[^.]+$/,'');this.hasLocal=true;this.activeCloudId=null;this.state='playing';config.onState({id:LOCAL_AMBIENT_ID,state:'playing',title:this.localName,cloudId:null});}clearLocal(){calls.push(['clearLocal']);this.localName='';this.hasLocal=false;this.activeCloudId=null;this.current='stream';this.state='paused';config.onState({id:'stream',state:'paused',message:'已移除本地音频',cloudId:null});}pause(){calls.push(['pause']);this.state='paused';config.onState({id:this.current||'stream',state:'paused',cloudId:this.activeCloudId});}setVolume(v){calls.push(['volume',v]);}dispose(){calls.push(['dispose']);}}
@@ -7,6 +8,7 @@ const storage = {getItem: key => preferences.get(key) ?? null, setItem: (key, va
 const code=fs.readFileSync(new URL('../reader-audio.js',import.meta.url),'utf8').replace(/^import .*;\s*/gm,'');
 vm.runInNewContext(code,{installViewport(){},AMBIENT_SOUNDS,LOCAL_AMBIENT_ID,ReaderScene:Player,sceneNames,sceneLayers,document:{getElementById:el,createElement:el},window:{addEventListener:(k,f)=>events[k]=f},
 createAmbientCloudStore: () => ({load: async () => ({signedIn: false, ready: true, tracks: [], quota: null}), subscribeAuth: async () => () => {}, clearCache: async () => {}}),
+attachAmbientCloudPanel,
 formatBytes: b => `${b} B`,
 readAmbientPreferences: () => readAmbientPreferences(storage), saveAmbientSound: id => saveAmbientSound(id, storage),
 saveAmbientVolume: volume => saveAmbientVolume(volume, storage), normalizeAmbientVolume});
@@ -116,6 +118,7 @@ test('阅读器云端曲库遇到网络异常时保留登录态并展示重试�
             subscribeAuth: async () => () => {},
             clearCache: async () => {},
         }),
+        attachAmbientCloudPanel,
         formatBytes: b => `${b} B`,
         readAmbientPreferences: () => ({sound: 'stream', volume: 40}),
         saveAmbientSound() {},
