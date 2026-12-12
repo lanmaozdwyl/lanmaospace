@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 
 const worker = (await import('../_worker.js')).default;
 const UPSTREAM = 'https://kyhhzaftsyakibdisiqj.supabase.co';
-const SITE = 'https://lanmaospace.pages.dev';
+const SITE = 'https://lanmaospace-app.pages.dev';
 
 let upstreamCalls = [];
 const realFetch = globalThis.fetch;

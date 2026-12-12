@@ -8,7 +8,7 @@ import {parseMemoConfig, verifyDatabaseSchema} from './verify-db.mjs';
 import {readBuildManifest} from './sync-android-web.mjs';
 import {mapLimited, readProbe} from './release-probe.mjs';
 
-const defaultSite = 'https://lanmaospace.pages.dev';
+const defaultSite = 'https://lanmaospace-app.pages.dev';
 const root = new URL('../', import.meta.url);
 const localText = path => readFile(new URL(path, root), 'utf8');
 const digest = value => createHash('sha256').update(value).digest('hex');

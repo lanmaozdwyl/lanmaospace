@@ -62,14 +62,14 @@ import java.util.Locale;
 import org.json.JSONObject;
 
 public class MainActivity extends Activity {
- private static final String ORIGIN="https://lanmaospace.pages.dev";
+ private static final String ORIGIN="https://lanmaospace-app.pages.dev";
  private static final String APP_UA_TOKEN=" LanmaoAndroidApp/1.3";
  private static final int TAB_HOME=0,TAB_READER=1,TAB_STUDY=2,TAB_SPACE=3,TAB_COUNT=4;
  private static final String[] TAB_URLS={
-  "https://lanmaospace.pages.dev/",
-  "https://lanmaospace.pages.dev/reader",
-  "https://lanmaospace.pages.dev/study/",
-  "https://lanmaospace.pages.dev/space"
+  "https://lanmaospace-app.pages.dev/",
+  "https://lanmaospace-app.pages.dev/reader",
+  "https://lanmaospace-app.pages.dev/study/",
+  "https://lanmaospace-app.pages.dev/space"
  };
  private static final String[] TAB_LABELS={"首页","阅读","专注","我的"};
  private static final int[] TAB_ICONS={
@@ -150,7 +150,7 @@ public class MainActivity extends Activity {
  }
  private void note(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
  private boolean trusted(Uri u){
-  return u!=null&&"https".equals(u.getScheme())&&"lanmaospace.pages.dev".equals(u.getHost())&&(u.getPort()==-1||u.getPort()==443);
+  return u!=null&&"https".equals(u.getScheme())&&"lanmaospace-app.pages.dev".equals(u.getHost())&&(u.getPort()==-1||u.getPort()==443);
  }
  private WebView activeWebView(){
   return activeTab>=0&&activeTab<TAB_COUNT?tabViews[activeTab]:null;
@@ -575,7 +575,7 @@ public class MainActivity extends Activity {
 
   wv.setDownloadListener((url,agent,disposition,mime,length)->{
    if(url.startsWith("blob:")){
-    if(bridgeReady&&trusted(Uri.parse(wv.getUrl()==null?"":wv.getUrl()))&&url.startsWith("blob:https://lanmaospace.pages.dev/"))
+    if(bridgeReady&&trusted(Uri.parse(wv.getUrl()==null?"":wv.getUrl()))&&url.startsWith("blob:https://lanmaospace-app.pages.dev/"))
      wv.evaluateJavascript("window.LanmaoExport&&window.LanmaoExport.start("+JSONObject.quote(url)+")",null);
     else note("当前系统 WebView 不支持文件导出，请更新 WebView 或使用系统浏览器。");
    }else external(Uri.parse(url));
@@ -758,15 +758,15 @@ public class MainActivity extends Activity {
    });
    addMoreRow(list,"账号安全","改密与全设备退出",titleColor,mutedColor,dividerColor,rippleColor,true,()->{
     dialog.dismiss();
-    openInTab(TAB_SPACE,"https://lanmaospace.pages.dev/account",null,null);
+    openInTab(TAB_SPACE,"https://lanmaospace-app.pages.dev/account",null,null);
    });
    addMoreRow(list,"设置头像","预设与图片上传",titleColor,mutedColor,dividerColor,rippleColor,true,()->{
     dialog.dismiss();
-    openInTab(TAB_SPACE,"https://lanmaospace.pages.dev/profile",null,null);
+    openInTab(TAB_SPACE,"https://lanmaospace-app.pages.dev/profile",null,null);
    });
    addMoreRow(list,"店主备忘录","需要店主身份和独立口令",titleColor,mutedColor,dividerColor,rippleColor,true,()->{
     dialog.dismiss();
-    openInTab(TAB_SPACE,"https://lanmaospace.pages.dev/memo",null,null);
+    openInTab(TAB_SPACE,"https://lanmaospace-app.pages.dev/memo",null,null);
    });
 
    addMoreRow(list,dark?"切换为浅色外观":"切换为深色外观",null,titleColor,mutedColor,dividerColor,rippleColor,true,()->{

@@ -17,7 +17,7 @@ import {attachAmbientCloudPanel} from '../lib/ambient-cloud-ui.mjs';
 
 const tick = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 
-function makeFakeDOM(initialUrl = 'https://lanmaospace.pages.dev/', userAgent = 'Mozilla/5.0') {
+function makeFakeDOM(initialUrl = 'https://lanmaospace-app.pages.dev/', userAgent = 'Mozilla/5.0') {
     const windowListeners = new Map();
     const docListeners = new Map();
     const historyStack = [{state: null, url: initialUrl}];
@@ -205,7 +205,7 @@ function makeFakeDOM(initialUrl = 'https://lanmaospace.pages.dev/', userAgent = 
 }
 
 test('app-shell 路由识别与安全拦截边界准确，原生 App 壳下自动让权', () => {
-    const base = 'https://lanmaospace.pages.dev/';
+    const base = 'https://lanmaospace-app.pages.dev/';
     assert.equal(resolveShellRoute('/reader', base).publicUrl, '/reader.html');
     assert.equal(resolveShellRoute('/reader.html?book=prince#shelf', base).publicUrl, '/reader.html?book=prince#shelf');
     assert.equal(resolveShellRoute('/study/index.html#ambient', base).publicUrl, '/study/#ambient');
@@ -220,7 +220,7 @@ test('app-shell 路由识别与安全拦截边界准确，原生 App 壳下自�
 
     // 修饰键、非左键、_blank、download 不拦截
     const link = {
-        href: 'https://lanmaospace.pages.dev/reader.html',
+        href: 'https://lanmaospace-app.pages.dev/reader.html',
         target: '',
         getAttribute: k => (k === 'href' ? 'reader.html' : null),
         hasAttribute: () => false,
@@ -340,7 +340,7 @@ test('冷启动未注册切书接口时仅替换子页地址，二次加载仍�
 });
 
 test('保活外壳支持全站零销毁切换、不以 display:none 隐藏、正确响应 popstate 与原生返回/音量键', () => {
-    const dom = makeFakeDOM('https://lanmaospace.pages.dev/');
+    const dom = makeFakeDOM('https://lanmaospace-app.pages.dev/');
     let disposeCount = 0;
     let pauseCount = 0;
     let cycleCount = 0;
@@ -446,11 +446,11 @@ test('保活外壳支持全站零销毁切换、不以 display:none 隐藏、正
     // 子框架内同路由不同参数回跳（space.html?user=abc -> space.html）应走顶层外壳替换而非仅滚到页顶
     const childWinListeners = [];
     let childNavigated = null;
-    const childLoc = new URL('https://lanmaospace.pages.dev/space.html?user=abc&shell=1');
+    const childLoc = new URL('https://lanmaospace-app.pages.dev/space.html?user=abc&shell=1');
     const childDocListeners = {};
     const childWin = {
         top: {
-            location: {origin: 'https://lanmaospace.pages.dev'},
+            location: {origin: 'https://lanmaospace-app.pages.dev'},
             document: {querySelector: () => null},
             __lanmaoShellNavigate(url) { childNavigated = url; },
         },
@@ -465,7 +465,7 @@ test('保活外壳支持全站零销毁切换、不以 display:none 隐藏、正
     };
     initAppShell({window: childWin, document: childDoc});
     const ownSpaceLink = {
-        href: 'https://lanmaospace.pages.dev/space.html',
+        href: 'https://lanmaospace-app.pages.dev/space.html',
         target: '',
         getAttribute: k => (k === 'href' ? 'space.html' : null),
         hasAttribute: () => false,
@@ -523,7 +523,7 @@ test('子框架内 ambient.js 与 reader-audio.js 自动代理至顶层唯一伴
     };
 
     const topWindow = {
-        location: {origin: 'https://lanmaospace.pages.dev'},
+        location: {origin: 'https://lanmaospace-app.pages.dev'},
         __lanmaoAmbientHost: parentHost,
     };
 
@@ -556,7 +556,7 @@ test('子框架内 ambient.js 与 reader-audio.js 自动代理至顶层唯一伴
         sceneNames,
         sceneLayers,
         document: {getElementById: rEl, createElement: rEl},
-        window: {top: topWindow, location: {origin: 'https://lanmaospace.pages.dev'}, addEventListener: (k, f) => readerEvents[k] = f},
+        window: {top: topWindow, location: {origin: 'https://lanmaospace-app.pages.dev'}, addEventListener: (k, f) => readerEvents[k] = f},
         createAmbientCloudStore: () => ({load: async () => ({signedIn: false, ready: true, tracks: [], quota: null}), subscribeAuth: async () => () => {}, clearCache: async () => {}}),
         attachAmbientCloudPanel,
         formatBytes: b => `${b} B`,
@@ -610,7 +610,7 @@ test('子框架内 ambient.js 与 reader-audio.js 自动代理至顶层唯一伴
         AmbientPlayer: class { constructor() { studyLocalPlayerCreated++; } },
         LOCAL_AMBIENT_ID,
         document: {getElementById: sEl, createElement: sEl, querySelectorAll: s => s.includes('sound-card') ? studyCards : studyPills, addEventListener: (k, fn) => studyEvents[k] = fn},
-        window: {top: topWindow, location: {origin: 'https://lanmaospace.pages.dev'}, addEventListener: (k, fn) => studyEvents[k] = fn},
+        window: {top: topWindow, location: {origin: 'https://lanmaospace-app.pages.dev'}, addEventListener: (k, fn) => studyEvents[k] = fn},
         localStorage: {getItem: () => null, setItem() {}, removeItem() {}},
         createAmbientCloudStore: () => ({load: async () => ({signedIn: false, ready: true, tracks: [], quota: null}), subscribeAuth: async () => () => {}, clearCache: async () => {}}),
         attachAmbientCloudPanel,
@@ -696,7 +696,7 @@ test('预取地址必须和实际 HTML 一致。空闲、悬停与子页共享�
 });
 
 test('直接用阅读器作为入口时，切回指定书籍也要打开章节，返回和前进不重复压栈', () => {
-    const app = makeFakeDOM('https://lanmaospace.pages.dev/reader.html');
+    const app = makeFakeDOM('https://lanmaospace-app.pages.dev/reader.html');
     const targets = [];
     app.win.__lanmaoOpenReaderTarget = query => { targets.push(query); return true; };
     const {api} = initAppShell({window: app.win, document: app.doc});
@@ -710,7 +710,7 @@ test('直接用阅读器作为入口时，切回指定书籍也要打开章节�
 });
 
 test('直接打开成员空间时，新的成员地址必须实际加载，不能只替换地址栏', () => {
-    const app = makeFakeDOM('https://lanmaospace.pages.dev/space.html');
+    const app = makeFakeDOM('https://lanmaospace-app.pages.dev/space.html');
     const {api} = initAppShell({window: app.win, document: app.doc});
     const requested = [];
     app.win.location.assign = url => requested.push(url);

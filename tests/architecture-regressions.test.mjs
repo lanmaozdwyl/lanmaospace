@@ -15,7 +15,7 @@ import {createSmartSupabaseFetch} from '../lib/supabase-client.js';
 import {createAmbientCloudStore} from '../lib/ambient-cloud.mjs';
 
 test('D03 跨账号隔离：慢速请求途中切换账号不污染新账号缓存，退出一键清空全部命名空间', async () => {
-    const topWin = {location: {origin: 'https://lanmaospace.pages.dev'}};
+    const topWin = {location: {origin: 'https://lanmaospace-app.pages.dev'}};
     topWin.top = topWin;
 
     const audioHub = createAccountCacheHub('ambient-cloud', {shared: true, win: topWin});
@@ -46,7 +46,7 @@ test('D03 跨页面协作：主框架、阅读器、学习空间共享单一会�
     const createWin = () => {
         const listeners = new Map();
         return {
-            location: {origin: 'https://lanmaospace.pages.dev'},
+            location: {origin: 'https://lanmaospace-app.pages.dev'},
             CustomEvent: class { constructor(type, init = {}) { this.type = type; this.detail = init.detail; } },
             addEventListener(k, fn) {
                 if (!listeners.has(k)) listeners.set(k, []);
@@ -118,7 +118,7 @@ test('D03 跨页面协作：主框架、阅读器、学习空间共享单一会�
 
 test('D03 弱网组合回退：/rest 与 /storage 超时自动切 /sbproxy 拉取曲库与音频，/auth 始终直连', async () => {
     const SUPABASE_BASE = 'https://kyhhzaftsyakibdisiqj.supabase.co';
-    const SITE_ORIGIN = 'https://lanmaospace.pages.dev';
+    const SITE_ORIGIN = 'https://lanmaospace-app.pages.dev';
     const seen = [];
     let directBroken = true;
     const routeState = {mode: 'direct', proxyUntil: 0};

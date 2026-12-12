@@ -16,7 +16,7 @@
 // 换绑自定义域名时，在 ALLOWED_ORIGINS 里补一条即可。
 const UPSTREAM = "https://kyhhzaftsyakibdisiqj.supabase.co";
 const ALLOWED_PATH_ROOTS = ["/rest/v1", "/storage/v1"];
-const ALLOWED_ORIGINS = ["https://lanmaospace.pages.dev"];
+const ALLOWED_ORIGINS = ["https://lanmaospace-app.pages.dev"];
 // 转发前删掉的请求头：Cookie 会把访问者的站内凭据捎到上游，
 // Host 与 CF-* 是本站节点的连接信息，对上游没有意义。
 const STRIPPED_HEADERS = [

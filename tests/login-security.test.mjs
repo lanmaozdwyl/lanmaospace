@@ -21,7 +21,7 @@ function fixture(){
  };
  const ctx=vm.createContext({
   document:{getElementById:get,querySelectorAll:()=>[...items.values()].filter(el=>el.id.includes('password'))},
-  window:{location:{origin:'https://lanmaospace.pages.dev',search:'',hash:'',replace(){}}},
+  window:{location:{origin:'https://lanmaospace-app.pages.dev',search:'',hash:'',replace(){}}},
   URL,URLSearchParams,validateNewPassword,fixtureClient:client,
   localStorage:localStorageMock,
   setInterval,clearInterval,setTimeout,clearTimeout,Date,

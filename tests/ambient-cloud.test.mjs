@@ -674,7 +674,7 @@ test('同源保活外壳共享云曲库加载请求与变更同步，避免首�
 
     try {
         const fakeTop = {
-            location: {origin: 'https://lanmaospace.pages.dev'},
+            location: {origin: 'https://lanmaospace-app.pages.dev'},
             LANMAO_MEMO_CONFIG: {ownerUid: OWNER_UID},
         };
         fakeTop.top = fakeTop;
@@ -748,7 +748,7 @@ test('跨账号切换隔离共享缓存，过期在途请求不会污染新账�
     };
 
     try {
-        const fakeTop = {location: {origin: 'https://lanmaospace.pages.dev'}, LANMAO_MEMO_CONFIG: {ownerUid: OWNER_UID}};
+        const fakeTop = {location: {origin: 'https://lanmaospace-app.pages.dev'}, LANMAO_MEMO_CONFIG: {ownerUid: OWNER_UID}};
         fakeTop.top = fakeTop;
         globalThis.window = fakeTop;
 

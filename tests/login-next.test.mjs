@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 const source=readFileSync(new URL('../login.js',import.meta.url),'utf8');
 const fn=source.slice(source.indexOf('function safeNext()'),source.indexOf('function goNext()'));
-function next(raw){const ctx=vm.createContext({window:{location:{origin:'https://lanmaospace.pages.dev',search:'?next='+encodeURIComponent(raw)}},URL,URLSearchParams});vm.runInContext(fn,ctx);return vm.runInContext('safeNext()',ctx);}
+function next(raw){const ctx=vm.createContext({window:{location:{origin:'https://lanmaospace-app.pages.dev',search:'?next='+encodeURIComponent(raw)}},URL,URLSearchParams});vm.runInContext(fn,ctx);return vm.runInContext('safeNext()',ctx);}
 test('头像页两种正式地址在登录后正确返回',()=>{assert.equal(next('/profile'),'/profile');assert.equal(next('/profile.html'),'/profile.html');});
 test('工具分类、搜索参数及锚点在登录后保留',()=>{assert.equal(next('/tools/?category=academic#tools-search'),'/tools/?category=academic#tools-search');});
 test('学习空间登录后回到计划或声音位置',()=>{for(const route of ['/study','/study/','/study/index.html'])assert.equal(next(route+'#ambient'),route+'#ambient');});

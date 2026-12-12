@@ -16,7 +16,7 @@ import java.util.Locale;
 import java.util.Map;
 
 public class OfflineAssetResolver {
-    private static final String ALLOWED_HOST = "lanmaospace.pages.dev";
+    private static final String ALLOWED_HOST = "lanmaospace-app.pages.dev";
     private final Context context;
     private final AssetManager assets;
 

@@ -228,7 +228,7 @@ test('番茄钟按需启动单一定时器：空闲不空转，同源子框架�
   addEventListener() {},
  };
  const hostWin = {
-  location: { origin: 'https://lanmaospace.pages.dev' },
+  location: { origin: 'https://lanmaospace-app.pages.dev' },
   dispatchEvent(ev) {
    for (const fn of hostWinListeners.get(ev.type) || []) fn(ev);
   },
@@ -276,7 +276,7 @@ test('番茄钟按需启动单一定时器：空闲不空转，同源子框架�
  };
  const childWin = {
   top: hostWin,
-  location: { origin: 'https://lanmaospace.pages.dev' },
+  location: { origin: 'https://lanmaospace-app.pages.dev' },
   dispatchEvent() {},
   addEventListener(k, fn) {
    if (!childWinListeners.has(k)) childWinListeners.set(k, []);

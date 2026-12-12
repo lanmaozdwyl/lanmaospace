@@ -8,7 +8,7 @@ import {
 } from '../lib/supabase-client.js';
 
 const SUPABASE_BASE = 'https://kyhhzaftsyakibdisiqj.supabase.co';
-const SITE_ORIGIN = 'https://lanmaospace.pages.dev';
+const SITE_ORIGIN = 'https://lanmaospace-app.pages.dev';
 
 test('/auth/v1 与 /realtime/v1 即使直连网络失败也绝不走 /sbproxy', async () => {
     const seenUrls = [];

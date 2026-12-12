@@ -2,7 +2,7 @@
 
 蓝昴的阅读与专注空间。
 
-- **网站**：https://lanmaospace.pages.dev/
+- **网站**：https://lanmaospace-app.pages.dev/
 - **开发交接**：[HANDOFF.md](HANDOFF.md)（换电脑或交给其他 agent 前先读）
 
 ## 功能
@@ -43,7 +43,7 @@ Cloudflare Pages 免费项目 `lanmaospace` 关联 GitHub `main` 分支，Framew
 
 ## 最近部署状态
 
-正式站为 Cloudflare Pages（https://lanmaospace.pages.dev/），推送 main 后自动构建部署；用 `node scripts/verify-live.mjs` 核验（2026-11-02 已扩展覆盖商店/工具站/首页/登录页与商品图片）。Netlify 旧站不再更新。
+正式站为 Cloudflare Pages（https://lanmaospace-app.pages.dev/），推送 main 后自动构建部署；用 `node scripts/verify-live.mjs` 核验（2026-11-02 已扩展覆盖商店/工具站/首页/登录页与商品图片）。Netlify 旧站不再更新。
 
 ## 自然伴读声音（2026-11-03）
 

@@ -3,7 +3,7 @@ import test from 'node:test';import assert from 'node:assert/strict';import {rea
 import{validateNewPassword,currentAccount,sendAccountReset,signOutEverywhere}from'../lib/account-security.mjs';
 test('新密码至少8位且同时有英文字母和数字，不强制大小写或符号',()=>{assert(validateNewPassword('abc1234'));assert(validateNewPassword('abcdefgh'));assert(validateNewPassword('12345678'));assert.equal(validateNewPassword('abc12345'),null);assert.equal(validateNewPassword('ABC12345'),null);assert.equal(validateNewPassword('my independent phrase 1'),null);assert(validateNewPassword('a1'+'x'.repeat(127)));});
 test('当前账号需要服务端认证且不能悄悄切换身份',async()=>{const c={auth:{getUser:async()=>({data:{user:{id:'a'}}})}};assert.equal((await currentAccount(c,'a')).id,'a');await assert.rejects(currentAccount(c,'b'));await assert.rejects(currentAccount({auth:{getUser:async()=>({error:Error('expired')})}}));});
-test('重置请求只发给服务端确认的当前账号邮箱',async()=>{let sent;const c={auth:{getUser:async()=>({data:{user:{id:'a',email:'fixture@example.invalid'}}}),resetPasswordForEmail:async(email,options)=>{sent={email,options};return{};}}};await sendAccountReset(c,'a','https://lanmaospace.pages.dev');assert.equal(sent.email,'fixture@example.invalid');assert.equal(sent.options.redirectTo,'https://lanmaospace.pages.dev/login.html');sent=null;await assert.rejects(sendAccountReset(c,'b','https://lanmaospace.pages.dev'));assert.equal(sent,null);});
+test('重置请求只发给服务端确认的当前账号邮箱',async()=>{let sent;const c={auth:{getUser:async()=>({data:{user:{id:'a',email:'fixture@example.invalid'}}}),resetPasswordForEmail:async(email,options)=>{sent={email,options};return{};}}};await sendAccountReset(c,'a','https://lanmaospace-app.pages.dev');assert.equal(sent.email,'fixture@example.invalid');assert.equal(sent.options.redirectTo,'https://lanmaospace-app.pages.dev/login.html');sent=null;await assert.rejects(sendAccountReset(c,'b','https://lanmaospace-app.pages.dev'));assert.equal(sent,null);});
 test('退出所有设备明确使用global并传播失败',async()=>{let scope;await signOutEverywhere({auth:{signOut:async args=>{scope=args.scope;return{};}}});assert.equal(scope,'global');await assert.rejects(signOutEverywhere({auth:{signOut:async()=>({error:Error('offline')})}}));});
 test('CSP不允许内联脚本或eval，图片只放行实际用到的来源且保留本地预览',()=>{const s=readFileSync(new URL('../_headers',import.meta.url),'utf8');const scripts=s.match(/script-src ([^;]+)/)[1];assert(!scripts.includes('unsafe-'));const imgs=s.match(/img-src ([^;]+)/)[1];assert(!/https:([\s;]|$)/.test(imgs),'img-src 不能放开所有 https 来源');assert(imgs.includes("https://*.supabase.co"),'头像取自 Supabase Storage 公开地址');assert(imgs.includes("https://covers.openlibrary.org")&&imgs.includes("https://www.gutenberg.org"),'在线书库封面域名');assert(imgs.includes('blob:'),'本地文件预览仍需 blob:');});
 test('发布页面无内联脚本及HTML事件处理器',()=>{for(const file of ['index.html','login.html','account.html','memo.html','profile.html','space.html','reader.html','study/index.html','tools/index.html']){const s=readFileSync(new URL('../'+file,import.meta.url),'utf8');assert(!/\son[a-z]+\s*=/i.test(s),file);for(const m of s.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))if(!/\bsrc=/.test(m[1]))assert.equal(m[2].trim(),'',file);}});
@@ -76,7 +76,7 @@ test('账号页申请重置密码后离页再后退恢复：保留到期时间�
   Number,
   Math,
   Date: { now: () => now },
-  location: { origin: 'https://lanmaospace.pages.dev', replace() {} },
+  location: { origin: 'https://lanmaospace-app.pages.dev', replace() {} },
   localStorage: {
    getItem: k => (storage.has(k) ? storage.get(k) : null),
    setItem: (k, v) => storage.set(k, String(v)),
@@ -84,7 +84,7 @@ test('账号页申请重置密码后离页再后退恢复：保留到期时间�
   },
   window: {
    addEventListener: (type, fn) => { windowEvents[type] = fn; },
-   location: { origin: 'https://lanmaospace.pages.dev', replace() {} },
+   location: { origin: 'https://lanmaospace-app.pages.dev', replace() {} },
    confirm: () => true,
   },
   document: {

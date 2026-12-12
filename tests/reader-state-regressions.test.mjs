@@ -10,7 +10,7 @@ function readerTargetFixture(search) {
     const opened = [], jumped = [], frames = [];
     const state = {books: {prince: {}}, dbLoaded: false};
     let loaded;
-    const window = {location: new URL('/reader.html' + search, 'https://lanmaospace.pages.dev'), history: {replaceState() {}}};
+    const window = {location: new URL('/reader.html' + search, 'https://lanmaospace-app.pages.dev'), history: {replaceState() {}}};
     const context = vm.createContext({
         window, state, URL, URLSearchParams, readerSessionActive: true,
         loadSavedSettings() {}, loadBookmarks() {}, loadHighlights() {}, applySettings() {}, bindEvents() {}, hideMenu() {},

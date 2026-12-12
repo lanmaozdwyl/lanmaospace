@@ -13,7 +13,7 @@
 2. **本地优先内置运行时（Local-First）**：
    - 构建前运行 `node scripts/sync-android-web.mjs` 将网站运行时文件与 12 套伴读音频打包到 `android/app/build/generated/webAssets/web`。
    - `OfflineAssetResolver` 同时接管 `WebViewClient` 与 `ServiceWorkerControllerCompat`：无论在线还是离线，优先从内置资产包响应首页、阅读器、学习空间、脚本/样式与 `/audio/*.mp3`（保留 `Range` 与 `/sbproxy` 走网络），消除在线 `no-cache` 校验与 `.html` 308 跳转耗时；离线访问 `/login`、`/memo`、`/account`、`/profile` 等需联网路由时映射回 `offline.html`。因此网页端更新需同步重新打包发版 APK。
-3. **安全与 origin 隔离**：原生 WebView 仅在应用内打开 `https://lanmaospace.pages.dev`（仍保持在线与离线同一 Origin，不破坏原有 `localStorage`/`IndexedDB` 书架与学习记录），外部 HTTPS/QQ/邮箱链接交给系统应用；拒绝 HTTP 和其他未支持协议，禁止混合内容与本地 `file://` 访问。导出桥 `LanmaoFiles` 保留 64MB 分块与白名单校验。
+3. **安全与 origin 隔离**：原生 WebView 仅在应用内打开 `https://lanmaospace-app.pages.dev`（仍保持在线与离线同一 Origin，不破坏原有 `localStorage`/`IndexedDB` 书架与学习记录），外部 HTTPS/QQ/邮箱链接交给系统应用；拒绝 HTTP 和其他未支持协议，禁止混合内容与本地 `file://` 访问。导出桥 `LanmaoFiles` 保留 64MB 分块与白名单校验。
 4. **后台伴读播放与专注倒计时前台服务**：
    - 通过独立通道 `LanmaoNative` 将网页主题、底栏显隐、专注钟与各标签伴读状态同步到原生 `LanmaoForegroundService`（`foregroundServiceType="mediaPlayback"`），仅对单一专注归属标签下发全暂停、对其余标签仅暂停伴读，避免多实例双次切换竞态；申请 `PARTIAL_WAKE_LOCK`（最长 4 小时兜底超时）并在通知栏展示原生倒计时与“暂停”操作按钮。
    - 使用 `FocusAlarmReceiver` 结合 `AlarmManager` 调度后台/锁屏结束提醒（按 `endTime` 去重，前台已由网页发声时不重复响铃）；兼容 Android 13+ `POST_NOTIFICATIONS` 运行时权限与 Android 14 动态广播 `RECEIVER_NOT_EXPORTED`。

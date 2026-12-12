@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 
 const ROOT = new URL('../', import.meta.url);
-const ORIGIN = 'https://lanmaospace.pages.dev';
+const ORIGIN = 'https://lanmaospace-app.pages.dev';
 
 // 页面清单取自构建白名单和公开子目录。
 const assetsManifest = JSON.parse(readFileSync(new URL('config/assets.json', ROOT), 'utf8'));

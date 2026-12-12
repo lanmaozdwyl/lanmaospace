@@ -28,8 +28,41 @@ jobs:
         run: PGLITE_MODULE="file://$RUNNER_TEMP/lanmao-sql/node_modules/@electric-sql/pglite/dist/index.js" node tests/permissions.test.mjs
       - name: Verify production package
         run: node scripts/build.mjs
-  verify-live:
+  deploy-pages:
     needs: checks
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - name: Check Cloudflare Pages secrets
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CF_TOKEN" ] || [ -z "$CF_ACCOUNT" ]; then
+            echo "::error::缺少 CLOUDFLARE_API_TOKEN 或 CLOUDFLARE_ACCOUNT_ID，请在 GitHub Secrets 配置。"
+            exit 1
+          fi
+      - name: Build production package
+        run: node scripts/build.mjs
+      - name: Install Wrangler CLI in isolated temp dir
+        run: npm install --prefix "$RUNNER_TEMP/lanmao-wrangler" --no-audit --no-fund wrangler@4
+      - name: Deploy to Cloudflare Pages (lanmaospace-app)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          WRANGLER="$RUNNER_TEMP/lanmao-wrangler/node_modules/.bin/wrangler"
+          "$WRANGLER" pages project create lanmaospace-app --production-branch=main || true
+          "$WRANGLER" pages deploy dist --project-name=lanmaospace-app --branch=main --commit-dirty=true
+  verify-live:
+    needs: [checks, deploy-pages]
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 10
