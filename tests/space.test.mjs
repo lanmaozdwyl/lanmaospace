@@ -4,8 +4,9 @@ import vm from 'node:vm';
 import http from 'node:http';
 import {execFile, spawnSync} from 'node:child_process';
 import {promisify} from 'node:util';
-import {readFileSync, existsSync} from 'node:fs';
-import {join, extname} from 'node:path';
+import {readFileSync, existsSync, mkdtempSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join, extname, resolve, dirname, basename} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {cleanSpace,cleanPost,memberId} from '../lib/space.mjs';
 import {applyFormat,renderMarkdown} from '../lib/space-md.mjs';
@@ -200,7 +201,9 @@ test('成员空间主页编辑：简介 0/600 实时字数统计、未保存修�
 });
 
 test('真实浏览器渲染：成员空间有一条动态时正常渲染卡片，不触发只读属性 TypeError', async (t) => {
-    const chromeBin = ['google-chrome', 'chromium', 'chromium-browser'].find(bin => {
+    const explicitChrome = process.env.CHROME_BIN;
+    if (explicitChrome && !existsSync(explicitChrome)) throw new Error('CHROME_BIN 未指向有效的 Chrome 程序');
+    const chromeBin = explicitChrome || ['google-chrome', 'chromium', 'chromium-browser'].find(bin => {
         const res = spawnSync(bin, ['--version'], { stdio: 'ignore' });
         return res.status === 0;
     });
@@ -284,23 +287,31 @@ export async function getSupabase() { return client; }
         res.end(readFileSync(full));
     });
 
+    const testRoot = resolve(tmpdir());
+    const profile = mkdtempSync(join(testRoot, 'lanmao-space-test-'));
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     try {
         const { port } = server.address();
         const { stdout } = await execFileAsync(chromeBin, [
             '--headless',
-            '--no-sandbox',
+            '--user-data-dir=' + profile,
+            '--disable-background-networking',
+            '--no-first-run',
+            ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
             '--disable-gpu',
             '--virtual-time-budget=3000',
             '--dump-dom',
             `http://127.0.0.1:${port}/space.html`,
-        ], { timeout: 15000 });
+        ], { timeout: 15000, windowsHide: true });
         assert.match(stdout, /class="space-post"/, '真实浏览器应渲染出动态卡片');
         assert.match(stdout, /data-post-id="post-chrome-1"/, '真实浏览器中卡片必须保留 data-post-id 属性');
         assert.match(stdout, /<strong>真实浏览器<\/strong>/, '真实浏览器应正确渲染 Markdown 动态正文');
         assert.doesNotMatch(stdout, /操作失败|个人空间暂不可用|TypeError/, '真实浏览器渲染一条动态时不能报错');
     } finally {
         server.close();
+        if (dirname(resolve(profile)) === testRoot && basename(profile).startsWith('lanmao-space-test-')) {
+            rmSync(profile, {recursive: true, force: true, maxRetries: 3});
+        }
     }
 });
 

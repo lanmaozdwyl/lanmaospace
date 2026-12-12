@@ -404,6 +404,7 @@ async function init() {
     }
     captureBaseline();
 
+    window.__lanmaoHasPendingWork = () => dirty;
     window.addEventListener("beforeunload", (e) => {
         if (dirty) {
             e.preventDefault();

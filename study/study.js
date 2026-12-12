@@ -1,4 +1,4 @@
-import {getSupabase} from '../lib/supabase-client.js';
+import {getCachedSession, getSupabase} from '../lib/supabase-client.js';
 import {attachStudyHelper} from './helper.mjs?v=20261203a';
 import {dayAt} from '../lib/focus.mjs';
 import {readerAccountKey, READER_PROGRESS_KEY} from '../lib/reader-account.mjs';
@@ -21,7 +21,7 @@ async function initStudyNotes() {
     let userId;
     try {
         client = await getSupabase();
-        const {data, error} = await client.auth.getSession();
+        const {data, error} = await getCachedSession({client});
         if (error || !data?.session?.user?.id) throw error || new Error('No session');
         userId = data.session.user.id;
     } catch {

@@ -45,7 +45,12 @@ async function checkMarkers(path, markers) {
         const response = await fetchText(path);
         if (!response.ok) { console.log(`${path}: HTTP ${response.status}`); ready = false; stale.push(path); return; }
         const remote = await response.text();
-        const missing = markers.filter(marker => !remote.includes(marker));
+        const file = path.endsWith('/') ? path + 'index.html' : path;
+        const local = await localText(file);
+        // 旧 HTML 即使仍有同名按钮，也可能指向不同版本的 JS/CSS。
+        const refs = [...local.matchAll(/\b(?:src|href)=["']([^"']+\.(?:css|m?js)\?v=[\w.-]+)["']/g)]
+            .map(m => m[1]).filter(ref => !ref.includes('://'));
+        const missing = [...new Set([...markers, ...refs])].filter(marker => !remote.includes(marker));
         const matches = missing.length === 0;
         console.log(`${path}: HTTP ${response.status}, ${matches ? 'MATCH' : 'OLD_OR_DIFFERENT missing=' + missing.join(',')}${noteRedirect(path, response)}`);
         if (!matches) stale.push(path);
@@ -87,6 +92,7 @@ for (const path of [
     'lib/reader-scene.mjs', 'lib/reader-account.mjs', 'lib/reader-storage.mjs', 'lib/reader-book-db.mjs',
     'lib/reader-text-engine.mjs', 'lib/reader-worker-client.mjs', 'lib/workers/reader-worker.mjs',
     'lib/core/lifecycle.mjs', 'lib/core/session-store.mjs', 'lib/core/cache-manager.mjs', 'lib/core/focus-store.mjs', 'lib/core/index.mjs',
+    'lib/core/navigation-assets.mjs', 'lib/core/navigation-timing.mjs',
     'config/version.json',
     'guestbook.js', 'auth-guard.js', 'profile.js', 'profile.css', 'lib/avatar.mjs', 'space.js', 'space.css', 'lib/space.mjs', 'lib/space-export.mjs', 'lib/account-security.mjs','lib/signout.mjs', 'account.js', 'script.js','style.css','mobile.css','mobile-nav.js','lib/theme.mjs','lib/viewport.mjs','motion.css','focus.js','lib/focus.mjs','ambient.js','reader-audio.js','reader-books.js','reader.js','reader.css','lib/ambient.mjs','audio/manifest.json','sw.js','manifest.json',
 ]) await checkHash(path);

@@ -7,7 +7,7 @@
 // 所有用户输入都用 textContent 渲染，不用 innerHTML 拼用户内容。
 // 表还没建好时不让页面崩掉：显示提示，文字内容照常浏览。
 
-import { getSupabase, isConfigured } from './lib/supabase-client.js';
+import {getCachedSession, getSupabase, isConfigured } from './lib/supabase-client.js';
 import { avatarDisplay, avatarPublicUrl, fallbackAvatarDisplay } from './lib/avatar.mjs';
 
 let supabase = null;
@@ -509,6 +509,8 @@ async function init() {
     let supabaseLoading = false;
     let waitingForInit = false;
     let submitting = false;
+    window.__lanmaoHasPendingWork = () => submitting || waitingForInit ||
+        Boolean(form.querySelector?.('textarea')?.value?.trim());
     let authListenerBound = false;
 
     function bindAuthListener() {
@@ -526,7 +528,7 @@ async function init() {
     async function syncSessionUser() {
         if (!supabase?.auth?.getSession) return;
         try {
-            const { data } = await supabase.auth.getSession();
+            const { data } = await getCachedSession({client:supabase});
             setActiveUser(data?.session?.user?.id || null, form);
         } catch (_) {}
     }

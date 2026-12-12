@@ -1,5 +1,6 @@
 import {initTheme} from './lib/theme.mjs';
 import {installViewport} from './lib/viewport.mjs';
+import {warmRoute} from './lib/core/navigation-assets.mjs';
 installViewport();
 const nav=document.createElement('nav');nav.className='mobile-dock';nav.setAttribute('aria-label','手机主要功能');
 const items=[['/','首页','⌂'],['/reader.html','阅读','▤'],['/study/','专注','◷'],['/space.html','我的','♙']];
@@ -63,25 +64,14 @@ let fullHeight=window.visualViewport?.height||window.innerHeight;
 function keyboard(){const focused=document.activeElement,editing=focused?.matches('textarea,input:not([type=checkbox]):not([type=radio]):not([type=file]),[contenteditable=true]');const h=window.visualViewport?.height||innerHeight;if(!editing)fullHeight=h;document.body.classList.toggle('mobile-keyboard',!!editing&&fullHeight-h>140);}
 window.visualViewport?.addEventListener('resize',keyboard);document.addEventListener('focusin',keyboard);document.addEventListener('focusout',()=>setTimeout(keyboard,100));
 // Warm public assets when the visitor points at a destination.
-const navigationAssets = {
- '/reader': ['/reader.css?v=20261212b', '/reader.js?v=20261212b'],
- '/study': ['/study/study.css?v=20261207a', '/study/study.js?v=20261203a'],
- '/space': ['/space.css', '/space.js'],
-};
-const warmed = new Set();
 function warmDestination(event) {
  const link = event.target.closest?.('a[href]');
- if (!link || navigator.connection?.saveData || /2g/.test(navigator.connection?.effectiveType || '')) return;
- const url = new URL(link.href, location.href);
- const route = path => path.replace(/\.html$/, '').replace(/\/$/, '');
+ if (!link) return;
+ let url;
+ try { url = new URL(link.href, location.href); } catch { return; }
+ const route = path => path.replace(/\/index\.html$/, '').replace(/\.html$/, '').replace(/\/$/, '');
  if (url.origin !== location.origin || route(url.pathname) === route(location.pathname)) return;
- for (const href of navigationAssets[route(url.pathname)] || []) {
-  if (warmed.has(href)) continue;
-  warmed.add(href);
-  const hint = document.createElement('link');
-  hint.rel = 'prefetch'; hint.href = href;
-  document.head.append(hint);
- }
+ warmRoute(window, document, route(url.pathname).slice(1));
 }
 for (const type of ['pointerover','focusin','pointerdown']) {
  document.addEventListener(type, warmDestination, {passive:true, capture:true});

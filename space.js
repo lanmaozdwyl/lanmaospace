@@ -158,6 +158,7 @@ async function loadPosts(){
 function makeLinkEditor(){for(let i=0;i<6;i++){const row=node('div');row.className='space-link-row';const label=node('input'),url=node('input');label.maxLength=40;label.placeholder=`链接 ${i+1} 名称`;label.setAttribute('aria-label',label.placeholder);url.type='url';url.maxLength=1000;url.placeholder='https://';url.setAttribute('aria-label',`链接 ${i+1} 网址`);linkInputs.push({label,url});row.append(label,url);$('link-editor').append(row);}}
 $('space-form').oninput=()=>{updateTextareaCounter('space-bio','space-bio-count',600);checkProfileDirty();};$('post-body').oninput=()=>{updateTextareaCounter('post-body','post-body-count');updateDirty();};
 $('edit-post-body').oninput=()=>{updateTextareaCounter('edit-post-body','edit-post-body-count');editDirty=!!editPost&&$('edit-post-body').value!==editPost.body;updateDirty();};
+window.__lanmaoHasPendingWork=()=>!ended&&(dirty||busy);
 window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
 if(typeof document.addEventListener==='function'){
  document.addEventListener('click',e=>{

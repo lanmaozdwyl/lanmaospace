@@ -31,6 +31,7 @@ async function fixture(user, storage, at = now) {
         window: {addEventListener(type, handler) { listeners[type] = handler; }}, navigator: {},
         localStorage: {getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value),
             removeItem: key => storage.delete(key), get length() { return storage.size; }, key: index => [...storage.keys()][index] ?? null},
+        getCachedSession: ({client}) => client.auth.getSession(),
         getSupabase: async () => ({auth: {
             getSession: async () => ({data: {session: user ? {user: {id: user}} : null}}),
             onAuthStateChange(callback) { authChanged = callback; },

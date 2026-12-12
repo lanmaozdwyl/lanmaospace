@@ -2163,6 +2163,8 @@
 
             loadBook(targetBookId, targetChapter, targetPage);
             hideMenu();
+            // 外壳已经写入目标地址。子页重复 pushState 会让一次返回仍停在原地。
+            if (pushHistory === null) return;
 
             try {
                 const url = new URL(window.location.href);
@@ -6450,6 +6452,8 @@
 
     // ===== 13.5 浏览器历史与手机侧滑返回手势监听 (SPA 核心路由回退支持) =====
     window.addEventListener('popstate', (e) => {
+        // 跨页历史由外壳接管。阅读器自己的历史仍负责关闭抽屉、回书架。
+        if (e.state?.shellKey || (window.__lanmaoShellApi && !/^\/reader(?:\.html)?\/?$/.test(location.pathname))) return;
         // 1. 若当前有任何抽屉打开（目录/排版设置/导入），系统返回优先收起抽屉，不退出书籍
         const openDrawerEl = document.querySelector('.reader-drawer:not([hidden])');
         if (openDrawerEl) {
@@ -6504,7 +6508,8 @@
             const page = parseInt(params.get('page'), 10);
             const targetChap = Number.isNaN(chapter) ? (bookProg?.chapterIndex ?? 0) : Math.max(0, chapter);
             const targetPg = Number.isNaN(page) ? (bookProg?.page ?? 1) : Math.max(1, page);
-            switchView('reader', bookParam, targetChap, targetPg, true);
+            switchView('reader', bookParam, targetChap, targetPg,
+                params === initialParams && !params.has('shell') ? true : null);
             renderedTarget = params;
             const wantedMark = params.get('highlight');
             if (!wantedMark) return;
@@ -6543,10 +6548,11 @@
         if (bookParam && state.books[bookParam]) {
             // 直达模式：恢复该书独立进度，并在历史记录底栈保留书架
             try {
-                const shelfUrl = new URL(window.location.href);
-                shelfUrl.searchParams.delete('book');
-                shelfUrl.searchParams.delete('view');
-                window.history.replaceState({ view: 'bookshelf' }, '', shelfUrl.toString());
+                if (!initialParams.has('shell')) {
+                    const shelfUrl = new URL(window.location.href);
+                    for (const key of ['book', 'view', 'chapter', 'page', 'sample', 'highlight']) shelfUrl.searchParams.delete(key);
+                    window.history.replaceState({ view: 'bookshelf' }, '', shelfUrl.toString());
+                }
             } catch (_) {}
             openRequestedBook(bookParam, initialParams);
         } else {

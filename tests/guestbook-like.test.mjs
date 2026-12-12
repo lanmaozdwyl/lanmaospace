@@ -196,6 +196,7 @@ function fixture({ messages, likeState, likeError = null, setLikeError = null, s
             removeItem: key => store.delete(key),
         },
         matchMedia: query => ({ matches: query.includes('reduce') && reduceMotion, addEventListener: () => {} }),
+        getCachedSession: ({client}) => client.auth.getSession(),
         getSupabase: async () => {
             if (deferSupabase) {
                 return await new Promise((resolve, reject) => {

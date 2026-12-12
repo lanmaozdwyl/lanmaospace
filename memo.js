@@ -836,6 +836,7 @@ async function restoreBackup() {
     });
 }
 
+window.__lanmaoHasPendingWork=()=>Boolean(busy||sealedDraft||dirty());
 window.addEventListener('beforeunload',e=>{if(dirty()||busy||sealedDraft){e.preventDefault();e.returnValue='';}});
 if(typeof window!=='undefined'){
     window.addEventListener('offline',()=>{

@@ -10,6 +10,7 @@ import {
     shouldInterceptLink,
 } from '../lib/app-shell.mjs';
 import {ReaderScene} from '../lib/reader-scene.mjs';
+import {FOCUS_MODULE, NAVIGATION_ASSETS, warmRoute} from '../lib/core/navigation-assets.mjs';
 import {AMBIENT_SOUNDS, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from '../lib/ambient.mjs';
 import {sceneNames, sceneLayers} from '../lib/ambient-scenes.mjs';
 import {attachAmbientCloudPanel} from '../lib/ambient-cloud-ui.mjs';
@@ -249,8 +250,8 @@ function prewarmHome() {
 test('首页空闲只做轻量资源 prefetch，不创建隐藏 iframe；省流量下跳过预取', () => {
     const {shell, head} = prewarmHome();
     assert.equal(shell.panes.size, 0, '阶段二严禁提前创建隐藏 iframe 跑定时器与读取本地库');
-    assert.ok(shell.prefetchedUrls.has('/reader.html'));
-    assert.ok(shell.prefetchedUrls.has('/study/'));
+    assert.deepEqual([...shell.prefetchedUrls], [...NAVIGATION_ASSETS.reader, ...NAVIGATION_ASSETS.study]);
+    assert.ok([...shell.prefetchedUrls].every(url => /\.(css|js)\?v=/.test(url)), 'HTML 与不同版本的资源不能重复预取');
     const links = head.children.filter(el => el.tagName === 'LINK' && el.rel === 'prefetch');
     assert.ok(links.length >= 2);
 
@@ -664,4 +665,101 @@ test('全站 8 大业务页面均接入 app-shell，样式不含违禁 CSS 语�
     assert.ok(styleCss.includes('#app-shell-stage') && styleCss.includes('.app-shell-pane.is-inactive'));
     assert.ok(styleCss.includes('.shell-audio-bar'));
     assert.ok(mobileCss.includes('html.in-app-shell-docked .mobile-dock'));
+});
+
+test('预取地址必须和实际 HTML 一致。空闲、悬停与子页共享记录，弱网与后台停止预取', () => {
+    for (const [key, file] of Object.entries({reader: 'reader.html', study: 'study/index.html', space: 'space.html'})) {
+        const html = fs.readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+        const refs = Array.from(html.matchAll(/(?:src|href)="([^"]+)"/g), ([, s]) => new URL(s, 'https://site.invalid/' + file));
+        const paths = refs.map(url => url.pathname + url.search);
+        for (const url of NAVIGATION_ASSETS[key]) assert.ok(paths.includes(url), file + ' missing ' + url);
+        if (key !== 'space') assert.ok(paths.includes(FOCUS_MODULE));
+    }
+    const {shell, head, win, doc} = prewarmHome();
+    const count = head.children.length;
+    const child = {top: win, location: win.location, navigator: win.navigator};
+    warmRoute(win, doc, 'study');
+    warmRoute(child, doc, 'reader');
+    assert.equal(head.children.length, count);
+    assert.equal(shell.prefetchedUrls.size, 4);
+    doc.hidden = true;
+    warmRoute(child, doc, 'space');
+    doc.hidden = false;
+    win.navigator.connection.effectiveType = '3g';
+    warmRoute(win, doc, 'space', {idle: true});
+    assert.equal(head.children.length, count);
+    warmRoute(child, doc, 'space');
+    assert.equal(head.children.length, count + 2);
+    warmRoute(win, doc, 'space');
+    warmRoute(win, doc, 'unknown');
+    assert.equal(head.children.length, count + 2);
+});
+
+test('直接用阅读器作为入口时，切回指定书籍也要打开章节，返回和前进不重复压栈', () => {
+    const app = makeFakeDOM('https://lanmaospace.pages.dev/reader.html');
+    const targets = [];
+    app.win.__lanmaoOpenReaderTarget = query => { targets.push(query); return true; };
+    const {api} = initAppShell({window: app.win, document: app.doc});
+    api.navigate('/study/');
+    api.navigate('/reader.html?book=flow&chapter=1');
+    assert.deepEqual(targets, ['?book=flow&chapter=1']);
+    assert.equal(app.historyStack.length, 3);
+    app.triggerPopstate(1);
+    assert.equal(api.activeKey, 'study');
+    assert.equal(app.historyStack.length, 3);
+});
+
+test('直接打开成员空间时，新的成员地址必须实际加载，不能只替换地址栏', () => {
+    const app = makeFakeDOM('https://lanmaospace.pages.dev/space.html');
+    const {api} = initAppShell({window: app.win, document: app.doc});
+    const requested = [];
+    app.win.location.assign = url => requested.push(url);
+    const target = '/space.html?user=00000000-0000-4000-8000-000000000002';
+    api.navigate(target);
+    assert.deepEqual(requested, [target]);
+    assert.equal(app.historyStack.length, 1);
+});
+
+test('清理旧页面时保留草稿，隐藏页不能改变当前手机底栏、沉浸或键盘状态', () => {
+    const app = makeFakeDOM();
+    const {api} = initAppShell({window: app.win, document: app.doc});
+    api.navigate('/memo.html');
+    const memo = api.panes.get('memo');
+    memo.frame.contentWindow = {__lanmaoHasPendingWork: () => true};
+    for (const target of ['/space.html', '/profile.html', '/reader.html', '/study/', '/tools/']) api.navigate(target);
+    assert.equal(api.panes.size, 5);
+    assert.equal(api.panes.get('memo'), memo);
+    const stale = memo.frame.contentWindow;
+    const current = api.panes.get('tools').frame.contentWindow = {};
+    app.win.__lanmaoShellSetImmersive(true, stale);
+    app.win.__lanmaoShellSetKeyboard(true, stale);
+    assert.equal(app.root.dataset.shellImmersive, undefined);
+    assert.equal(app.body.classList.contains('mobile-keyboard'), false);
+    app.win.__lanmaoShellSetImmersive(true, current);
+    app.win.__lanmaoShellSetKeyboard(true, current);
+    assert.equal(app.root.dataset.shellImmersive, '1');
+    assert.equal(app.body.classList.contains('mobile-keyboard'), true);
+    api.navigate('/');
+    assert.equal(app.body.classList.contains('mobile-keyboard'), false);
+    assert.equal(app.root.dataset.shellImmersive, undefined);
+});
+
+test('跳转耗时只记录最后目标和最近 40 次有效计时，隐藏与用户参数不入统计', async () => {
+    const {createNavigationTiming} = await import('../lib/core/navigation-timing.mjs');
+    let now = 1;
+    const frames = [];
+    const win = {document: {hidden: false}, performance: {now: () => now}, requestAnimationFrame: f => frames.push(f)};
+    const flush = () => { while (frames.length) frames.shift()(); };
+    const metrics = createNavigationTiming(win);
+    metrics.start('reader', false); metrics.ready('reader');
+    metrics.start('study', true); metrics.ready('study'); now += 33; flush();
+    assert.deepEqual(metrics.summary(), {'study.reuse': {count: 1, medianMs: 33, p95Ms: 33}});
+    metrics.start('reader?book=private', false); metrics.ready('reader?book=private'); flush();
+    metrics.start('memo', false); metrics.ready('memo'); win.document.hidden = true; flush();
+    win.document.hidden = false;
+    assert.deepEqual(Object.keys(metrics.summary()), ['study.reuse']);
+    for (let i = 0; i < 43; i++) {
+        metrics.start('reader', false); metrics.ready('reader'); now += 15; flush();
+    }
+    assert.deepEqual(metrics.summary(), {'reader.load': {count: 40, medianMs: 15, p95Ms: 15}});
 });

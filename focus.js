@@ -25,9 +25,9 @@ function sameOriginTopWin(){
   return topWin;
  }catch{return null;}
 }
-function emitHostState(){
+function emitHostState(clockOnly=false){
  if(!hostSubscribers.size)return;
- const snap={state:{...state},key,ended};
+ const snap={state:{...state},key,ended,clockOnly};
  for(const fn of hostSubscribers){try{fn(snap);}catch{}}
 }
 function syncScheduler(){
@@ -150,6 +150,7 @@ function toggleAmbientSync(){
  window.dispatchEvent(new CustomEvent('lanmao-ambient-sync-changed',{detail:{enabled}}));
 }
 function paint(allowStart=false,clockOnly=false){
+ if(window.__lanmaoBackgroundFocus)return;
  if(!isPaneVisible()&&!remoteHost&&!clockOnly){
   // 宿主隐藏时仍允许在到点通知时刷新 title，其余视图跳过高频 DOM 重绘。
  }else if(!isPaneVisible()){
@@ -259,7 +260,6 @@ async function mutate(action){
  try{if(navigator.locks)await navigator.locks.request(key,work);else work();}finally{working=false;}
 }
 window.addEventListener('lanmao-start-study', async event=>{
- if(remoteHost){await mutate({type:'start-plan',plan:event.detail.plan});return;}
  if(key!=='lanmao_focus_v3_'+event.detail.uid || ended)return;
  await mutate({type:'start-plan',plan:event.detail.plan});
  window.dispatchEvent(new CustomEvent('lanmao-plan-updated'));
@@ -272,8 +272,7 @@ function pulse(forcePaint=false){
  if(result.completed||state.date!==result.state.date){mutate('tick');return;}
  const secondsChanged=state.remainingSeconds!==result.state.remainingSeconds;
  state=result.state;
- emitHostState();
- if(forcePaint || secondsChanged)paint(false,!forcePaint);
+ if(forcePaint || secondsChanged){emitHostState(!forcePaint);paint(false,!forcePaint);}
 }
 $('study-focus-read')?.addEventListener('click',event=>{
  if(!key||ended){event.preventDefault();return;}
@@ -336,9 +335,11 @@ window.addEventListener('lanmao-pane-visibility',event=>{
   paint();
  }
 });
-window.addEventListener('pagehide',()=>{unsubRemote?.();unsubRemote=null;});
+window.addEventListener('pagehide',event=>{
+ if(!event.persisted){unsubRemote?.();unsubRemote=null;}
+});
 document.addEventListener('keydown',e=>{
- if($('view-reader')||e.defaultPrevented||e.isComposing)return;
+ if(window.__lanmaoBackgroundFocus||!isPaneVisible()||$('view-reader')||e.defaultPrevented||e.isComposing)return;
  if(e.key==='Escape'){
   if(document.body?.classList.contains('focus-zen-active')){setZenMode(false);e.preventDefault();return;}
   panel(false);
@@ -370,7 +371,7 @@ function attachRemoteFocusHost(host){
  unsubRemote=host.subscribe(snap=>{
   if(!snap)return;
   state=snap.state;key=snap.key;ended=snap.ended;
-  if(isPaneVisible())paint();
+  if(isPaneVisible())paint(false,Boolean(snap.clockOnly));
  });
  notify('仅保存于此账号的当前浏览器；手机 App 与其他设备分别计时。锁屏提示受系统限制。');
  return true;
@@ -378,6 +379,12 @@ function attachRemoteFocusHost(host){
 async function init(){try{
  const topWin=sameOriginTopWin();
  if(topWin){
+  if(typeof topWin.__lanmaoEnsureFocusHost==='function'){
+   try{
+    const host=await topWin.__lanmaoEnsureFocusHost();
+    if(host&&attachRemoteFocusHost(host))return;
+   }catch{/* 顶层模块不可用时继续走单页兼容路径。 */}
+  }
   if(typeof attachTopFocusHost==='function'){
    if(attachTopFocusHost(window,host=>attachRemoteFocusHost(host)))return;
   }else{
@@ -408,4 +415,6 @@ async function init(){try{
  notify('仅保存于此账号的当前浏览器；手机 App 与其他设备分别计时。锁屏提示受系统限制。');
  paint();syncScheduler();
 }catch{notify('专注钟暂不可用，请联网并登录后重试。');}}
-paint();init();
+paint();
+const focusReady=init();
+if(!sameOriginTopWin())window.__lanmaoFocusReady=focusReady;
