@@ -3,7 +3,7 @@ import {ReaderScene} from './lib/reader-scene.mjs?v=20261209c';
 import {connectAmbientSession} from './lib/ambient-session.mjs';
 import {installViewport} from './lib/viewport.mjs';
 installViewport();
-import {createAmbientCloudStore, formatBytes} from './lib/ambient-cloud.mjs?v=20261211a';
+import {createAmbientCloudStore, formatBytes} from './lib/ambient-cloud.mjs?v=20261212a';
 import {AMBIENT_SOUNDS, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261209c';
 const byId = id => document.getElementById(id);
 const trigger = byId('reader-toggle-noise');
@@ -104,6 +104,7 @@ if (panel) {
 
     function setupCloud({getCurrentState, playTrack, clearLocalTrack}) {
         const cloudStore = createAmbientCloudStore();
+        let authEpoch = 0;
         let cloudState = {signedIn: false, ready: true, tracks: [], quota: null, pendingDeletions: 0, pendingBytes: 0, pendingUploadFile: null, busy: false};
 
         function syncCloudButtons() {
@@ -145,23 +146,37 @@ if (panel) {
                 return;
             }
             cloudState.busy = true;
+            const epoch = authEpoch;
             if (cloudFileInput) cloudFileInput.disabled = true;
             if (cloudMetaEl) cloudMetaEl.hidden = false;
             if (cloudStatusEl) cloudStatusEl.textContent = `正在上传「${file.name}」…`;
             try {
                 const quotaWithPending = cloudState.quota ? {...cloudState.quota, pendingDeletions: cloudState.pendingDeletions, pendingBytes: cloudState.pendingBytes} : cloudState.quota;
                 const created = await cloudStore.upload(file, cloudState.tracks, quotaWithPending);
+                if (epoch !== authEpoch) return;
                 cloudState.pendingUploadFile = null;
+                const recovered = created.recovered || cloudState.tracks.some(item => item.id === created.id);
                 cloudState.tracks = [created, ...cloudState.tracks.filter(item => item.id !== created.id)];
-                if (cloudState.quota) cloudState.quota = {...cloudState.quota, usedBytes: undefined};
-                renderCloudLibrary(`已上传：${created.title}`);
+                renderCloudLibrary(recovered ? `已确认云端曲目「${created.title}」` : `已上传：${created.title}`);
                 playTrack(created, cloudStore, true);
             } catch (err) {
-                cloudState.pendingUploadFile = err?.unconfirmed ? file : null;
-                renderCloudLibrary(`上传失败：${err?.message || '请稍后重试'}`);
+                if (epoch !== authEpoch) return;
+                cloudState.pendingUploadFile = err?.unconfirmed && !err.cleanupPending ? file : null;
+                if (err?.cleanupPending) {
+                    const added = err.addedPending ? 1 : 0;
+                    cloudState.pendingDeletions = Math.max(cloudState.pendingDeletions + added, Number(err.pendingCount) || 1);
+                    cloudState.pendingBytes = Math.max(cloudState.pendingBytes + added * file.size, Number(err.pendingBytes) || file.size);
+                    renderCloudLibrary(err.message || '曲目登记失败，云端文件待清理，可能仍占用空间。');
+                } else if (err?.unconfirmed) {
+                    renderCloudLibrary('上传结果待确认。恢复连接后可重试。刷新页面后请先查看曲库，若没有这首，再选择同一文件。');
+                } else {
+                    renderCloudLibrary(`上传失败：${err?.message || '请稍后重试'}`);
+                }
             } finally {
-                cloudState.busy = false;
-                if (cloudFileInput) cloudFileInput.disabled = false;
+                if (epoch === authEpoch) {
+                    cloudState.busy = false;
+                    if (cloudFileInput) cloudFileInput.disabled = false;
+                }
             }
         }
 
@@ -262,11 +277,14 @@ if (panel) {
 
         async function refreshCloudLibrary(note = '') {
             if (!cloudMetaEl) return;
+            const epoch = authEpoch;
             try {
                 const result = await cloudStore.load();
+                if (epoch !== authEpoch) return;
                 cloudState = {...cloudState, ...result};
                 renderCloudLibrary(note);
             } catch {
+                if (epoch !== authEpoch) return;
                 cloudState = {signedIn: false, ready: false, tracks: [], quota: null, pendingDeletions: 0, pendingBytes: 0, pendingUploadFile: null, busy: false};
                 renderCloudLibrary();
             }
@@ -284,15 +302,17 @@ if (panel) {
             }
         });
 
-        cloudStore.subscribeAuth?.(event => {
-            if (event === 'SIGNED_OUT') {
+        cloudStore.subscribeAuth?.((event, session) => {
+            const switched = event === 'SIGNED_IN' && cloudState.userId && session?.user?.id && cloudState.userId !== session.user.id;
+            if (event === 'SIGNED_OUT' || switched) {
+                authEpoch++;
+                if (cloudFileInput) cloudFileInput.disabled = false;
                 cloudState = {signedIn: false, ready: true, tracks: [], quota: null, pendingDeletions: 0, pendingBytes: 0, pendingUploadFile: null, busy: false};
                 cloudStore.clearCache?.();
                 if (getCurrentState().cloudId) clearLocalTrack();
                 renderCloudLibrary();
-            } else if (event === 'SIGNED_IN') {
-                refreshCloudLibrary();
             }
+            if (event === 'SIGNED_IN') refreshCloudLibrary();
         });
         refreshCloudLibrary();
         return {syncCloudButtons, refreshCloudLibrary};

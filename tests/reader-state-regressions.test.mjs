@@ -6,6 +6,62 @@ import {readerAccountKey, readerAccountStorage} from '../lib/reader-account.mjs'
 import * as learningBackup from '../lib/study-backup.mjs';
 const source=readFileSync(new URL('../reader.js',import.meta.url),'utf8');
 
+function readerTargetFixture(search) {
+    const opened = [], jumped = [], frames = [];
+    const state = {books: {prince: {}}, dbLoaded: false};
+    let loaded;
+    const window = {location: new URL('/reader.html' + search, 'https://lanmaospace.pages.dev'), history: {replaceState() {}}};
+    const context = vm.createContext({
+        window, state, URL, URLSearchParams, readerSessionActive: true,
+        loadSavedSettings() {}, loadBookmarks() {}, loadHighlights() {}, applySettings() {}, bindEvents() {}, hideMenu() {},
+        initCustomBooksStorage(callback) { loaded = callback; }, finishCustomBooksLoad() {},
+        loadBookProgress: () => ({chapterIndex: 1, page: 7}), loadSavedProgress: () => ({bookId: 'large'}),
+        getBookHighlights: id => [{id: id + '-mark'}],
+        jumpToHighlight: mark => jumped.push(mark.id), requestAnimationFrame: fn => frames.push(fn),
+        switchView(view, bookId, chapter, page) {
+            state.activeView = view;
+            state.currentBookId = bookId;
+            if (view === 'reader') opened.push([bookId, chapter, page]);
+        },
+    });
+    vm.runInContext(source.slice(source.indexOf('    function init()'), source.indexOf('    function replaceTopLocation(')) + '\ninit();', context);
+    return {opened, jumped, open: window.__lanmaoOpenReaderTarget, load(books) {
+        Object.assign(state.books, books);
+        state.dbLoaded = true;
+        loaded(true);
+        while (frames.length) frames.shift()();
+    }};
+}
+
+test('预热书架直达大文件等本机数据库就绪，沿用书籍进度并定位最后指定的划线', () => {
+    const reader = readerTargetFixture('?shell=1');
+    assert.equal(reader.open('?book=first'), true);
+    assert.equal(reader.open('?book=second&chapter=5&highlight=second-mark'), true);
+    assert.deepEqual(reader.opened, []);
+    reader.load({first: {}, second: {}});
+    assert.deepEqual(reader.opened, [['second', 5, 7]]);
+    assert.deepEqual(reader.jumped, ['second-mark']);
+});
+
+test('冷启动和复用书架的继续阅读均等待本机大书就绪，不回退到默认书', () => {
+    for (const initial of [true, false]) {
+        const reader = readerTargetFixture(initial ? '?view=read&shell=1' : '?shell=1');
+        if (!initial) assert.equal(reader.open('?view=read'), true);
+        assert.deepEqual(reader.opened, []);
+        reader.load({large: {}});
+        assert.deepEqual(reader.opened, [['large', 1, 7]]);
+    }
+});
+
+test('冷启动的旧书延迟读入后不能覆盖刚打开的新书，也不能跳到上一次划线', () => {
+    const reader = readerTargetFixture('?book=large&shell=1');
+    assert.equal(reader.open('?book=prince&highlight=prince-mark'), true);
+    assert.equal(reader.open('?book=prince&page=20'), true);
+    reader.load({large: {}});
+    assert.deepEqual(reader.opened, [['prince', 1, 7], ['prince', 1, 20]]);
+    assert.deepEqual(reader.jumped, []);
+});
+
 function backupFixture(database = null) {
     const storage = new Map();
     const notices = [];

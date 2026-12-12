@@ -156,7 +156,10 @@ function makeSupabaseMock({
                         select() {
                             return {
                                 async single() {
-                                    if (failInsert) return {data: null, error: new Error('quota trigger rejected')};
+                                    if (client.__insertTimeout) throw new Error('timeout before response');
+                                    if (client.__failInsert ?? failInsert) {
+                                        return {data: null, status: 400, error: Object.assign(new Error('quota trigger rejected'), {code: 'P0001'})};
+                                    }
                                     const row = {
                                         id: payload.id || `track-${rows.length + 1}`,
                                         created_at: new Date().toISOString(),
@@ -205,6 +208,7 @@ function makeSupabaseMock({
                     },
                     async remove(paths) {
                         removeCalls += 1;
+                        if (client.__throwStorageRemove) throw new Error('offline during removal');
                         if (client.__failStorageRemove ?? failStorageRemove) {
                             return {data: null, error: new Error('storage remove failed')};
                         }
@@ -417,6 +421,145 @@ test('弱网上传回执丢失时先按固定 ID 核对，严禁误删已入库�
     assert.equal(retried.id, retryMock.rows[0].id);
     assert.equal(retryMock.uploadCalls, 1, '重试同一文件应直接复用固定 ID，不重复上传');
     assert.equal(retryMock.rows.length, 1);
+});
+
+function retryFixture(options = {}) {
+    const mock = makeSupabaseMock(options);
+    const entries = new Map();
+    const storage = {
+        get length() { return entries.size; },
+        key(i) { return [...entries.keys()][i]; },
+        getItem(key) { return entries.get(key) ?? null; },
+        setItem(key, value) { entries.set(key, value); },
+        removeItem(key) { entries.delete(key); },
+    };
+    const open = (client = mock.client) => createAmbientCloudStore({getClient: async () => client, cache: makeMemoryCache(), storage});
+    const file = (byte = 1) => ({
+        name: '私人录音.mp3', type: 'audio/mpeg', lastModified: 100, size: 32,
+        async arrayBuffer() { return new Uint8Array(this.size).fill(byte).buffer; },
+    });
+    return {mock, entries, storage, open, file};
+}
+
+test('刷新后重新选取相同音频，先核对丢失的回执，满额也不重复上传', async () => {
+    const {mock, open, entries, file} = retryFixture({failInsertAfterWrite: true, failCheckAfterLostInsert: true});
+    await assert.rejects(open().upload(file()), {unconfirmed: true});
+    assert.equal(entries.size, 1);
+    assert.doesNotMatch(JSON.stringify([...entries]), /私人录音/);
+    await assert.rejects(open().upload(file()), {unconfirmed: true});
+    assert.equal(mock.rows.length, 1, '二次核对也断网时不得再插入');
+    mock.client.__failCheckAfterLostInsert = false;
+    const page = open();
+    const {tracks} = await page.load();
+    const track = await page.upload({...file(), lastModified: 200}, tracks, {maxTracks: 1, maxTotalBytes: 32});
+    assert.equal(track.recovered, true);
+    assert.equal(track.id, mock.rows[0].id);
+    assert.equal(mock.uploadCalls, 1);
+    assert.equal(mock.storageObjects.size, 1);
+    assert.equal(mock.removeCalls, 0);
+    assert.equal(entries.size, 0);
+});
+
+test('同名同大小的不同音频与不同账号互不影响，同页并发只上传一次', async () => {
+    const {mock, open, entries, file} = retryFixture({failInsertAfterWrite: true, failCheckAfterLostInsert: true});
+    await assert.rejects(open().upload(file()), {unconfirmed: true});
+    const other = makeSupabaseMock({userId: OWNER_UID});
+    const second = await open(other.client).upload(file());
+    assert.notEqual(second.id, mock.rows[0].id);
+    mock.client.__failInsertAfterWrite = false;
+    mock.client.__failCheckAfterLostInsert = false;
+    const [a,b] = await Promise.all([open().upload(file(2)), open().upload(file(2))]);
+    assert.equal(a.id, b.id);
+    assert.equal(mock.storageObjects.size, 2);
+    assert.equal(mock.rows.length, 2);
+    assert.equal(entries.size, 1);
+});
+
+test('登记超时且当时没有查到记录，也不能删除可能仍在提交的文件', async () => {
+    const {mock, open, file} = retryFixture();
+    mock.client.__insertTimeout = true;
+    await assert.rejects(open().upload(file()), {unconfirmed: true});
+    await open().load();
+    assert.equal(mock.removeCalls, 0);
+    mock.client.__insertTimeout = false;
+    const track = await open().upload(file());
+    assert.ok(mock.storageObjects.has(track.file_path));
+    assert.equal(mock.uploadCalls, 1);
+});
+
+test('登记明确失败且删除返回错误或抛异常，刷新及手动清理均保留任务，成功后释放', async () => {
+    const {open, mock, entries, file} = retryFixture({failInsert: true, failStorageRemove: true});
+    await assert.rejects(open().upload(file()), {cleanupPending: true, addedPending: true, pendingCount: 1, pendingBytes: 32});
+    assert.equal(mock.storageObjects.size, 1);
+    const other = makeSupabaseMock({userId: OWNER_UID});
+    assert.equal((await open(other.client).load()).pendingDeletions, 0);
+    assert.equal(other.removeCalls, 0);
+    mock.client.__throwStorageRemove = true;
+    const snapshot = await open().load();
+    assert.equal(snapshot.pendingDeletions, 1);
+    assert.equal(snapshot.pendingBytes, 32);
+    assert.equal(entries.size, 1);
+    await assert.rejects(open().upload(file()), {cleanupPending: true, addedPending: false});
+    assert.equal(mock.uploadCalls, 1);
+    mock.client.__throwStorageRemove = false;
+    mock.client.__failStorageRemove = false;
+    const drained = await open().drainPendingDeletions();
+    assert.equal(drained.ok, true);
+    assert.equal(drained.remaining, 0);
+    assert.equal(mock.storageObjects.size, 0);
+    assert.equal(entries.size, 0);
+    mock.client.__failInsert = false;
+    await open().upload(file());
+    await open().load();
+    assert.equal(mock.storageObjects.size, 1, '新上传不受旧的待清理任务影响');
+});
+
+test('自动清理遇到查询失败或路径已有曲目引用时保护文件，忽略异常本地记录', async () => {
+    const {mock, open, file, entries} = retryFixture({failInsert: true, failStorageRemove: true});
+    await assert.rejects(open().upload(file()), {cleanupPending: true});
+    mock.client.__failStorageRemove = false;
+    mock.client.__failCheckAfterLostInsert = true;
+    assert.equal((await open().load()).pendingDeletions, 1);
+    assert.equal(mock.removeCalls, 1);
+    mock.client.__failCheckAfterLostInsert = false;
+    mock.rows.push({id: 'another-id', file_path: [...mock.storageObjects.keys()][0], user_id: GUEST_UID, size_bytes: 32});
+    const [[key,value]] = entries;
+    entries.set(key.slice(0,-4)+'ffff', JSON.stringify({...JSON.parse(value), id: '../outside'}));
+    assert.equal((await open().load()).pendingDeletions, 0);
+    assert.equal(mock.removeCalls, 1);
+    assert.equal(mock.storageObjects.size, 1);
+});
+
+test('明确拒绝后连路径都查不到时，恢复连接自动补清理', async () => {
+    const {mock, open, file} = retryFixture({failInsert: true, failCheckAfterLostInsert: true});
+    await assert.rejects(open().upload(file()), {cleanupPending: true});
+    assert.equal(mock.removeCalls, 0);
+    mock.client.__failCheckAfterLostInsert = false;
+    assert.equal((await open().load()).pendingDeletions, 0);
+    assert.equal(mock.storageObjects.size, 0);
+});
+
+test('未收到回执的曲目在曲库被主动删除后，再次上传会使用新编号', async () => {
+    const {mock, open, file, entries} = retryFixture({failInsertAfterWrite: true, failCheckAfterLostInsert: true});
+    await assert.rejects(open().upload(file()), {unconfirmed: true});
+    mock.client.__failCheckAfterLostInsert = false;
+    mock.client.__failInsertAfterWrite = false;
+    const [track] = (await open().load()).tracks;
+    await open().remove(track);
+    assert.equal(entries.size, 0);
+    const newTrack = await open().upload(file());
+    assert.notEqual(newTrack.id, track.id);
+    assert.ok(mock.storageObjects.has(newTrack.file_path));
+});
+
+test('浏览器禁用持久化时，仍支持当前页面重试和清理', async () => {
+    const {mock, open, storage, file} = retryFixture({failInsert: true, failStorageRemove: true});
+    storage.setItem = storage.getItem = () => { throw new Error('denied'); };
+    const store = open();
+    await assert.rejects(store.upload(file()), {cleanupPending: true});
+    mock.client.__failStorageRemove = false;
+    assert.equal((await store.load()).pendingDeletions, 0);
+    assert.equal(mock.storageObjects.size, 0);
 });
 
 test('删除时存储清理失败保留待清理队列与配额占用，恢复后批量排空', async () => {

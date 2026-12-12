@@ -96,3 +96,23 @@ begin
 
   raise notice 'PASS: 云端伴读音乐表权限、待清理队列、服务端容量核验触发器、RPC 与私有存储桶全部正常';
 end $$;
+
+-- 只读对账。给上传与登记留出 24 小时，排除已进清理队列的文件。
+-- 第一行统计存储中有文件但曲库无记录的情况，第二行统计已登记却找不到文件的情况。
+-- 字节数只合计已知大小，缺少创建时间的对象不计入。非零结果需复核后再处理。
+select '未登记音频' as issue, count(*) as item_count,
+       coalesce(sum(case when (o.metadata->>'size') ~ '^[0-9]+$'
+                         then (o.metadata->>'size')::bigint end), 0) as known_bytes
+  from storage.objects o
+ where o.bucket_id = 'ambient-tracks'
+   and (to_jsonb(o)->>'created_at')::timestamptz < now() - interval '24 hours'
+   and not exists (select 1 from public.user_ambient_tracks t where t.file_path = o.name)
+   and not exists (select 1 from public.ambient_track_deletions d where d.file_path = o.name)
+union all
+select '缺少音频的曲目', count(*), coalesce(sum(t.size_bytes), 0)
+  from public.user_ambient_tracks t
+ where t.created_at < now() - interval '24 hours'
+   and not exists (
+     select 1 from storage.objects o
+      where o.bucket_id = 'ambient-tracks' and o.name = t.file_path
+   );

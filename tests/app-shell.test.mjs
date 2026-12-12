@@ -233,6 +233,65 @@ test('app-shell 路由识别与安全拦截边界准确，原生 App 壳下自�
     assert.equal(initAppShell({window: androidDom.win, document: androidDom.doc}), null);
 });
 
+function prewarmHome() {
+    const dom = makeFakeDOM();
+    let warm;
+    dom.win.setTimeout = (fn, ms) => { if (ms === 1400) warm = fn; };
+    const {api: shell} = initAppShell({window: dom.win, document: dom.doc});
+    warm();
+    return {...dom, shell, reader: shell.panes.get('reader'), study: shell.panes.get('study')};
+}
+
+test('预热未完成时点击继续阅读，加载后只打开最后指定的书和章节，返回仍可到上一条', () => {
+    const {shell, reader, historyStack, triggerPopstate} = prewarmHome();
+    const opened = [];
+    reader.frame.contentWindow = {__lanmaoOpenReaderTarget(search) { opened.push(search); return true; }};
+    shell.navigate('/reader?book=first');
+    shell.navigate('/reader?book=second&chapter=3&page=4');
+    assert.deepEqual(opened, []);
+    reader.frame.dispatchEvent({type: 'load'});
+    reader.frame.dispatchEvent({type: 'load'});
+    assert.deepEqual(opened, ['?book=second&chapter=3&page=4']);
+    assert.equal(historyStack.length, 3);
+    triggerPopstate(1);
+    assert.equal(opened.at(-1), '?book=first');
+    assert.equal(historyStack.length, 3);
+});
+
+test('加载中切走不补开旧书，学习页锚点在预热完成后定位', () => {
+    const {shell, reader, study} = prewarmHome();
+    const opened = [];
+    reader.frame.contentWindow = {__lanmaoOpenReaderTarget(search) { opened.push(search); return true; }};
+    const scrolled = [];
+    study.frame.contentWindow = {location: {hash: ''}};
+    study.frame.contentDocument = {getElementById: id => ({scrollIntoView: () => scrolled.push(id)})};
+    shell.navigate('/reader?book=first');
+    shell.navigate('/study/#ambient');
+    reader.frame.dispatchEvent({type: 'load'});
+    study.frame.dispatchEvent({type: 'load'});
+    shell.navigate('/reader');
+    assert.deepEqual(opened, []);
+    assert.deepEqual(scrolled, ['ambient']);
+});
+
+test('冷启动未注册切书接口时仅替换子页地址，二次加载仍采用最新目标', () => {
+    const {shell, reader, historyStack} = prewarmHome();
+    const replaced = [];
+    reader.frame.contentWindow = {location: {replace: url => replaced.push(url)}};
+    shell.navigate('/reader?book=local_1&page=20');
+    reader.frame.dispatchEvent({type: 'load'});
+    assert.deepEqual(replaced, ['/reader.html?book=local_1&page=20&shell=1']);
+    assert.equal(reader.ready, false);
+    shell.navigate('/reader?book=local_2');
+    const opened = [];
+    reader.frame.contentWindow.__lanmaoOpenReaderTarget = search => { opened.push(search); return true; };
+    reader.frame.dispatchEvent({type: 'load'});
+    assert.deepEqual(opened, ['?book=local_2']);
+    assert.equal(replaced.length, 1);
+    assert.equal(historyStack.length, 3);
+    assert.equal(reader.ready, true);
+});
+
 test('保活外壳支持全站零销毁切换、不以 display:none 隐藏、正确响应 popstate 与原生返回/音量键', () => {
     const dom = makeFakeDOM('https://lanmaospace.pages.dev/');
     let disposeCount = 0;

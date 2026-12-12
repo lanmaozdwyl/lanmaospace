@@ -6253,48 +6253,55 @@
         bindEvents();
 
         // 1. 捕获初始地址栏目标，避免在 IndexedDB 异步读取完成前被初始书架路由改写抹除
+        function resolveRequestedBook(params) {
+            if (!params.get('book') && params.get('view') === 'read') {
+                params.set('book', loadSavedProgress()?.bookId || 'prince');
+            }
+            return params.get('book');
+        }
         const initialParams = new URLSearchParams(window.location.search);
-        const initialBook = initialParams.get('book');
-        let wantedMark = initialParams.get('highlight');
-        function locateInitialMark() {
-            if (!wantedMark || state.currentBookId !== initialBook) return;
-            const mark = getBookHighlights(initialBook).find(item => item.id === wantedMark);
-            wantedMark = null;
+        const initialBook = resolveRequestedBook(initialParams);
+        let latestTarget = initialParams;
+        let renderedTarget = null;
+        let initialViewReady = false;
+
+        function openRequestedBook(bookParam, params) {
+            const bookProg = loadBookProgress(bookParam);
+            const chapter = parseInt(params.get('chapter'), 10);
+            const page = parseInt(params.get('page'), 10);
+            const targetChap = Number.isNaN(chapter) ? (bookProg?.chapterIndex ?? 0) : Math.max(0, chapter);
+            const targetPg = Number.isNaN(page) ? (bookProg?.page ?? 1) : Math.max(1, page);
+            switchView('reader', bookParam, targetChap, targetPg, true);
+            renderedTarget = params;
+            const wantedMark = params.get('highlight');
+            if (!wantedMark) return;
+            const mark = getBookHighlights(bookParam).find(item => item.id === wantedMark);
             requestAnimationFrame(() => requestAnimationFrame(() => {
-                if (state.currentBookId !== initialBook || state.activeView !== 'reader') return;
+                if (!readerSessionActive || latestTarget !== params ||
+                    state.currentBookId !== bookParam || state.activeView !== 'reader') return;
                 if (mark) jumpToHighlight(mark);
                 else showToast('这条划线已移除，可在本章查阅原文。');
             }));
         }
-        const initialView = initialParams.get('view');
-        const initialChapter = initialParams.get('chapter');
-        const initialPage = initialParams.get('page');
 
         // 2. 同步加载本机离线书籍 (localStorage 快速镜像 + 异步 IndexedDB)
-        initCustomBooksStorage((hasNew) => {
+        initCustomBooksStorage(() => {
             finishCustomBooksLoad();
-            // IndexedDB 异步读取完成回调：优先使用初始地址捕获的目标，防止被初始书架路由覆盖
-            const targetBookId = initialBook || new URLSearchParams(window.location.search).get('book');
-            const targetBook = targetBookId ? state.books[targetBookId] : null;
-            const needsRender = targetBook && (
-                state.activeView !== 'reader' ||
-                state.currentBookId !== targetBookId ||
-                (targetBook.format === 'pdf' && !state.pdfFlipInstance)
-            );
-            if (needsRender) {
-                const bookProg = loadBookProgress(targetBookId);
-                let targetChap = (bookProg && typeof bookProg.chapterIndex === 'number') ? bookProg.chapterIndex : 0;
-                let targetPg = (bookProg && typeof bookProg.page === 'number') ? bookProg.page : 1;
-                if (initialChapter !== null) {
-                    const parsedC = parseInt(initialChapter, 10);
-                    if (!isNaN(parsedC)) targetChap = Math.max(0, parsedC);
-                }
-                if (initialPage !== null) {
-                    const parsedP = parseInt(initialPage, 10);
-                    if (!isNaN(parsedP)) targetPg = Math.max(1, parsedP);
-                }
-                switchView('reader', targetBookId, targetChap, targetPg, true);
-                locateInitialMark();
+            if (!readerSessionActive || !initialViewReady) return;
+            // 预热期间可能已切书。只允许最后一次直达请求消费异步读出的书籍。
+            const targetBookId = latestTarget === initialParams
+                ? initialBook || new URLSearchParams(window.location.search).get('book')
+                : latestTarget.get('book');
+            if (!targetBookId) return;
+            const targetBook = state.books[targetBookId];
+            if (!targetBook) {
+                showToast('未能从当前设备读取这本书，请检查书架或重新导入。');
+                return;
+            }
+            const waitingForPdf = targetBook.format === 'pdf' && !state.pdfFlipInstance &&
+                state.activeView === 'reader' && state.currentBookId === targetBookId;
+            if (waitingForPdf || (renderedTarget !== latestTarget && state.currentBookId !== targetBookId)) {
+                openRequestedBook(targetBookId, latestTarget);
             }
         });
 
@@ -6305,33 +6312,10 @@
             try {
                 const shelfUrl = new URL(window.location.href);
                 shelfUrl.searchParams.delete('book');
-                window.history.replaceState({ view: 'bookshelf' }, '', shelfUrl.toString());
-            } catch (_) {}
-            const bookProg = loadBookProgress(bookParam);
-            let targetChap = (bookProg && typeof bookProg.chapterIndex === 'number') ? bookProg.chapterIndex : 0;
-            let targetPg = (bookProg && typeof bookProg.page === 'number') ? bookProg.page : 1;
-            if (initialChapter !== null) {
-                const parsedC = parseInt(initialChapter, 10);
-                if (!isNaN(parsedC)) targetChap = Math.max(0, parsedC);
-            }
-            if (initialPage !== null) {
-                const parsedP = parseInt(initialPage, 10);
-                if (!isNaN(parsedP)) targetPg = Math.max(1, parsedP);
-            }
-            switchView('reader', bookParam, targetChap, targetPg, true);
-                locateInitialMark();
-        } else if (initialView === 'read') {
-            try {
-                const shelfUrl = new URL(window.location.href);
                 shelfUrl.searchParams.delete('view');
                 window.history.replaceState({ view: 'bookshelf' }, '', shelfUrl.toString());
             } catch (_) {}
-            const saved = loadSavedProgress();
-            const targetBook = (saved && saved.bookId && state.books[saved.bookId]) ? saved.bookId : 'prince';
-            const bookProg = loadBookProgress(targetBook);
-            const targetChap = (bookProg && typeof bookProg.chapterIndex === 'number') ? bookProg.chapterIndex : ((saved && saved.chapterIndex) || 0);
-            const targetPg = (bookProg && typeof bookProg.page === 'number') ? bookProg.page : ((saved && saved.page) || 1);
-            switchView('reader', targetBook, targetChap, targetPg, true);
+            openRequestedBook(bookParam, initialParams);
         } else {
             // 默认展现“我的书架”总览大厅，书籍需从书架点击进入
             try {
@@ -6339,11 +6323,12 @@
             } catch (_) {}
             switchView('bookshelf', null, null, null, false);
         }
+        initialViewReady = true;
 
         if (initialParams.get('sample')==='1' && state.currentBookId==='prince') {
             requestAnimationFrame(()=>requestAnimationFrame(()=>{
                 const content=document.getElementById('reader-content'), paragraph=content?.querySelector('p');
-                if(!paragraph || !readerSessionActive || state.currentBookId!=='prince')return;
+                if(!paragraph || !readerSessionActive || latestTarget !== initialParams || state.currentBookId!=='prince')return;
                 const dialog=document.createElement('dialog');
                 dialog.className='review-editor';dialog.setAttribute('aria-label','试读一段');
                 dialog.innerHTML='<h2>试读一段</h2><blockquote></blockquote><p>读完后，把想记住的一点写成明天的问题。</p><button type="button">划下这段，出一道题</button> <button type="button">继续阅读</button>';
@@ -6380,40 +6365,13 @@
             try {
                 const params = new URLSearchParams(searchStr || '');
                 if (params.get('sample') === '1') return false;
-                const reqBook = params.get('book');
-                const reqView = params.get('view');
-                const reqChap = params.get('chapter');
-                const reqPage = params.get('page');
-                const reqHighlight = params.get('highlight');
-                if (reqBook && state.books[reqBook]) {
-                    const bookProg = loadBookProgress(reqBook);
-                    let targetChap = (bookProg && typeof bookProg.chapterIndex === 'number') ? bookProg.chapterIndex : 0;
-                    let targetPg = (bookProg && typeof bookProg.page === 'number') ? bookProg.page : 1;
-                    if (reqChap !== null) {
-                        const parsedC = parseInt(reqChap, 10);
-                        if (!isNaN(parsedC)) targetChap = Math.max(0, parsedC);
-                    }
-                    if (reqPage !== null) {
-                        const parsedP = parseInt(reqPage, 10);
-                        if (!isNaN(parsedP)) targetPg = Math.max(1, parsedP);
-                    }
-                    switchView('reader', reqBook, targetChap, targetPg, true);
-                    if (reqHighlight) {
-                        wantedMark = reqHighlight;
-                        locateInitialMark();
-                    }
-                    return true;
-                }
-                if (reqView === 'read') {
-                    const saved = loadSavedProgress();
-                    const targetBook = (saved && saved.bookId && state.books[saved.bookId]) ? saved.bookId : 'prince';
-                    const bookProg = loadBookProgress(targetBook);
-                    const targetChap = (bookProg && typeof bookProg.chapterIndex === 'number') ? bookProg.chapterIndex : ((saved && saved.chapterIndex) || 0);
-                    const targetPg = (bookProg && typeof bookProg.page === 'number') ? bookProg.page : ((saved && saved.page) || 1);
-                    switchView('reader', targetBook, targetChap, targetPg, true);
-                    return true;
-                }
-                return false;
+                const reqBook = resolveRequestedBook(params);
+                if (!reqBook) return false;
+                if (!state.books[reqBook] && state.dbLoaded) return false;
+                latestTarget = params;
+                // 大书只有 IndexedDB 中有正文，不重载整个阅读器，待读取完成后再打开。
+                if (state.books[reqBook]) openRequestedBook(reqBook, params);
+                return true;
             } catch (_) {
                 return false;
             }
