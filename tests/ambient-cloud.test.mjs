@@ -765,7 +765,7 @@ test('跨账号切换隔离共享缓存，过期在途请求不会污染新账�
 
         // 访客 A 过期请求此刻才返回，绝不能覆盖店主 B 的共享缓存
         releaseGuestLoad();
-        await guestPending;
+        await assert.rejects(guestPending, {code: 'STALE_AUDIO_SESSION'}, '旧账号数据不能返回给当前页面');
         const ownerAgain = await storeB.load();
         assert.equal(ownerAgain.userId, OWNER_UID);
         assert.equal(ownerAgain.tracks[0].id, 'owner-t1', '过期请求不得污染新账号的缓存');
@@ -963,10 +963,10 @@ function createMockAudioIdb({initialVersion = 0, seedV1Tracks = []} = {}) {
 
 test('createAudioBlobCache 将二进制与元数据拆分存储：淘汰绝不调用 tracks.getAll()，命中只更新 tracks_meta', async () => {
     const idb = createMockAudioIdb();
-    const cache = createAudioBlobCache({indexedDB: idb.indexedDB, maxEntries: 2, maxBytes: 20});
+    // 模拟同一毫秒的多次访问，不能依靠计时器延迟决定淘汰顺序。
+    const cache = createAudioBlobCache({indexedDB: idb.indexedDB, maxEntries: 2, maxBytes: 20, now: () => 100});
 
     await cache.put('t1', 'u1/1.mp3', new Uint8Array(8).buffer);
-    await new Promise(r => setTimeout(r, 5));
     await cache.put('t2', 'u1/2.mp3', new Uint8Array(8).buffer);
     assert.equal(idb.calls.tracksGetAll, 0, '严禁对存储音频二进制的 tracks 调用 getAll()');
     assert.equal(idb.calls.metaGetAll, 2);
@@ -978,7 +978,6 @@ test('createAudioBlobCache 将二进制与元数据拆分存储：淘汰绝不�
     assert.equal(idb.calls.tracksPut, putsBeforeGet, '缓存命中只更新 tracks_meta，不能重写 ArrayBuffer');
 
     // 写入 t3 触发条数/容量淘汰，应淘汰最久未用的 t2 而保留 t1 和 t3
-    await new Promise(r => setTimeout(r, 5));
     await cache.put('t3', 'u1/3.mp3', new Uint8Array(8).buffer);
     assert.equal(idb.calls.tracksGetAll, 0);
     assert.equal(idb.stores.get('tracks').data.has('t2'), false);
@@ -1002,4 +1001,139 @@ test('createAudioBlobCache 支持 v1 -> v2 无损迁移并补齐 tracks_meta', a
     assert.equal(got.byteLength, 4);
     assert.equal(idb.stores.get('tracks_meta').data.get('old-1').bytes, 4);
     assert.equal(Object.hasOwn(idb.stores.get('tracks').data.get('old-1'), 'lastAccess'), false);
+});
+
+test('旧页阻塞、存储被禁或暂时打不开时直接回退；下一次可重试，迟到连接及时关闭', async () => {
+    let openCount = 0;
+    let late;
+    let closeCount = 0;
+    const mock = createMockAudioIdb();
+    const idb = {open(...args) {
+        openCount++;
+        if (openCount === 1) throw new Error('暂时禁用');
+        if (openCount === 2) {
+            late = {result: {close() { closeCount++; }}};
+            queueMicrotask(() => late.onblocked());
+            return late;
+        }
+        return mock.indexedDB.open(...args);
+    }};
+    const cache = createAudioBlobCache({indexedDB: idb});
+    assert.equal(await cache.get('a', 'a.mp3'), null);
+    assert.equal(await cache.get('a', 'a.mp3'), null);
+    await cache.put('a', 'a.mp3', new ArrayBuffer(3));
+    late.onsuccess();
+    assert.equal(closeCount, 1);
+    assert.equal((await cache.get('a', 'a.mp3')).byteLength, 3);
+    assert.equal(openCount, 3);
+});
+
+test('云音频缓存不阻塞其他页面升级，连接被系统关闭后也可重新打开', async () => {
+    const mock = createMockAudioIdb();
+    let db, opens = 0, closes = 0;
+    const cache = createAudioBlobCache({indexedDB: {open(...args) {
+        const req = mock.indexedDB.open(...args);
+        opens++;
+        db = req.result;
+        db.close = () => closes++;
+        return req;
+    }}});
+    await cache.put('t', 'u/a.mp3', new ArrayBuffer(4));
+    db.onversionchange();
+    assert.equal(closes, 1);
+    assert.equal((await cache.get('t', 'u/a.mp3')).byteLength, 4);
+    db.onclose();
+    assert.equal((await cache.get('t', 'u/a.mp3')).byteLength, 4);
+    assert.equal(opens, 3);
+});
+
+test('打开或读写音频缓存无响应时有明确上限，卡住的事务会中止', async () => {
+    const stuck = createAudioBlobCache({indexedDB: {open: () => ({})}, timeoutMs: 8});
+    assert.equal(await stuck.get('t', 'u/a.mp3'), null);
+    let aborted = 0;
+    const db = {transaction: () => ({
+        objectStore: () => ({get: () => ({})}), abort() { aborted++; },
+    })};
+    const stuckTx = createAudioBlobCache({timeoutMs: 8, indexedDB: {open() {
+        const req = {result: db};
+        queueMicrotask(() => req.onsuccess());
+        return req;
+    }}});
+    assert.equal(await stuckTx.get('t', 'u/a.mp3'), null);
+    assert.equal(aborted, 1);
+});
+
+test('两个页面在相同时间访问缓存，替换同一文件不重复计算容量', async () => {
+    const idb = createMockAudioIdb();
+    const opts = {indexedDB: idb.indexedDB, maxBytes: 8, now: () => 100};
+    const a = createAudioBlobCache(opts);
+    const b = createAudioBlobCache(opts);
+    await a.put('t1', 'u/1', new ArrayBuffer(4));
+    await b.put('t2', 'u/2', new ArrayBuffer(4));
+    await a.put('t1', 'u/1', new ArrayBuffer(3));
+    assert.equal(idb.stores.get('tracks').data.size, 2);
+    await b.put('t3', 'u/3', new ArrayBuffer(5));
+    assert.equal(await b.get('t2', 'u/2'), null);
+    assert.equal((await a.get('t1', 'u/1')).byteLength, 3);
+    assert.equal((await a.get('t3', 'u/3')).byteLength, 5);
+    assert.equal(idb.calls.tracksGetAll, 0);
+});
+
+test('先核对登录人再查音频缓存；切号、退出、路径不一致均不读取旧副本', async () => {
+    const cache = makeMemoryCache();
+    const mock = makeSupabaseMock();
+    let reads = 0;
+    cache.get = async () => { reads++; return new ArrayBuffer(2); };
+    const store = createAmbientCloudStore({getClient: async () => mock.client, cache, storage: null});
+    const mine = {id: 't1', file_path: GUEST_UID + '/rain.mp3', user_id: GUEST_UID};
+    await assert.rejects(store.download({...mine, user_id: OWNER_UID}), /当前账号/);
+    await assert.rejects(store.download({...mine, file_path: OWNER_UID + '/rain.mp3'}), /当前账号/);
+    mock.client.auth.getSession = async () => ({data: {session: null}});
+    await assert.rejects(store.download(mine), /先登录/);
+    assert.equal(reads, 0);
+    assert.equal(mock.downloadCalls, 0);
+});
+
+test('账号退出或切换后，迟到的缓存和下载结果不能交给播放器或写回缓存', async () => {
+    for (const mode of ['cache', 'network']) {
+        const cache = makeMemoryCache();
+        const mock = makeSupabaseMock();
+        const track = {id: 't1', user_id: GUEST_UID, file_path: GUEST_UID + '/rain.mp3'};
+        let release;
+        const delayed = new Promise(resolve => { release = resolve; });
+        if (mode === 'cache') cache.get = () => delayed;
+        else mock.client.storage.from = () => ({download: async () => ({data: await delayed})});
+        const store = createAmbientCloudStore({getClient: async () => mock.client, cache, storage: null});
+        const pending = store.download(track);
+        await new Promise(resolve => setImmediate(resolve));
+        await store.clearCache();
+        release(new ArrayBuffer(8));
+        await assert.rejects(pending, {code: 'STALE_AUDIO_SESSION'});
+        assert.equal(cache.map.size, 0);
+    }
+});
+
+test('强制刷新先返回时，更早的慢请求沿用新曲库，不能覆盖刷新结果', async () => {
+    let release;
+    const delayed = new Promise(resolve => { release = resolve; });
+    const mock = makeSupabaseMock({rpcQuota: {pending_deletions: 0}});
+    let lists = 0;
+    mock.client.from = () => ({
+        select() { return this; }, eq() { return this; },
+        async order() {
+            if (++lists === 1) {
+                await delayed;
+                return {data: [{id: 'old'}]};
+            }
+            return {data: [{id: 'new'}]};
+        },
+    });
+    const store = createAmbientCloudStore({getClient: async () => mock.client, cache: makeMemoryCache(), storage: null});
+    const first = store.load();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal((await store.load({force: true})).tracks[0].id, 'new');
+    release();
+    assert.equal((await first).tracks[0].id, 'new');
+    assert.equal((await store.load()).tracks[0].id, 'new');
+    assert.equal(lists, 2);
 });

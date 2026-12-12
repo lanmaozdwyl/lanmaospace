@@ -88,7 +88,7 @@ for (const path of [
     'tools/tools.js', 'tools/tools.css',
     'study/study.js', 'study/study.css', 'study/helper.mjs', 'study/reviews.mjs', 'study/card-manager.mjs',
     'lib/home-study.mjs', 'lib/study-plan.mjs', 'lib/study-backup.mjs', 'lib/review-cards.mjs',
-    'lib/ambient-mixer.mjs', 'lib/ambient-scenes.mjs', 'lib/ambient-session.mjs', 'lib/ambient-cloud.mjs', 'lib/ambient-cloud-ui.mjs', 'lib/app-shell.mjs',
+    'lib/ambient-mixer.mjs', 'lib/ambient-scenes.mjs', 'lib/ambient-session.mjs', 'lib/ambient-cloud.mjs', 'lib/ambient-blob-cache.mjs', 'lib/ambient-cloud-ui.mjs', 'lib/app-shell.mjs',
     'lib/reader-scene.mjs', 'lib/reader-account.mjs', 'lib/reader-storage.mjs', 'lib/reader-book-db.mjs',
     'lib/reader-text-engine.mjs', 'lib/reader-worker-client.mjs', 'lib/workers/reader-worker.mjs',
     'lib/core/lifecycle.mjs', 'lib/core/session-store.mjs', 'lib/core/cache-manager.mjs', 'lib/core/focus-store.mjs', 'lib/core/index.mjs',

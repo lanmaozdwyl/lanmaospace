@@ -64,6 +64,7 @@ try {
     for (const [path, marker] of Object.entries({
         '/': 'home-primary-action', '/login.html': 'login-form', '/study/': 'study-main',
         '/reader.html': 'reader-audio-panel', '/space.html': 'space-form', '/memo.html': 'memo-sync-status',
+        '/lib/ambient-blob-cache.mjs': 'createAudioBlobCache', '/lib/ambient-cloud.mjs': 'STALE_AUDIO_SESSION',
         '/lib/app-shell.mjs': 'getNavigationSummary', '/reader.js': 'showReadRetry',
         '/lib/core/navigation-assets.mjs': 'prefetchAllowed', '/lib/core/navigation-timing.mjs': 'createNavigationTiming',
         '/lib/supabase-client.js': 'canRetryRead', '/focus.js': '__lanmaoEnsureFocusHost',
@@ -117,7 +118,12 @@ try {
             });
         };
         try {
-            await run(page, open, go);
+            let timer;
+            try {
+                await Promise.race([run(page, open, go), new Promise((_, reject) => {
+                    timer = setTimeout(() => reject(new Error('浏览器场景超时 ' + name)), 45000);
+                })]);
+            } finally { clearTimeout(timer); }
             assert.deepEqual(errors, []);
             console.log('PASS', name, width);
         } catch (error) {
@@ -249,6 +255,36 @@ try {
             return {blocked, count, rolledBack, title: text.title, body: text.chapters[0].content, size: pdf.pdfData.byteLength, stopped};
         });
         assert.deepEqual(actual, {blocked: true, count: 0, rolledBack: true, title: '旧书', body: '完整正文', size: 3, stopped: true});
+    });
+
+    await scenario('blocked audio cache, eviction and connection release', 390, async (page, open) => {
+        await open('/study/');
+        const result = await page.evaluate(async () => {
+            const {createAudioBlobCache} = await import('/lib/ambient-blob-cache.mjs');
+            const name = 'lanmao_ambient_cloud_cache_v1';
+            const openDb = version => new Promise((resolve, reject) => {
+                const req = indexedDB.open(name, version);
+                req.onerror = () => reject(req.error);
+                req.onsuccess = () => resolve(req.result);
+                req.onblocked = () => reject(new Error('音频缓存连接没有及时释放'));
+            });
+            const legacy = await openDb(1);
+            const options = {now: () => 123, maxEntries: 2};
+            const cache = createAudioBlobCache(options);
+            const peer = createAudioBlobCache(options);
+            const fallback = (await cache.get('t1', 'u/1')) === null;
+            legacy.close();
+            await cache.put('t1', 'u/1', new ArrayBuffer(3));
+            await peer.put('t2', 'u/2', new ArrayBuffer(4));
+            const hit = (await cache.get('t1', 'u/1'))?.byteLength;
+            await peer.put('t3', 'u/3', new ArrayBuffer(5));
+            const gone = (await cache.get('t2', 'u/2')) === null;
+            const remained = (await peer.get('t1', 'u/1'))?.byteLength;
+            const upgraded = await openDb(3);
+            upgraded.close();
+            return {fallback, hit, gone, remained, scannedAudio: window.fixture.stores.includes('tracks')};
+        });
+        assert.deepEqual(result, {fallback: true, hit: 3, gone: true, remained: 3, scannedAudio: false});
     });
 
     await scenario('member route changes profile', 1280, async (page, open) => {

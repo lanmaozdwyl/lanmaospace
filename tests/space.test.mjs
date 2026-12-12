@@ -201,12 +201,15 @@ test('成员空间主页编辑：简介 0/600 实时字数统计、未保存修�
 });
 
 test('真实浏览器渲染：成员空间有一条动态时正常渲染卡片，不触发只读属性 TypeError', async (t) => {
-    const explicitChrome = process.env.CHROME_BIN;
-    if (explicitChrome && !existsSync(explicitChrome)) throw new Error('CHROME_BIN 未指向有效的 Chrome 程序');
-    const chromeBin = explicitChrome || ['google-chrome', 'chromium', 'chromium-browser'].find(bin => {
-        const res = spawnSync(bin, ['--version'], { stdio: 'ignore' });
-        return res.status === 0;
-    });
+    const explicitChrome = process.env.LANMAO_CHROME_BIN;
+    if (explicitChrome && !existsSync(explicitChrome)) throw new Error('LANMAO_CHROME_BIN 未指向有效的 Chrome 程序');
+    // 宿主的 CHROME_BIN 可能是命令名或未安装的占位路径，继续查找 PATH 中的浏览器。
+    const hint = process.env.CHROME_BIN;
+    const chromeBin = explicitChrome || (hint && existsSync(hint) ? hint : null)
+        || ['google-chrome', 'chromium', 'chromium-browser'].find(bin => {
+            const res = spawnSync(bin, ['--version'], {stdio: 'ignore', timeout: 5000, windowsHide: true});
+            return res.status === 0;
+        });
     if (!chromeBin) {
         t.skip('环境未安装 Chrome/Chromium，跳过真实浏览器测试');
         return;

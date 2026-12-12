@@ -27,6 +27,8 @@ python -m http.server 8766 --bind 127.0.0.1
 
 在干净的检出目录运行 `node scripts/build.mjs`，然后用 `node scripts/verify-browser.mjs` 验证构建好的 `dist/`。也可传入其他构建目录。测试可使用外部安装的 Playwright、Chrome 与 Python，分别把 `PLAYWRIGHT_MODULE`、`CHROME_BIN`、`PYTHON` 设为对应的入口文件或可执行文件路径。在已能直接导入 Playwright 且已安装其 Chromium 和 Python 的环境下可省略。无需给网站添加运行依赖。
 
+运行 `node --test tests/space.test.mjs` 时，指定 `LANMAO_CHROME_BIN` 可强制执行成员页的浏览器测试，路径错误会报告失败。没有显式指定时，尝试可用的 `CHROME_BIN` 或系统浏览器，找不到时单独报告跳过。
+
 测试在本机回环地址启动临时服务器，使用合成账号和隔离浏览器检查计时器、切书、成员主页、备份及故障重试，并拦截外网访问。真实服务另用 `node scripts/verify-live.mjs` 验收。需要查看跳转耗时，可在顶层页面控制台执行 `window.__lanmaoShellApi?.getNavigationSummary()`。数据为本页最近 40 次有效切换到目标框架加载并获得绘制机会的时间，分首次加载和复用，不代表网络延迟或所有异步内容加载完成。
 
 ## 部署
