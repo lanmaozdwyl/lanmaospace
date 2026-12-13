@@ -1,6 +1,6 @@
 import {sceneLayers, sceneNames} from './lib/ambient-scenes.mjs?v=20261209c';
 import {ReaderScene} from './lib/reader-scene.mjs?v=20261213h';
-import {attachMixer} from './lib/ambient-mixer.mjs?v=20261213h';
+import {attachMixer} from './lib/ambient-mixer.mjs?v=20261213i';
 import {connectAmbientSession} from './lib/ambient-session.mjs';
 import {installViewport} from './lib/viewport.mjs';
 installViewport();
@@ -729,6 +729,7 @@ if (panel) {
             setMixOptions(opts) { player.mixer?.setOptions(opts); },
             setTrackSpatial(index, pan, depth) { player.mixer?.setTrackSpatial?.(index, pan, depth); },
             resetSpatial() { player.mixer?.resetSpatial?.(); },
+            syncFavorites() { return player.mixer?.syncFavorites?.() ?? Promise.resolve({status: 'unavailable'}); },
             advanceWeatherStage() { return player.mixer?.advanceWeatherStage?.() ?? null; },
             applyPreset(preset, playAfter = true) {
                 if (!preset || typeof preset !== 'object') return null;

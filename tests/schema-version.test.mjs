@@ -27,7 +27,7 @@ test('supabase/*.sql 中定义的所有表、函数与触发器均已纳入 sche
         }
     }
 
-    assert.equal(tables.size, 13, `核心表应为 13 张，实际扫出 ${tables.size} 张: ${[...tables].join(', ')}`);
+    assert.equal(tables.size, 14, `核心表应为 14 张，实际扫出 ${tables.size} 张: ${[...tables].join(', ')}`);
     for (const table of tables) {
         assert.ok(schemaVersionSql.includes(`'${table}'`), `schema-version.sql 漏掉了表 ${table}`);
     }
@@ -56,8 +56,8 @@ test('verifyDatabaseSchema 准确识别版本一致、版本落后、缺项、�
             return new Response(JSON.stringify({
                 schema_version: EXPECTED_SCHEMA_VERSION,
                 ok: true,
-                tables_expected: 13,
-                tables_present: 13,
+                tables_expected: 14,
+                tables_present: 14,
                 rpcs_expected: 17,
                 rpcs_present: 17,
                 modules: {memo: true, space: true, guestbook: true, ambient: true, storage: true},
@@ -76,8 +76,8 @@ test('verifyDatabaseSchema 准确识别版本一致、版本落后、缺项、�
         fetchImpl: async () => new Response(JSON.stringify({
             schema_version: EXPECTED_SCHEMA_VERSION,
             ok: true,
-            tables_expected: 13,
-            tables_present: 12,
+            tables_expected: 14,
+            tables_present: 13,
             rpcs_expected: 17,
             rpcs_present: 17,
             modules: {memo: true, space: true, guestbook: false, ambient: true, storage: true},
@@ -139,7 +139,7 @@ test('数据库自检在网关错误后重新读取，普通 404 或 403 不会�
     const recovered = await verifyDatabaseSchema({...cfg, fetchImpl: async () => {
         if (++count === 1) return new Response('proxy temporarily unavailable', {status: 502});
         return Response.json({
-            schema_version: EXPECTED_SCHEMA_VERSION, ok: true, tables_expected: 13, tables_present: 13,
+            schema_version: EXPECTED_SCHEMA_VERSION, ok: true, tables_expected: 14, tables_present: 14,
             rpcs_expected: 17, rpcs_present: 17, modules: {memo: true, space: true, guestbook: true, ambient: true, storage: true},
             missing: [],
         });

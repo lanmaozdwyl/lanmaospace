@@ -1224,3 +1224,367 @@ test('lib/ambient-visual.mjs 解析全场景可视化主题并尊重减弱动画
     ctrl.destroy();
     assert.equal(docListeners.visibilitychange, undefined);
 });
+
+test('ambient-favorites-sync 合并规则：时间戳优先、90 天墓碑传播删除、50 条上限与缺表/离线回退', async () => {
+    const syncMod = await import('../lib/ambient-favorites-sync.mjs');
+    const DAY = 24 * 60 * 60 * 1000;
+    const now = 1_800_000_000_000;
+
+    const merged = syncMod.mergeFavoriteRecords(
+        [
+            {
+                name: '晨读雨',
+                main: 'rain-light',
+                tracks: [{id: 'campfire', level: 20}, {id: '', level: 0}],
+                updatedAt: now - 5000,
+            },
+            {
+                name: '旧书架已删',
+                main: 'rain-light',
+                tracks: [{id: '', level: 0}, {id: '', level: 0}],
+                updatedAt: now - 1000,
+                deletedAt: now - 1000,
+            },
+            {
+                name: '过期墓碑',
+                main: 'rain-light',
+                tracks: [{id: '', level: 0}, {id: '', level: 0}],
+                updatedAt: now - 95 * DAY,
+                deletedAt: now - 95 * DAY,
+            },
+            {
+                name: '仅本地收藏',
+                main: 'waves',
+                weather: true,
+                tracks: [{id: 'forest', level: 30}, {id: '', level: 0}],
+                updatedAt: 0,
+            },
+        ],
+        [
+            {
+                name: '晨读雨',
+                main: 'rain-heavy',
+                weather: true,
+                tracks: [{id: 'campfire', level: 45}, {id: 'forest', level: 15}],
+                updatedAt: now - 2000,
+            },
+            {
+                name: '旧书架已删',
+                main: 'soft-fan',
+                tracks: [{id: 'study-piano', level: 35}, {id: '', level: 0}],
+                updatedAt: now - 4000,
+            },
+            {
+                name: '远端新增',
+                main: 'campfire',
+                spatial: true,
+                spatialTracks: [{pan: -0.4, depth: 0.2}, {pan: 0.5, depth: 0.6}],
+                tracks: [{id: 'warm-guitar', level: 40}, {id: '', level: 0}],
+                updatedAt: now - 3000,
+            },
+        ],
+        {now}
+    );
+
+    assert.deepEqual(merged.active.map((x) => x.name), ['晨读雨', '仅本地收藏', '远端新增']);
+    assert.equal(merged.active[0].main, 'rain-heavy');
+    assert.equal(merged.active[0].weather, true);
+    assert.equal(merged.active[2].spatial, true);
+    assert.equal(merged.records.some((x) => x.name === '过期墓碑'), false);
+    assert.deepEqual(merged.toPush.map((x) => x.name), ['仅本地收藏', '旧书架已删']);
+
+    // 同一毫秒冲突时删除墓碑优先；保存同名更新时间可复活
+    const tie = syncMod.mergeFavoriteRecords(
+        [{name: '同刻冲突', main: 'rain-light', tracks: [{id: '', level: 0}, {id: '', level: 0}], updatedAt: 5000}],
+        [{name: '同刻冲突', main: 'rain-light', tracks: [{id: '', level: 0}, {id: '', level: 0}], updatedAt: 5000, deletedAt: 5000}],
+        {now}
+    );
+    assert.equal(tie.active.length, 0);
+    const resurrected = syncMod.mergeFavoriteRecords(
+        tie.records,
+        [{name: '同刻冲突', main: 'stream', tracks: [{id: 'forest', level: 40}, {id: '', level: 0}], updatedAt: 6000}],
+        {now}
+    );
+    assert.equal(resurrected.active.length, 1);
+    assert.equal(resurrected.active[0].main, 'stream');
+
+    // 超出 50 个活跃收藏按更新时间保留最新 50 个
+    const many = Array.from({length: 55}, (_, i) => ({
+        name: `mix-${i}`,
+        main: 'rain-light',
+        tracks: [{id: '', level: 0}, {id: '', level: 0}],
+        updatedAt: 1000 + i,
+    }));
+    const capped = syncMod.mergeFavoriteRecords(many, [], {now});
+    assert.equal(capped.active.length, 50);
+    assert.equal(capped.active.some((x) => x.name === 'mix-0'), false);
+    assert.equal(capped.active.some((x) => x.name === 'mix-54'), true);
+
+    // 缺表（PGRST205 / 42P01）与离线错误回退
+    let mode = 'schema-missing';
+    const upsertedBatches = [];
+    const syncSvc = syncMod.createAmbientFavoritesSync({
+        now: () => now,
+        getClient: () => ({
+            from(table) {
+                assert.equal(table, 'user_ambient_favorites');
+                return {
+                    select() {
+                        return {
+                            async eq() {
+                                if (mode === 'schema-missing') return {data: null, error: {code: 'PGRST205', message: 'Could not find table user_ambient_favorites'}};
+                                if (mode === 'offline') throw new Error('network down');
+                                return {
+                                    data: [{
+                                        name: '云端方案',
+                                        config: {main: 'night-train', weather: true, tracks: [{id: 'rain-light', level: 30}, {id: '', level: 0}]},
+                                        updated_at: new Date(now - 500).toISOString(),
+                                        deleted_at: null,
+                                    }],
+                                    error: null,
+                                };
+                            },
+                        };
+                    },
+                    async upsert(rows) {
+                        upsertedBatches.push(rows);
+                        return {error: null};
+                    },
+                };
+            },
+        }),
+    });
+
+    const resMissing = await syncSvc.sync({
+        userId: 'u-1',
+        localRecords: [{name: '本机保留', main: 'rain-light', tracks: [{id: '', level: 0}, {id: '', level: 0}], updatedAt: 1000}],
+    });
+    assert.equal(resMissing.status, 'schema-missing');
+    assert.deepEqual(resMissing.active.map((x) => x.name), ['本机保留']);
+
+    mode = 'offline';
+    const resOffline = await syncSvc.sync({userId: 'u-1', localRecords: resMissing.records});
+    assert.equal(resOffline.status, 'offline');
+    assert.deepEqual(resOffline.active.map((x) => x.name), ['本机保留']);
+
+    mode = 'ok';
+    const resOk = await syncSvc.sync({userId: 'u-1', localRecords: resOffline.records});
+    assert.equal(resOk.status, 'synced');
+    assert.equal(resOk.pushed, 1);
+    assert.equal(resOk.pulled, 1);
+    assert.deepEqual(resOk.active.map((x) => x.name), ['本机保留', '云端方案']);
+    assert.equal(upsertedBatches[0][0].user_id, 'u-1');
+});
+
+test('attachMixer 集成云同步：登录后拉取、保存推送、删除墓碑分离存储与跨端生效', async () => {
+    const savedGlobals = {
+        window: globalThis.window,
+        document: globalThis.document,
+        localStorage: globalThis.localStorage,
+        fetch: globalThis.fetch,
+    };
+    const storage = new Map();
+    const localStore = {
+        getItem: k => storage.has(k) ? storage.get(k) : null,
+        setItem: (k, v) => storage.set(k, String(v)),
+        removeItem: k => storage.delete(k),
+    };
+    const makeNode = (extras = {}) => ({
+        value: '', checked: false, hidden: false, disabled: false, textContent: '',
+        dataset: {}, attrs: {}, events: {}, children: [], style: {}, options: [],
+        add(opt) { this.options.push(opt); },
+        addEventListener(k, fn) { this.events[k] = fn; },
+        removeEventListener(k) { delete this.events[k]; },
+        setAttribute(k, v) { this.attrs[k] = v; },
+        append(...x) { this.children.push(...x); },
+        replaceChildren(...x) { this.children = [...x]; },
+        focus() {},
+        ...extras,
+    });
+    const hostEls = new Map([
+        ['[data-drift]', makeNode({checked: true})],
+        ['[data-alpha]', makeNode({checked: false})],
+        ['[data-focus-arc]', makeNode({checked: false})],
+        ['[data-arc-note]', makeNode()],
+        ['[data-weather]', makeNode({checked: false})],
+        ['[data-weather-note]', makeNode()],
+        ['[data-weather-bar]', makeNode({hidden: true})],
+        ['[data-weather-stage]', makeNode()],
+        ['[data-weather-fill]', makeNode()],
+        ['[data-weather-fast]', makeNode()],
+        ['[data-weather-next]', makeNode()],
+        ['[data-landscape-sub]', makeNode({hidden: true})],
+        ['[role=status]', makeNode()],
+        ['[data-mix-play]', makeNode()],
+        ['[data-main-title]', makeNode()],
+        ['[data-favorites]', makeNode()],
+        ['[data-favorites-sync-bar]', makeNode({hidden: true})],
+        ['[data-favorites-sync-status]', makeNode()],
+        ['[data-favorites-sync]', makeNode()],
+        ['[data-mix-name]', makeNode()],
+        ['[data-save-mix]', makeNode()],
+    ]);
+    const trackRows = [0, 1].map(() => {
+        const select = makeNode();
+        const level = makeNode({value: '40'});
+        const readout = makeNode();
+        return {
+            querySelector(sel) {
+                if (sel === 'select') return select;
+                if (sel === 'input') return level;
+                if (sel === '[data-level]') return readout;
+                return null;
+            },
+        };
+    });
+    const host = {
+        isConnected: true,
+        dataset: {},
+        querySelector: sel => hostEls.get(sel) || null,
+        querySelectorAll: sel => sel === '.mix-track' ? trackRows : [],
+    };
+    const param = () => ({value: 0, setValueAtTime(v) { this.value = v; }, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime(v) { this.value = v; }});
+    const ctx = {
+        currentTime: 0, state: 'running', sampleRate: 32000, destination: {},
+        resume: () => Promise.resolve(),
+        decodeAudioData: () => Promise.resolve({duration: 46}),
+        createBuffer: (_ch, len) => ({getChannelData: () => new Float32Array(len)}),
+        createBiquadFilter: () => ({type: '', Q: {value: 0}, frequency: param(), connect() {}, disconnect() {}}),
+        createOscillator: () => ({frequency: {value: 0}, connect() {}, disconnect() {}, start() {}, stop() {}}),
+        createChannelMerger: () => ({connect() {}, disconnect() {}}),
+        createGain: () => ({gain: param(), connect() {}, disconnect() {}}),
+        createBufferSource: () => ({buffer: null, loop: false, connect() {}, disconnect() {}, start() {}, stop() {}}),
+    };
+
+    const cloudRows = new Map([
+        ['u-sync:云端方案', {
+            user_id: 'u-sync',
+            name: '云端方案',
+            config: {
+                main: 'night-train',
+                alpha: false,
+                drift: true,
+                focusArc: true,
+                weather: true,
+                spatial: false,
+                tracks: [{id: 'rain-light', level: 40}, {id: 'soft-violin', level: 25}],
+            },
+            updated_at: new Date(Date.now() - 10000).toISOString(),
+            deleted_at: null,
+        }],
+    ]);
+    let selectDelayResolve = null;
+    const fakeClient = {
+        auth: {
+            onAuthStateChange: () => ({data: {subscription: {unsubscribe() {}}}}),
+            getSession: async () => ({data: {session: {user: {id: 'u-sync'}}}}),
+        },
+        from(table) {
+            assert.equal(table, 'user_ambient_favorites');
+            return {
+                select() {
+                    return {
+                        async eq(_col, uid) {
+                            const snapshot = [...cloudRows.values()].filter((r) => r.user_id === uid);
+                            if (selectDelayResolve) {
+                                await new Promise((r) => { selectDelayResolve(r); });
+                            }
+                            return {
+                                data: snapshot,
+                                error: null,
+                            };
+                        },
+                    };
+                },
+                async upsert(rows) {
+                    const list = Array.isArray(rows) ? rows : [rows];
+                    for (const r of list) {
+                        cloudRows.set(`${r.user_id}:${r.name}`, r);
+                    }
+                    return {error: null};
+                },
+            };
+        },
+    };
+    const mockAnon = 'test-anon-key-0123456789abcdef';
+    const fakeWindow = {
+        location: {origin: 'https://test.local'},
+        addEventListener() {},
+        LANMAO_MEMO_CONFIG: {url: 'https://test.supabase.co', anonKey: mockAnon},
+        __lanmaoSupabaseHost: {url: 'https://test.supabase.co', anonKey: mockAnon, client: fakeClient},
+    };
+    fakeWindow.top = fakeWindow;
+
+    let mixer;
+    try {
+        resetClient();
+        globalThis.Option = function(text, value) { return {text, value, disabled: false}; };
+        globalThis.window = fakeWindow;
+        globalThis.document = {
+            getElementById: () => null,
+            createElement: tag => makeNode({tag}),
+        };
+        globalThis.localStorage = localStore;
+        globalThis.fetch = async () => ({ok: true, headers: new Map(), arrayBuffer: async () => new ArrayBuffer(8)});
+
+        const main = new AmbientPlayer({createContext: () => ctx, onState: () => mixer?.sync()});
+        const c1 = new AmbientPlayer({createContext: () => ctx});
+        const c2 = new AmbientPlayer({createContext: () => ctx});
+        mixer = attachMixer(host, main, id => main.play(id), [c1, c2]);
+        await tick();
+        await tick();
+
+        const activeKey = 'lanmao_mix_favorites_v1:user:u-sync';
+        const storedAfterPull = JSON.parse(storage.get(activeKey));
+        assert.deepEqual(storedAfterPull.map((x) => x.name), ['云端方案']);
+        assert.equal(hostEls.get('[data-favorites-sync-bar]').hidden, false);
+        assert.equal(hostEls.get('[data-favorites-sync-status]').textContent, '云端收藏已同步');
+
+        // 本机保存新收藏：同时写入 activeKey 并推上云端
+        hostEls.get('[data-mix-name]').value = '夜航';
+        hostEls.get('[data-save-mix]').events.click();
+        await tick();
+        const storedAfterSave = JSON.parse(storage.get(activeKey));
+        assert.deepEqual(storedAfterSave.map((x) => x.name), ['云端方案', '夜航']);
+        assert.ok(cloudRows.has('u-sync:夜航'));
+        assert.equal(cloudRows.get('u-sync:夜航').deleted_at, null);
+
+        // 点击移除：从活跃收藏键清除，墓碑独立存放在 :tombstones 键，并向云端写入 deleted_at
+        const firstRow = hostEls.get('[data-favorites]').children[0];
+        firstRow.children[1].events.click();
+        await tick();
+        const storedAfterDelete = JSON.parse(storage.get(activeKey));
+        assert.deepEqual(storedAfterDelete.map((x) => x.name), ['夜航']);
+        const tombstones = JSON.parse(storage.get(activeKey + ':tombstones'));
+        assert.equal(tombstones.length, 1);
+        assert.equal(tombstones[0].name, '云端方案');
+        assert.ok(tombstones[0].deletedAt > 0);
+        assert.ok(cloudRows.get('u-sync:云端方案').deleted_at, '云端记录应写入 deleted_at 墓碑');
+
+        // 并发写入保护：异步拉取在途时本机新建「晚风」，拉取回落不能覆盖掉「晚风」
+        let finishSlowSelect;
+        selectDelayResolve = (r) => { finishSlowSelect = r; };
+        const slowSync = mixer.syncFavorites();
+        await new Promise((r) => setTimeout(r, 5));
+        hostEls.get('[data-mix-name]').value = '晚风';
+        hostEls.get('[data-save-mix]').events.click();
+        finishSlowSelect();
+        await slowSync;
+        await tick();
+        const afterRace = JSON.parse(storage.get(activeKey));
+        assert.ok(afterRace.some((x) => x.name === '晚风'), '异步同步回落不得丢失在途新保存的收藏');
+
+        // 第二设备清空本机缓存后调用 syncFavorites，只保留有效收藏，不复活已删除的「云端方案」
+        selectDelayResolve = null;
+        storage.delete(activeKey);
+        storage.delete(activeKey + ':tombstones');
+        const resynced = await mixer.syncFavorites();
+        assert.equal(resynced.status, 'synced');
+        assert.deepEqual(JSON.parse(storage.get(activeKey)).map((x) => x.name), ['夜航', '晚风']);
+    } finally {
+        mixer?.dispose();
+        resetClient();
+        Object.assign(globalThis, savedGlobals);
+        delete globalThis.Option;
+    }
+});

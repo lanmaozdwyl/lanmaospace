@@ -6069,3 +6069,42 @@ body.home-simple .mix-recommend {
         grid-template-columns: 1fr;
     }
 }
+
+.mix-favorites-sync {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin: 4px 0 8px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--mix-muted) 22%, transparent);
+    font-size: .78rem;
+    color: var(--mix-muted);
+}
+
+.mix-favorites-sync[hidden] {
+    display: none;
+}
+
+.mix-favorites-sync-status {
+    min-width: 0;
+    line-height: 1.4;
+}
+
+.mix-favorites-sync-btn {
+    padding: 3px 10px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--mix-muted) 34%, transparent);
+    background: transparent;
+    color: var(--mix-ink);
+    font: inherit;
+    font-size: .75rem;
+    cursor: pointer;
+}
+
+.mix-favorites-sync-btn:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+}

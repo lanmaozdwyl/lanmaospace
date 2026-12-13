@@ -56,7 +56,7 @@ async function identify(){
   if(panelVersion!==epoch)return;
   client.rpc('lanmao_schema_status').then(({data:schema,error:schemaErr})=>{
    if(panelVersion!==epoch||!schemaNotice)return;
-   if(schemaErr||!schema||schema.ok===false||schema.schema_version!=='2026-12-12.1'){
+   if(schemaErr||!schema||schema.ok===false||schema.schema_version!=='2026-12-13.1'){
     const detail=Array.isArray(schema?.missing)&&schema.missing.length?`（缺失：${schema.missing.slice(0,4).join('、')}）`:'';
     schemaNotice.textContent=`提示：Supabase 数据库版本未与站点同步${detail}，请在后台执行对应 SQL 迁移或运行 npm run verify:db。`;
     schemaNotice.hidden=false;

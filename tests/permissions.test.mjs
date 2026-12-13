@@ -429,6 +429,37 @@ try {
  await allowed('delete from public.ambient_track_deletions where file_path=$1',[queuedPath]);
  assert.equal((await allowed('select id from public.user_ambient_tracks where file_path=$1',[queuedPath])).rows.length,1);
 
+ // 声景收藏云同步（ambient-favorites.sql）：Owner RLS、双轨校验、未来时间钳制、上限与幂等重复迁移
+ await db.exec('reset role');
+ const ambientFavSQL=readFileSync(root+'/supabase/ambient-favorites.sql','utf8');
+ await db.exec(ambientFavSQL);await db.exec(ambientFavSQL);checks++;
+ await as('anon','');
+ await denied('select * from public.user_ambient_favorites');
+ await denied('insert into public.user_ambient_favorites(user_id,name,config) values($1,$2,$3)',[guest,'anon','{}']);
+ await as('authenticated',guest);
+ const validFavConfig=JSON.stringify({main:'rain-light',alpha:false,drift:true,focusArc:false,weather:true,spatial:false,tracks:[{id:'campfire',level:35},{id:'forest',level:20}]});
+ await denied('insert into public.user_ambient_favorites(user_id,name,config) values($1,$2,$3)',[owner,'forged',validFavConfig]);
+ await denied('insert into public.user_ambient_favorites(user_id,name,config) values($1,$2,$3)',[guest,'   ',validFavConfig]);
+ await denied('insert into public.user_ambient_favorites(user_id,name,config) values($1,$2,$3)',[guest,'坏配置',JSON.stringify({main:'rain',tracks:[{id:'fire',level:10}]})]);
+ const oversized=JSON.stringify({main:'rain',tracks:[{id:'fire',level:10},{id:'wind',level:10}],pad:'x'.repeat(4200)});
+ await denied('insert into public.user_ambient_favorites(user_id,name,config) values($1,$2,$3)',[guest,'超大包',oversized]);
+ const futureRow=(await allowed('insert into public.user_ambient_favorites(user_id,name,config,updated_at) values($1,$2,$3,$4) returning updated_at',[guest,' 雨夜精选 ',validFavConfig,'2099-01-01T00:00:00Z'])).rows[0];
+ assert.ok(new Date(futureRow.updated_at).getTime()<=Date.now()+600000,'未来时间必须被触发器钳制');checks++;
+ await denied('update public.user_ambient_favorites set user_id=$1 where name=$2',[owner,'雨夜精选']);
+ await as('authenticated',owner);
+ assert.equal((await allowed('select name from public.user_ambient_favorites')).rows.length,0);
+ assert.equal((await allowed('update public.user_ambient_favorites set config=$1 where name=$2 returning name',[validFavConfig,'雨夜精选'])).rows.length,0);
+ await as('authenticated',guest);
+ for(let i=0;i<49;i++){
+  await allowed('insert into public.user_ambient_favorites(user_id,name,config) values($1,$2,$3)',[guest,`混音${i}`,validFavConfig]);
+ }
+ // 第 50 个活跃收藏已占满，新建第 51 个被拒；但同名 ON CONFLICT DO UPDATE 仍可正常覆盖第 50 个！
+ await denied('insert into public.user_ambient_favorites(user_id,name,config) values($1,$2,$3)',[guest,'超限收藏',validFavConfig]);
+ await allowed('insert into public.user_ambient_favorites(user_id,name,config) values($1,$2,$3) on conflict(user_id,name) do update set config=excluded.config,deleted_at=excluded.deleted_at',[guest,'雨夜精选',validFavConfig]);
+ // 删除为墓碑后释放活跃配额，新收藏可再次插入
+ await allowed("update public.user_ambient_favorites set deleted_at=now(),updated_at=now() where name='混音0'");
+ await allowed('insert into public.user_ambient_favorites(user_id,name,config) values($1,$2,$3)',[guest,'补位收藏',validFavConfig]);
+
  // 数据库版本与完整性自动自检（schema-version.sql）与反向控制
  await db.exec('reset role');
  const schemaVersionSQL=readFileSync(root+'/supabase/schema-version.sql','utf8');
@@ -437,8 +468,8 @@ try {
   await as(role,uid);
   const status=(await allowed('select public.lanmao_schema_status() as s')).rows[0].s;
   assert.equal(status.ok,true,`[${role}] 完整迁移后 lanmao_schema_status 必须通过: ${JSON.stringify(status.missing)}`);
-  assert.equal(status.schema_version,'2026-12-12.1');
-  assert.equal(status.tables_present,13);
+  assert.equal(status.schema_version,'2026-12-13.1');
+  assert.equal(status.tables_present,14);
   assert.equal(status.rpcs_present,17);
   assert.deepEqual(status.missing,[]);
  }

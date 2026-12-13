@@ -11,7 +11,7 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_version constant text := '2026-12-12.1';
+  v_version constant text := '2026-12-13.1';
   v_tables constant text[] := array[
     'memo_vault',
     'memos',
@@ -25,7 +25,8 @@ declare
     'space_reports',
     'space_blocks',
     'user_ambient_tracks',
-    'ambient_track_deletions'
+    'ambient_track_deletions',
+    'user_ambient_favorites'
   ];
   v_private_tables constant text[] := array[
     'memo_vault',
@@ -39,7 +40,8 @@ declare
     'space_reports',
     'space_blocks',
     'user_ambient_tracks',
-    'ambient_track_deletions'
+    'ambient_track_deletions',
+    'user_ambient_favorites'
   ];
   v_auth_rpcs constant text[] := array[
     'public.memo_delete_note_atomic(uuid, text, text)',
@@ -70,6 +72,7 @@ declare
     'public.guard_ambient_track_update()',
     'public.enqueue_ambient_track_deletion()',
     'public.guard_ambient_deletion_clear()',
+    'public.enforce_ambient_favorites_limit()',
     'public.lanmao_schema_status()'
   ];
   v_triggers constant text[] := array[
@@ -77,6 +80,7 @@ declare
     'trg_guard_ambient_track_update:user_ambient_tracks',
     'trg_enqueue_ambient_track_deletion:user_ambient_tracks',
     'trg_guard_ambient_deletion_clear:ambient_track_deletions',
+    'trg_enforce_ambient_favorites_limit:user_ambient_favorites',
     'space_post_limits:space_posts',
     'user_spaces_updated_at:user_spaces'
   ];
@@ -98,7 +102,7 @@ declare
   has_sp boolean;
   is_secdef boolean;
 begin
-  -- 1) 13 张核心表：存在性、RLS 与匿名访问隔离
+  -- 1) 14 张核心表：存在性、RLS 与匿名访问隔离
   foreach t in array v_tables loop
     tbl_oid := pg_catalog.to_regclass('public.' || t);
     if tbl_oid is null then

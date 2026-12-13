@@ -4,7 +4,7 @@ import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {readProbe} from './release-probe.mjs';
 
-export const EXPECTED_SCHEMA_VERSION = '2026-12-12.1';
+export const EXPECTED_SCHEMA_VERSION = '2026-12-13.1';
 const TIMEOUTS = [15000, 30000, 60000];
 
 export function parseMemoConfig(text) {

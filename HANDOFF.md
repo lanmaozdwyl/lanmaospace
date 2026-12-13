@@ -1,3 +1,8 @@
+# 2026-12-13 声景收藏云同步（Phase 4）
+
+- 新增纯同步与合并模块 `lib/ambient-favorites-sync.mjs`（支持时间戳优先合并、`deletedAt` 90 天墓碑去重、50 条有效收藏上限与 `42P01`/`PGRST205` 缺表安全回退），并在 `lib/ambient-mixer.mjs` 中保持 `lanmao_mix_favorites_v1:user:<uid>` 仅存放活跃收藏、墓碑独立存于 `:tombstones` 键，实现登录后自动拉取合并、保存/删除/导入即时推送、离线保留与网络恢复自动重传，跨首页、学习空间与阅读器同步。
+- 新增幂等数据库迁移 `supabase/ambient-favorites.sql`（`public.user_ambient_favorites`、`ambient_favorites_owner` 行级权限策略及 `enforce_ambient_favorites_limit()` 触发器校验属主不可变、配置大小与单账号上限），并在 `supabase/schema-version.sql`、`scripts/verify-db.mjs`、`guestbook-admin.js` 与 `config/version.json` 中升级至 `schemaVersion: 2026-12-13.1` / `webVersion: 2026-12-13.9`（`?v=20261213i`）。Supabase 数据库已完成迁移并通过 `npm run verify:db`（`schemaVersion: 2026-12-13.1`，14 张核心表）。
+
 # 2026-12-13 声景可视化与空间音效（Phase 3）
 
 - 新增纯空间映射模块 `lib/ambient-spatial.mjs` 并在 `AmbientPlayer`（`lib/ambient.mjs`）的音频图谱中按能力渐进串联低通滤波器（`BiquadFilterNode` 模拟距离空气吸收，1400 Hz–20000 Hz）与立体声声像节点（`StereoPannerNode`）。在首页和学习空间「微调声景」中可随时开关「空间音效」，内置 9 组声景的默认方位预设，支持独立调节两层伴奏的左右方位与远近距离并随混音收藏保存。

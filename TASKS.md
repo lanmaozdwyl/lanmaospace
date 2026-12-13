@@ -14,6 +14,8 @@
 
 # 2026-12-13 声景与跨页操作
 
+- [x] 实现「声景收藏云同步」（`lib/ambient-favorites-sync.mjs`、`supabase/ambient-favorites.sql`、`schemaVersion: 2026-12-13.1`）：登录后自动拉取合并跨设备收藏与 90 天删除墓碑，保存/移除即时上云，未建表或离线时安全退回本机存储。
+- [x] 在 Supabase Dashboard -> SQL Editor 按顺序执行 `supabase/ambient-favorites.sql` 与 `supabase/schema-version.sql`，再推送网页端并运行 `npm run verify:db`。
 - [x] 上线「声景可视化」（`lib/ambient-visual.mjs`）：按声景与天气阶段绘制极简雨滴、车窗光影、篝火与波浪，切后台与减弱动画自动休眠，支持独立开关。
 - [x] 上线「空间音效」（`lib/ambient-spatial.mjs`）：通过立体声声像 + 远近低通滤波模拟左右方位与距离感，支持两层伴奏滑块微调、重置与收藏保存。
 - [x] 上线「书籍专属声景」记忆与备份按时间戳合并（`lib/book-soundscape.mjs`），支持暂停静默预选、播放中平滑切换与撤回、不打断本地/云端音频。
