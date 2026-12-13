@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 import {readerAccountKey, readerAccountStorage} from '../lib/reader-account.mjs';
 import * as learningBackup from '../lib/study-backup.mjs';
+import * as readerRecords from '../lib/reader-records.mjs';
 import * as bookSoundscape from '../lib/book-soundscape.mjs';
 const source=readFileSync(new URL('../reader.js',import.meta.url),'utf8');
 
@@ -77,7 +78,9 @@ function backupFixture(database = null) {
         removeItem: k => localMap.delete(k),
     };
     const c = {
-        state: {books: {}, bookmarks: {}, highlights: {}},
+        state: {books: {}, bookmarks: {}, highlights: {}, settings: {fontSize:18,volumeKeyEnabled:false,soundEnabled:true}},
+        STORAGE_KEY_HIGHLIGHTS:'highlights', STORAGE_KEY_SETTINGS:'settings', readerRecords,
+        updateHighlightCountBadge() {}, renderHighlightsList() {}, applyChapterHighlights() {}, applySettings() {},
         readerStorage: {getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value)},
         STORAGE_KEY_BOOK_PROGRESS: 'positions', STORAGE_KEY_PROGRESS: 'recent', STORAGE_KEY_CUSTOM_BOOKS: 'books',
         STORAGE_KEY_BOOKMARKS: 'bookmarks',
@@ -95,7 +98,7 @@ function backupFixture(database = null) {
     };
     vm.createContext(c);
     for (const [from, to] of [
-        ['loadSavedProgress', 'loadBookProgress'],
+        ['saveSettings', 'loadBookProgress'],
         ['saveBookmarks', 'getBookBookmarks'],
         ['isGutenbergArchive', 'initCustomBooksStorage'],
         ['saveCustomBook', 'confirmDeleteCustomBook'],
@@ -103,6 +106,7 @@ function backupFixture(database = null) {
     ]) {
         vm.runInContext(source.slice(source.indexOf('    function ' + from + '('), source.indexOf('    function ' + to + '(')), c);
     }
+    vm.runInContext(source.slice(source.indexOf('    async function saveHighlights('), source.indexOf('    // 仅文字书籍')), c);
     vm.runInContext('finishCustomBooksLoad();', c);
     return {c, storage, localMap, notices, async restore(data) {
         c.importBookshelfBackup({app: 'lanmao-reader-backup', customBooks: [], ...data});
@@ -243,7 +247,7 @@ test('网络直链拒绝网页与无效 PDF，保留显式书名并等待实际�
     assert.match(notices.at(-1), /下载超时/);
 });
 
-test('书架记录按账号读写，写入失败时普通书签和划线操作保留原数据', () => {
+test('书架记录按账号读写，写入失败时普通书签和划线操作保留原数据', async () => {
     const {c, storage, notices} = backupFixture();
     const disk = c.readerStorage;
     c.readerStorage = readerAccountStorage(disk, 'account-a');
@@ -266,6 +270,7 @@ test('书架记录按账号读写，写入失败时普通书签和划线操作�
     c.readerStorage = readerAccountStorage(disk, 'account-a');
     c.loadBookmarks();
     assert.equal(c.state.bookmarks.prince[0].id, 'mine');
+    c.readerStorage.setItem('highlights',JSON.stringify({prince:[{id:'mark',exact:'标注'}]}));
     c.readerStorage.setItem = () => { throw new Error('Quota'); };
     c.toggleBookmark();
     assert.match(notices.at(-1), /书签未能移除/);
@@ -285,9 +290,8 @@ test('书架记录按账号读写，写入失败时普通书签和划线操作�
     c.STORAGE_KEY_HIGHLIGHTS = 'highlights';
     c.updateHighlightCountBadge = () => {};
     c.state.highlights = {prince: [{id: 'mark', exact: '标注'}]};
-    vm.runInContext(source.slice(source.indexOf('    function saveHighlights('), source.indexOf('    // 仅文字书籍')), c);
-    vm.runInContext(source.slice(source.indexOf('    function removeHighlight('), source.indexOf('    function jumpToHighlight(')), c);
-    c.removeHighlight('mark');
+    vm.runInContext(source.slice(source.indexOf('    async function removeHighlight('), source.indexOf('    function jumpToHighlight(')), c);
+    await c.removeHighlight('mark');
     assert.match(notices.at(-1), /划线未能移除/);
     assert.equal(c.state.highlights.prince[0].id, 'mark');
 });
@@ -367,7 +371,7 @@ test('PDF 仅在持久化成功且可重新读取时释放二进制，临时阅�
 });
 
 test('备份合并不同存储位置的书籍，恢复后仍有完整 PDF 正文', async () => {
-    const pdf = {id: 'pdf', title: '测试 PDF', format: 'pdf', chapters: [], pdfData: Uint8Array.of(37, 80, 68, 70).buffer};
+    const pdf = {id: 'pdf', title: '测试 PDF', format: 'pdf', chapters: [], pdfData: new TextEncoder().encode('%PDF-1.4').buffer};
     const {pdfData, ...pdfMirror} = pdf;
     const database = {transaction() {return {objectStore: () => ({getAll() {
         const request = {result: [pdf]};
@@ -385,7 +389,7 @@ test('备份合并不同存储位置的书籍，恢复后仍有完整 PDF 正文
     await c.exportBookshelfBackup();
     const backup = JSON.parse(await backupBlob.text());
     assert.deepEqual(backup.customBooks.map(book => book.id), ['txt', 'pdf']);
-    assert.equal(backup.customBooks[1].pdfDataBase64, 'JVBERg==');
+    assert.equal(backup.customBooks[1].pdfDataBase64, btoa('%PDF-1.4'));
     assert.match(notices.at(-1), /1 本 PDF 缺少正文/);
 
     const target = backupFixture({transaction() {
@@ -542,7 +546,7 @@ test('双标签页分别增删不同书籍与同书书签时按编号合并，�
         const notices = [];
         const ctx = {
             state: { books: {}, bookmarks: {}, highlights: {}, settings: { mode: 'flip' }, isPdfMode: false, currentPage: 1, totalPages: 3 },
-            readerStorage: readerAccountStorage(sharedStorage, 'user-sync'),
+            readerRecords, readerStorage: readerAccountStorage(sharedStorage, 'user-sync'),
             STORAGE_KEY_BOOKMARKS: 'bookmarks',
             document: { getElementById: () => null },
             showToast: msg => notices.push(msg),
@@ -636,7 +640,7 @@ test('连续滚动模式下同一章不同段落可分别收藏书签并按段�
             totalPages: 1,
             currentBook: { chapters: [{ title: '第一章', content: ['第一段内容', '第二段内容', '第三段内容'] }] },
         },
-        readerStorage: { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) },
+        readerRecords, readerStorage: { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) },
         STORAGE_KEY_BOOKMARKS: 'bookmarks',
         document: {
             getElementById: id => nodes[id] ?? null,

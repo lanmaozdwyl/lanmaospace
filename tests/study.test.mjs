@@ -6,7 +6,8 @@ import {planStudy} from '../study/helper.mjs';
 import {dayAt} from '../lib/focus.mjs';
 import {readerAccountKey, READER_PROGRESS_KEY} from '../lib/reader-account.mjs';
 
-const source = readFileSync(new URL('../study/study.js', import.meta.url), 'utf8').replace(/^import .*;\s*$/gm, '');
+const source = readFileSync(new URL('../study/study.js', import.meta.url), 'utf8').replace(/^import .*;\s*$/gm, '')
+    .replace(/^initStudyNotes\(\(\) => import\(.+$/m, 'initStudyNotes(async () => ({attachStudyHelper}));');
 const now = new Date(2026, 10, 26, 15).getTime();
 
 async function fixture(user, storage, at = now) {

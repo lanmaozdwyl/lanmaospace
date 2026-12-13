@@ -6,6 +6,7 @@
     <meta name="robots" content="noindex">
     <meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#16161a" media="(prefers-color-scheme: dark)">
+    <link rel="modulepreload" href="/study/helper.mjs?v=20261213j">
     <title>学习空间 | 蓝昴空间</title>
     <link rel="preconnect" href="https://kyhhzaftsyakibdisiqj.supabase.co" crossorigin>
     <link rel="icon" href="/images/icon-192.png">
@@ -164,7 +165,7 @@
             <section class="study-plan" id="study-plan" aria-labelledby="study-plan-title">
                 <h2 id="study-plan-title">今日目标与复盘</h2>
                 <p>记录保存在当前浏览器。每个账号有自己的今日记录。</p>
-                <form id="study-form">
+                <form id="study-form" method="dialog">
                     <fieldset id="study-fields" disabled>
                         <label for="study-goal">今天要完成什么？</label>
                         <input id="study-goal" name="goal" maxlength="120" placeholder="例如：读完论文方法部分">
@@ -175,9 +176,10 @@
                         <button class="focus-btn focus-btn-primary" type="submit">保存今日记录</button>
                     </fieldset>
                 </form>
+                <p id="study-helper-unavailable" role="status" hidden>学习助手和复习卡暂时无法加载。今日目标与复盘仍可保存，保存后可刷新重试。</p>
                 <details class="study-helper" id="study-helper">
                     <summary>学习助手 · 安排我的时间</summary>
-                    <form id="helper-form">
+                    <form id="helper-form" method="dialog">
                         <fieldset id="helper-fields" disabled>
                             <legend>按上方的今日目标安排一次学习</legend>
                             <label for="helper-outcome">结束时，希望自己能做到什么？（选填）</label>
@@ -509,7 +511,7 @@
     <script type="module" src="/mobile-nav.js"></script>
     <script type="module" src="/ambient.js?v=20261213i"></script>
     <script type="module" src="/focus.js?v=20261213e"></script>
-    <script type="module" src="/study/study.js?v=20261213g"></script>
+    <script type="module" src="/study/study.js?v=20261213j"></script>
     <script type="module" src="/lib/app-shell.mjs?v=20261213b"></script>
 </body>
 </html>

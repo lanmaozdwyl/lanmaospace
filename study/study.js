@@ -1,5 +1,4 @@
 import {getCachedSession, getSupabase} from '../lib/supabase-client.js';
-import {attachStudyHelper} from './helper.mjs?v=20261213g';
 import {dayAt} from '../lib/focus.mjs';
 import {readerAccountKey, READER_PROGRESS_KEY} from '../lib/reader-account.mjs';
 
@@ -16,7 +15,7 @@ const limits = {goal: 120, review: 600, next: 120};
 const names = Object.keys(limits);
 const labels = {goal: '今日目标', review: '复盘', next: '下次起点'};
 
-async function initStudyNotes() {
+async function initStudyNotes(loadHelper) {
     let client;
     let userId;
     try {
@@ -181,9 +180,7 @@ async function initStudyNotes() {
         return true;
     }
     load();
-    fields.disabled = false;
-    const clearHelper = attachStudyHelper(form.elements.goal, userId);
-    updateReadingLink();
+    let clearHelper = null;
     historyDay.addEventListener('change', showHistory);
     useSaved.addEventListener('click', () => {
         try {
@@ -280,10 +277,14 @@ async function initStudyNotes() {
         if (event.key === null || event.key?.startsWith(prefix)) load();
     });
 
+    // 先绑定本机保存，再开放输入。学习助手延迟或未加载时，复盘也可独立使用。
+    fields.disabled = false;
+    updateReadingLink();
     client.auth.onAuthStateChange((event, session) => {
         if (event === 'SIGNED_OUT' || (session?.user?.id && session.user.id !== userId)) {
             fields.disabled = true;
-            clearHelper();
+            clearHelper?.();
+            document.getElementById('study-helper-unavailable').hidden = true;
             draftBox.hidden = true;
             candidate = baseline = unreadable = null;
             updateReadingLink();
@@ -295,6 +296,14 @@ async function initStudyNotes() {
             status.textContent = '登录状态已变化，请重新打开学习页。';
         }
     });
+    try {
+        const {attachStudyHelper} = await loadHelper();
+        if (!fields.disabled) clearHelper = attachStudyHelper(form.elements.goal, userId);
+    } catch {
+        if (fields.disabled) return;
+        document.getElementById('helper-fields').disabled = true;
+        document.getElementById('study-helper-unavailable').hidden = false;
+    }
 }
 
-initStudyNotes();
+initStudyNotes(() => import('./helper.mjs?v=20261213j'));

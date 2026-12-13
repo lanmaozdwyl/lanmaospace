@@ -362,7 +362,11 @@ document.addEventListener('keydown', event => {
     const feedback = document.getElementById('contact-qq-feedback');
     if (!copyBtn) return;
 
+    let timer;
     copyBtn.addEventListener('click', async () => {
+        if (copyBtn.getAttribute('aria-busy') === 'true') return;
+        copyBtn.setAttribute('aria-busy','true');
+        clearTimeout(timer);
         const text = '3126477562';
         let ok = false;
         try {
@@ -372,29 +376,35 @@ document.addEventListener('keydown', event => {
             }
         } catch (_) {}
 
-        if (!ok && typeof document !== 'undefined') {
+        if (!ok) {
+            const ta = document.createElement('textarea');
+            const focused = document.activeElement;
             try {
-                const ta = document.createElement('textarea');
                 ta.value = text;
-                ta.style.position = 'fixed';
-                ta.style.opacity = '0';
+                ta.readOnly = true;
+                ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
                 document.body.appendChild(ta);
-                ta.select?.();
-                ok = document.execCommand?.('copy');
-                document.body.removeChild(ta);
-            } catch (_) {}
+                ta.select();
+                ok = document.execCommand?.('copy') === true;
+            } catch { ok = false; }
+            finally {
+                ta.remove();
+                focused?.focus?.({preventScroll:true});
+            }
         }
 
+        copyBtn.removeAttribute('aria-busy');
         const labelEl = copyBtn.querySelector('.copy-label');
-        if (labelEl) labelEl.textContent = '已复制';
-        copyBtn.classList.add('copied');
-
+        if (labelEl) labelEl.textContent = ok ? '已复制' : '重试';
+        copyBtn.classList.toggle('copied', ok);
         if (feedback) {
             feedback.hidden = false;
-            feedback.textContent = '✨ QQ 号 (3126477562) 已复制到剪贴板！可打开 QQ 搜索添加。';
+            feedback.textContent = ok
+                ? 'QQ 号已复制，可打开 QQ 搜索添加。'
+                : '自动复制未成功，请手动复制 QQ 号 ' + text + '。';
         }
-
-        setTimeout(() => {
+        if (!ok) return;
+        timer = setTimeout(() => {
             if (labelEl) labelEl.textContent = '复制';
             copyBtn.classList.remove('copied');
             if (feedback) feedback.hidden = true;

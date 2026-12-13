@@ -218,6 +218,34 @@ html, body.reader-body {
     gap: 32px;
 }
 
+.shelf-backup-report:not([hidden]) {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 12px 18px 18px;
+    border: 1px solid var(--r-bar-border);
+    border-inline-start: 3px solid var(--r-accent);
+    border-radius: 16px;
+    background: var(--r-card-bg);
+    color: var(--r-text);
+    font: 14px/1.65 var(--reader-font);
+    overflow-wrap: anywhere;
+    scroll-margin: 12px;
+}
+.shelf-backup-report > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.shelf-backup-report h2 { margin: 0; font: 600 17px/1.4 var(--reader-font); }
+.shelf-backup-report button {
+    min-width: 52px;
+    min-height: 44px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--r-card-bg);
+    color: var(--r-text);
+    font: inherit;
+    cursor: pointer;
+}
+.shelf-backup-report ul { margin: 6px 0 0; padding-inline-start: 1.25em; }
+.shelf-backup-report li + li { margin-top: 3px; }
+
 /* 最近在读 Hero 卡片 */
 .shelf-hero-section {
     width: 100%;
@@ -1392,8 +1420,55 @@ html, body.reader-body {
 .reader-content.font-serif { font-family: var(--reader-serif); }
 .reader-content.font-kaiti { font-family: var(--reader-kaiti); }
 
+.reader-copy-dialog {
+    box-sizing: border-box;
+    width: min(460px, calc(100% - 28px));
+    max-height: calc(var(--ui-height, 100dvh) - 32px);
+    padding: 20px;
+    margin: auto;
+    border: 1px solid var(--r-bar-border);
+    border-radius: 20px;
+    background: var(--r-bg);
+    color: var(--r-text);
+    font: 14px/1.6 var(--reader-font);
+    overflow: auto;
+}
+.reader-copy-dialog::backdrop { background: rgba(0,0,0,.4); }
+.reader-copy-dialog h2 { margin: 0; font-size: 18px; }
+.reader-copy-dialog p { margin: 6px 0 14px; }
+.reader-copy-dialog textarea {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 12px;
+    font: 16px/1.6 var(--reader-font);
+    background: var(--r-card-bg);
+    color: inherit;
+    border: 1px solid var(--r-bar-border);
+    border-radius: 12px;
+    user-select: text;
+    -webkit-user-select: text;
+    resize: vertical;
+}
+.reader-copy-dialog button {
+    margin: 14px 0 0 auto;
+    display: block;
+    min-height: 44px;
+    padding: 0 20px;
+    font: inherit;
+    color: var(--r-bg);
+    background: var(--r-text);
+    border: 0;
+    border-radius: 14px;
+    cursor: pointer;
+}
+
 /* 伴读轻量浮层通知 */
 .reader-toast {
+    box-sizing: border-box;
+    width: max-content;
+    max-width: calc(100% - 32px);
+    overflow-wrap: anywhere;
     position: fixed;
     top: 68px;
     left: 50%;
@@ -1405,7 +1480,7 @@ html, body.reader-body {
     border: 0.5px solid rgba(255, 255, 255, 0.15);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
     padding: 8px 18px;
-    border-radius: 999px;
+    border-radius: 18px;
     font-size: 13px;
     font-weight: 500;
     z-index: 3000;
@@ -2747,7 +2822,7 @@ body.reader-body dialog.reader-audio-panel { background: var(--r-bg); color: var
     border-radius: 999px;
     cursor: pointer;
     line-height: 1;
-    transition: all 0.18s ease;
+    transition: background-color .18s ease;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -2764,6 +2839,19 @@ body.reader-body dialog.reader-audio-panel { background: var(--r-bg); color: var
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
 }
 
+#view-bookshelf { --r-text-muted: #6b5c50; }
+[data-reader-theme="green"] #view-bookshelf { --r-text-muted: #516858; }
+[data-reader-theme="white"] #view-bookshelf { --r-text-muted: #616168; }
+[data-reader-theme="dark"] #view-bookshelf {
+    --r-text: #e4e4e8;
+    --r-text-muted: #b2b2bc;
+    --r-accent: #64b5ff;
+}
+[data-reader-theme="dark"] #view-bookshelf :is(.view-switch-btn.active, .hero-continue-btn, .hero-status-tag) {
+    color: #101921;
+    background: var(--r-accent);
+}
+
 /* 在线找书按钮 */
 .shelf-online-search-btn {
     display: inline-flex;
@@ -2777,7 +2865,7 @@ body.reader-body dialog.reader-audio-panel { background: var(--r-bg); color: var
     font-size: 12.5px;
     font-weight: 600;
     cursor: pointer;
-    transition: all 0.2s cubic-bezier(0.2, 0, 0, 1);
+    transition: border-color .18s ease, transform .18s ease;
 }
 
 .shelf-online-search-btn:hover {
@@ -2785,6 +2873,61 @@ body.reader-body dialog.reader-audio-panel { background: var(--r-bg); color: var
     color: var(--r-accent);
     transform: translateY(-1px);
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+}
+
+.shelf-controls-group :is(.shelf-online-search-btn, .shelf-sort-select, .view-switch-btn, .shelf-search-clear):focus-visible {
+    outline: 2px solid var(--r-accent);
+    outline-offset: 2px;
+}
+.shelf-search-input::placeholder { color: var(--r-text-muted); opacity: 1; }
+.shelf-search-input::-webkit-search-cancel-button { display: none; }
+@media (max-width: 820px), (pointer: coarse) {
+    .shelf-controls-group .shelf-online-search-btn,
+    .shelf-controls-group .view-switch-btn,
+    .shelf-controls-group .shelf-search-clear {
+        min-height: 44px;
+        min-width: 44px;
+        justify-content: center;
+        font-size: 14px;
+    }
+}
+@media (max-width: 820px) {
+    .shelf-controls-group {
+        display: grid;
+        width: 100%;
+        min-width: 0;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+    }
+    .shelf-controls-group .shelf-search-wrap {
+        grid-column: 1 / -1;
+        width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0 6px 0 14px;
+        border-radius: 18px;
+    }
+    .shelf-controls-group .shelf-search-input {
+        min-width: 0;
+        width: 100%;
+        min-height: 44px;
+        flex: 1 1 0;
+    }
+    .shelf-sort-wrap, .shelf-view-switcher, .shelf-controls-group .shelf-sort-select { min-width: 0; }
+    .shelf-controls-group .shelf-sort-select { width: 100%; padding-left: 10px; padding-right: 22px; }
+    .shelf-controls-group .view-switch-btn { flex: 1 1 0; padding: 0; font-size: 16px; }
+    .shelf-controls-group .shelf-online-search-btn { padding: 6px 8px; }
+}
+@media (min-width: 641px) and (max-width: 820px) {
+    .shelf-controls-group { grid-template-columns: minmax(148px, 1fr) 156px 1fr 1fr; }
+}
+@media (max-width: 311px) {
+    .shelf-controls-group { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .shelf-online-search-btn, .view-switch-btn { transition: none; }
+    .shelf-online-search-btn:hover { transform: none; }
 }
 
 /* 微信读书立体精装书封生成系统 */

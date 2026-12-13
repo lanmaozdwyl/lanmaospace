@@ -51,9 +51,10 @@ export function attachStudyHelper(goal, uid) {
             });
         }
         const ambientTip = document.getElementById('helper-ambient-tip');
-        if (ambientTip) {
-            const currentPlan = studyPlan(clock.plan) || draft;
-            const rec = recommendSoundscape(currentPlan.mode);
+        // 未制定计划也要完成复盘、草稿和复习卡的初始化。
+        if (ambientTip) ambientTip.hidden = !plan;
+        if (ambientTip && plan) {
+            const rec = recommendSoundscape(plan.mode);
             const meta = STUDY_SCENARIO_META[rec.mode] || STUDY_SCENARIO_META.read;
             const tipText = document.getElementById('helper-ambient-text');
             const tipBtn = document.getElementById('helper-ambient-apply');
@@ -62,7 +63,6 @@ export function attachStudyHelper(goal, uid) {
                 tipBtn.dataset.recommendMode = rec.mode;
                 tipBtn.textContent = `启用${meta.label}推荐`;
             }
-            ambientTip.hidden = false;
         }
         const since = clock.reviewWindow?.start || clock.plan?.start;
         const until = clock.reviewWindow?.end ?? Date.now();
@@ -109,13 +109,15 @@ export function attachStudyHelper(goal, uid) {
     byId('helper-write').addEventListener('click', () => byId('study-review').focus());
     const onStorage = event => {
         if (event.key === clockKey || event.key === marksKey) refresh();
-        if (event.key === draftKey) { draft=studyPlan(read(draftKey)); refresh(); }
+        if (!event.key || event.key === draftKey) { draft=studyPlan(read(draftKey)); refresh(); }
     };
     window.addEventListener('lanmao-plan-updated',refresh);
     window.addEventListener('focus',refresh);
     const tipBtn = document.getElementById('helper-ambient-apply');
     const onAmbientTip = () => {
-        const mode = tipBtn?.dataset?.recommendMode || (studyPlan(read(clockKey)?.plan) || draft).mode;
+        const plan = studyPlan(read(clockKey)?.plan) || draft;
+        if (!plan || fields.disabled) return;
+        const mode = plan.mode;
         const host = window.top?.__lanmaoAmbientHost || window.__lanmaoAmbientHost;
         host?.applyRecommendation?.(mode, true);
     };

@@ -10,11 +10,12 @@
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="lib/openpageflip/openpageflip.css">
     <link rel="stylesheet" href="lib/pageflipopen/pageflipopen.css">
-    <link rel="stylesheet" href="reader.css?v=20261213g">
+    <link rel="stylesheet" href="reader.css?v=20261213j">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📖</text></svg>">
     <link rel="manifest" href="manifest.json">
-    <link rel="preload" as="script" href="reader.js?v=20261213h">
+    <link rel="preload" as="script" href="reader.js?v=20261213j">
     <link rel="modulepreload" href="/lib/reader-account.mjs">
+    <link rel="modulepreload" href="/lib/reader-records.mjs?v=20261213j">
     <link rel="modulepreload" href="/lib/supabase-client.js">
     <link rel="modulepreload" href="/lib/vendor/supabase-js-2.39.0.mjs">
 </head>
@@ -53,6 +54,13 @@
 
         <!-- 书架主体滚动区域 -->
         <main class="shelf-main">
+            <section id="shelf-backup-report" class="shelf-backup-report" hidden tabindex="-1" aria-labelledby="shelf-report-title" aria-live="polite">
+                <div>
+                    <h2 id="shelf-report-title">请核对备份</h2>
+                    <button type="button" aria-label="关闭备份结果">关闭</button>
+                </div>
+                <ul></ul>
+            </section>
             <!-- 最近在读 / 断点续读 Hero 卡片 -->
             <section class="shelf-hero-section">
                 <div class="shelf-hero-card" id="shelf-hero-card">
@@ -664,7 +672,15 @@
         </aside>
 
     <!-- 快捷提示框 -->
-    <div class="reader-toast" id="reader-toast" hidden></div>
+    <div class="reader-toast" id="reader-toast" role="status" hidden></div>
+    <dialog id="reader-copy-dialog" class="reader-copy-dialog" aria-labelledby="reader-copy-title">
+        <form method="dialog">
+            <h2 id="reader-copy-title">请手动复制书摘</h2>
+            <p>自动复制未成功。长按下方文字选择复制，或按 Ctrl / ⌘ + C。</p>
+            <textarea readonly autofocus aria-label="完整书摘" rows="6"></textarea>
+            <button type="submit">关闭</button>
+        </form>
+    </dialog>
 
     <!-- 抽屉暗色遮罩背景 -->
     <div class="reader-backdrop" id="reader-backdrop" hidden></div>
@@ -726,7 +742,7 @@
             </section>
             <section aria-label="书架备份操作">
                 <h3>定期备份，保护阅读记录</h3>
-                <p>换设备、清理网站数据或卸载应用前，请导出备份并妥善保存。备份包含书籍、划线、复习卡、计划、计时进度和复盘草稿，请妥善保管。</p>
+                <p>换设备、清理网站数据或卸载应用前，请导出备份并妥善保存。备份包含书籍、划线、复习卡、计划、计时进度和复盘草稿。文件未加密，请妥善保管，确认恢复完整后再清理原设备。</p>
                 <div class="storage-backup-actions">
                     <button type="button" id="storage-dialog-btn-export">导出完整学习备份</button>
                     <label class="storage-backup-import">从备份恢复<input type="file" id="storage-backup-file-input" class="reader-file-picker" accept=".json,application/json" aria-label="选择书架备份文件"></label>
@@ -743,7 +759,7 @@
     <script src="reader-books.js" defer></script>
     <script src="reader-highlight.js?v=20261213a" defer></script>
     <script src="reader-gesture.js" defer></script>
-    <script src="reader.js?v=20261213h" defer></script>
+    <script src="reader.js?v=20261213j" defer></script>
     <script type="module" src="/focus.js?v=20261213e"></script>
     <script type="module" src="reader-audio.js?v=20261213i"></script>
     <script type="module" src="/lib/app-shell.mjs?v=20261213b"></script>

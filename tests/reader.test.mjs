@@ -766,7 +766,8 @@ test('划线笔记接入：标签页、浮动按钮、脚本顺序、模式开�
     assert(jsSource.includes('function setHighlightMode('), '需包含划线模式开关函数');
     assert(/content\.innerHTML = htmlParts\.join\('\\n'\);\s*applyChapterHighlights\(\);/.test(jsSource), 'renderChapter 渲染正文后必须恢复划线');
     assert(jsSource.includes('if (state.highlightMode) return false;'), '划线模式下手势状态机必须让出，暂停滑动翻页手势');
-    assert(/const highlights = legacy \? .* : state\.highlights;/.test(jsSource) && /\n\s+highlights,/.test(jsSource), '书架备份必须导出划线');
+    assert(jsSource.includes("const highlights = readMarks(STORAGE_KEY_HIGHLIGHTS, 'highlights', true)") &&
+        /\n\s+highlights,/.test(jsSource), '书架备份必须读取当前存储中的划线');
     assert(jsSource.includes('data.highlights'), '书架备份导入必须合并划线');
     // 列表以 textContent 构建，不把用户选中的原文拼进 innerHTML
     const listFn = jsSource.slice(jsSource.indexOf('function renderHighlightsList('), jsSource.indexOf('function bindHighlightEvents('));
@@ -1033,8 +1034,8 @@ test('阅读器自定义书籍安全删除防护与书签/笔记级联清理', (
     // 2. 书签与划线笔记孤儿记录级联清理
     assert(readerJs.includes('state.bookmarks[bookId]'), '必须级联检查并清理关联书签');
     assert(readerJs.includes('state.highlights[bookId]'), '必须级联检查并清理关联划线笔记');
-    assert(readerJs.includes('saveBookmarks()'), '书签清理后需持久化更新存储');
-    assert(readerJs.includes('saveHighlights()'), '划线笔记清理后需持久化更新存储');
+    assert(readerJs.includes('saveBookmarks({deleteBookId:bookId})'), '删除书籍时只清理该书的书签');
+    assert(readerJs.includes("saveHighlights({kind:'deleteBook', bookId})"), '删除书籍时只清理该书的划线');
 
     // 3. 移动端人机工程与样式
     assert(readerCss.includes('.card-delete-btn'), '需定义卡片删除按钮样式');

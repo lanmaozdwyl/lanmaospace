@@ -652,7 +652,11 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
                     const gain = super.createGain();
                     const connect = gain.connect.bind(gain);
                     gain.connect = (...args) => {
-                        if (args[0] === this.destination) window.layerGains.push(gain.gain);
+                        // 每层音量节点现在可能先接滤波器或声像节点，再接扬声器。
+                        const next = args[0];
+                        if (next === this.destination || next instanceof BiquadFilterNode || next instanceof StereoPannerNode) {
+                            window.layerGains.push(gain.gain);
+                        }
                         return connect(...args);
                     };
                     return gain;
@@ -926,9 +930,11 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
     });
 
     await scenario('dynamic weather toggle, stage advance, cross-page sync and sleep fade', 360, async (page, open, go) => {
-        await open('/study/');
+        await open('/');
+        await go('/study/');
         const area = page.frameLocator('iframe[data-shell-pane="study"]');
-        await area.locator('[data-weather]').waitFor({state: 'attached'});
+        await area.locator('[data-save-mix]:enabled').waitFor({state:'attached'});
+        await area.locator('.mix-fine > summary').click();
         assert.equal(await area.locator('[data-weather]').isChecked(), false);
         assert.equal(await area.locator('[data-weather-bar]').isHidden(), true);
 
@@ -952,6 +958,7 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
         assert.match(await area.locator('[data-favorites]').textContent(), /森林过雨/);
 
         await go('/');
+        await page.locator('.mix-fine > summary').click();
         assert.equal(await page.locator('[data-weather]').isChecked(), true);
         assert.equal(await page.locator('[data-weather-stage]').textContent(), stage2);
         await page.locator('[data-weather]').evaluate(el => el.click());
@@ -962,6 +969,258 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
         await page.locator('.ambient-timer-pill[data-timer="900"]').evaluate(el => el.click());
         assert.equal(await page.evaluate(() => localStorage.getItem('lanmao_ambient_vol_v1') || '40'), '40');
         await page.evaluate(() => window.__lanmaoAmbientHost.pause());
+    });
+
+    for (const unavailable of [false, true]) {
+        await scenario(unavailable ? 'study saves when helper assets fail' : 'new study account without a plan', 360, async (page, open) => {
+            if (unavailable) await page.route('**/study/helper.mjs*', route => route.abort());
+            await open('/study/');
+            await page.waitForFunction(() => !document.querySelector('#study-fields').disabled);
+            if (unavailable) await page.locator('#study-helper-unavailable').waitFor();
+            else await page.locator('#card-manager').waitFor();
+            const before = page.url();
+            await page.locator('#study-goal').fill('读完第三章');
+            await page.locator('#study-review').fill('闭卷复述一个要点');
+            await page.locator('#study-form button[type="submit"]').click();
+            await page.waitForFunction(() => document.getElementById('study-status').textContent.includes('已保存'));
+            assert.equal(page.url(), before);
+            await page.reload();
+            await page.waitForFunction(() => !document.querySelector('#study-fields').disabled);
+            assert.equal(await page.locator('#study-goal').inputValue(), '读完第三章');
+            assert.equal(await page.locator('#study-review').inputValue(), '闭卷复述一个要点');
+            if (unavailable) return;
+            await page.locator('#study-helper summary').first().click();
+            await page.locator('#helper-form button').first().click();
+            await page.waitForFunction(() => document.querySelector('#helper-steps').children.length >= 3);
+            assert.equal(await page.locator('#helper-start').isVisible(), true);
+            const other = await page.context().newPage();
+            await other.goto(origin + '/');
+            await other.evaluate(() => localStorage.removeItem('lanmao_study_schedule:00000000-0000-4000-8000-000000000001'));
+            await page.waitForFunction(() => document.querySelector('#helper-start').hidden);
+            assert.equal(await page.locator('#helper-steps li').count(), 0);
+        });
+    }
+
+    await scenario('narrow shelf controls, filtering and keyboard navigation', 320, async (page,open)=>{
+        await open('/reader.html');
+        await page.waitForFunction(()=>document.body.hasAttribute('data-reader-ready') && window.fixture.stores.includes('books_meta'));
+        const search = page.locator('#shelf-search-input');
+        await search.fill('小王子');
+        await page.waitForFunction(()=>document.querySelectorAll('#shelf-books-grid .book-card-item:not([hidden])').length===1);
+        for (const width of [280,320,360,412,640,641,768,820]) {
+            await page.setViewportSize({width,height:690});
+            await settleLayout(page);
+            const clipped = await page.evaluate(()=>{
+                const controls = [...document.querySelectorAll('.shelf-controls-group button, .shelf-controls-group select, .shelf-search-input')];
+                return controls.filter(el=>{
+                    const r = el.getBoundingClientRect();
+                    return r.left < -1 || r.right > window.innerWidth + 1 || r.height < 43.9 || r.width < 43.9;
+                }).map(el=>el.id);
+            });
+            assert.deepEqual(clipped, [], 'buttons at '+width);
+            assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
+        }
+        const active = page.locator('#shelf-view-switcher [aria-checked=true]');
+        await active.focus();
+        for(const [key,mode] of [['ArrowRight','list'],['End','shelf'],['ArrowRight','grid'],['ArrowLeft','shelf'],['Home','grid']]) {
+            await page.keyboard.press(key);
+            assert.equal(await active.getAttribute('data-mode'),mode);
+            assert.ok(await active.evaluate(el=>el.tabIndex === 0 && el===document.activeElement));
+            assert.equal(await page.locator('#shelf-books-grid .book-card-item:visible').count(), 1);
+        }
+        await page.locator('#shelf-search-clear').click();
+        assert.equal(await page.locator('#shelf-books-grid .book-card-item:visible').count(), 3);
+    });
+
+    await scenario('reader restores latest highlights and reports skipped content', 320, async (page, open) => {
+        const suffix = ':account:00000000-0000-4000-8000-000000000001';
+        const key = 'lanmao_reader_highlights_v1' + suffix;
+        const settings = 'lanmao_reader_settings_v1' + suffix;
+        await open('/reader.html');
+        await page.waitForFunction(() => document.body.hasAttribute('data-reader-ready') && window.fixture.stores.includes('books_meta'));
+        const other = await page.context().newPage();
+        await other.goto(origin + '/reader.html');
+        await other.evaluate(k => {
+            localStorage.setItem(k, JSON.stringify({
+                remote:[{id:'other', exact:'另一个标签页'}],
+                prince:[{id:'original', exact:'本机已有的划线',chapterIndex:0}],
+            }));
+        }, key);
+        const payload = {
+            app:'lanmao-reader-backup', version:2,
+            customBooks:[{id:'not-pdf',format:'pdf',title:'错误的文件',pdfDataBase64:Buffer.from('bad document').toString('base64')}],
+            highlights:{prince:[{id:'original',exact:'备份中的旧记录'}, ...Array.from({length:500}, (_,i) =>
+                ({id:'h'+i,exact:'第'+i+'条',chapterIndex:0}))]},
+            settings:{fontSize:500,theme:'dark',volumeKeyEnabled:true,soundEnabled:false},
+        };
+        page.once('dialog', dialog => dialog.accept());
+        await page.setInputFiles('#shelf-backup-file-input', {
+            name:'restore.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(payload)),
+        });
+        const panel = page.locator('#shelf-backup-report');
+        await panel.waitFor();
+        assert.match(await panel.innerText(), /1 本未能保存/);
+        assert.match(await panel.innerText(), /另有 1 条未导入/);
+        assert.match(await panel.innerText(), /排版设置无效/);
+        assert.doesNotMatch(await panel.innerText(), /阅读记录已合并/);
+        const snapshot = await page.evaluate(({key,settings}) => {
+            const map = JSON.parse(localStorage.getItem(key));
+            const prefs = JSON.parse(localStorage.getItem(settings));
+            return [map.prince.length,map.prince[0].exact,map.remote[0].id,prefs.theme,prefs.fontSize,prefs.volumeKeyEnabled,prefs.soundEnabled];
+        }, {key,settings});
+        assert.deepEqual(snapshot, [500,'本机已有的划线','other','dark',18,false,true]);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+        assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth));
+        await panel.locator('button').click();
+        assert.equal(await panel.isVisible(), false);
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'shelf-btn-storage-guard');
+        await page.reload();
+        await page.waitForFunction(() => document.body.hasAttribute('data-reader-ready'));
+        const hasFakePdf = await page.evaluate(async suffix => {
+            const {createReaderBookDb} = await import('/lib/reader-book-db.mjs');
+            const db = createReaderBookDb({dbName:'lanmao_reader_db_v1'+suffix});
+            return (await db.listBookMeta()).some(book => book.id === 'not-pdf');
+        },suffix);
+        assert.equal(hasFakePdf, false);
+    });
+
+    await scenario('new reader highlights survive concurrent tabs and deletion', 390, async(page, open)=>{
+        const key = 'lanmao_reader_highlights_v1:account:00000000-0000-4000-8000-000000000001';
+        await prepareSlowBook(page, open, 'slide');
+        await open('/reader.html?book=slow');
+        const other = await page.context().newPage();
+        await other.goto(origin+'/reader.html?book=slow');
+        for(const tab of [page,other]) {
+            await tab.waitForFunction(()=>document.querySelector('#reader-content p')?.textContent);
+        }
+        const add = (tab,index) => tab.evaluate(index=>{
+            const p=document.querySelectorAll('#reader-content p')[index];
+            const range=document.createRange();
+            range.selectNodeContents(p);
+            const selection=window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+            document.querySelector('#reader-highlight-fab').click();
+        },index);
+        await Promise.all([add(page,1),add(other,2)]);
+        await page.waitForFunction(k=>JSON.parse(localStorage.getItem(k)).slow.length===3,key);
+        await other.waitForFunction(()=>document.querySelectorAll('#reader-content mark.reader-highlight').length>=2);
+        await page.locator('#tab-btn-highlights').evaluate(el=>el.click());
+        await page.locator('#reader-highlights-list [aria-label="删除划线"]').first().evaluate(el=>el.click());
+        await page.waitForFunction(k=>JSON.parse(localStorage.getItem(k)).slow.length===2,key);
+        await other.waitForFunction(()=>document.querySelectorAll('#reader-content mark.reader-highlight').length===1);
+        const kept=await other.evaluate(k=>JSON.parse(localStorage.getItem(k)).slow.map(h=>h.id),key);
+        assert.ok(kept.includes('anchor'));
+    });
+
+    await scenario('concurrent reader restores keep both annotations', 390, async (page, open) => {
+        await open('/reader.html');
+        const other = await page.context().newPage();
+        await other.goto(origin + '/reader.html');
+        const errors = [];
+        other.on('pageerror', e => errors.push(e.message));
+        async function restore(tab, id) {
+            await tab.waitForFunction(() => document.body.hasAttribute('data-reader-ready') && window.fixture.stores.includes('books_meta'));
+            const data = {app:'lanmao-reader-backup',version:2,customBooks:[],highlights:{prince:[{id,exact:'一段文字'+id,chapterIndex:0}]}};
+            tab.once('dialog',dialog=>dialog.accept());
+            await tab.setInputFiles('#shelf-backup-file-input', {
+                name:'restore.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data)),
+            });
+            await tab.waitForFunction(() => document.querySelector('#reader-toast').textContent.includes('阅读记录已合并'));
+        }
+        await Promise.all([restore(page,'first'), restore(other,'second')]);
+        for (const tab of [page, other]) {
+            const [download] = await Promise.all([
+                tab.waitForEvent('download'),
+                tab.locator('#shelf-btn-export-backup').evaluate(el=>el.click()),
+            ]);
+            const chunks = [];
+            for await (const chunk of await download.createReadStream()) chunks.push(chunk);
+            const data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+            assert.deepEqual(data.highlights.prince.map(h => h.id).sort(), ['first','second']);
+        }
+        assert.deepEqual(errors, []);
+    });
+
+    await scenario('recover intact rows without overwriting corrupt reader records', 360, async (page, open) => {
+        const suffix = ':account:00000000-0000-4000-8000-000000000001';
+        const markKey = 'lanmao_reader_highlights_v1' + suffix;
+        const bookmarkKey = 'lanmao_reader_bookmarks_v1' + suffix;
+        const mixed = JSON.stringify({prince:[{id:'ok', exact:'保留有效划线',chapterIndex:0},null]});
+        await open('/study/');
+        await page.evaluate(({markKey, bookmarkKey, mixed}) => {
+            localStorage.setItem(markKey, mixed);
+            localStorage.setItem(bookmarkKey, '{broken');
+            localStorage.setItem(markKey + '-other', '其他账号不要导出');
+        },{markKey, bookmarkKey, mixed});
+        await open('/reader.html');
+        await page.waitForFunction(() => document.body.hasAttribute('data-reader-ready') && window.fixture.stores.includes('books_meta'));
+        const [download] = await Promise.all([
+            page.waitForEvent('download'),
+            page.locator('#shelf-btn-export-backup').evaluate(el=>el.click()),
+        ]);
+        const chunks = [];
+        for await (const chunk of await download.createReadStream()) chunks.push(chunk);
+        const text = Buffer.concat(chunks).toString('utf8');
+        const data = JSON.parse(text);
+        assert.equal(text.includes('其他账号不要导出'), false);
+        assert.deepEqual(data.highlights.prince, [{id:'ok',exact:'保留有效划线',chapterIndex:0}]);
+        assert.deepEqual(data.readerRecovery, [{type:'bookmarks',raw:'{broken'}, {type:'highlights',raw:mixed}]);
+        await page.locator('#shelf-backup-report').waitFor();
+        assert.match(await page.locator('#shelf-backup-report').innerText(), /2 项异常书架记录/);
+        const payload = {app:'lanmao-reader-backup', version:2, customBooks:[],
+            bookmarks:{prince:[{id:'new'}]}, highlights:{prince:[{id:'new',exact:'新增内容'}]}};
+        page.once('dialog',dialog=>dialog.accept());
+        await page.setInputFiles('#shelf-backup-file-input', {name:'safe.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(payload))});
+        await page.waitForFunction(()=>document.querySelector('#shelf-backup-report').innerText.includes('未能写入'));
+        assert.deepEqual(await page.evaluate(keys => keys.map(k=>localStorage.getItem(k)),[markKey,bookmarkKey]),[mixed,'{broken']);
+        await page.evaluate(keys=>keys.forEach(k=>localStorage.removeItem(k)),[markKey,bookmarkKey]);
+        page.once('dialog',dialog=>dialog.accept());
+        await page.setInputFiles('#shelf-backup-file-input', {name:'rescue.json',mimeType:'application/json',buffer:Buffer.from(text)});
+        await page.waitForFunction(k=>JSON.parse(localStorage.getItem(k))?.prince?.length === 1,markKey);
+        assert.equal(await page.evaluate(k=>localStorage.getItem(k),bookmarkKey),null);
+        assert.equal(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)).prince[0].exact,markKey),'保留有效划线');
+    });
+
+    await scenario('denied clipboard, reader highlight removal and keyboard close', 320, async (page, open) => {
+        await page.addInitScript(() => {
+            Object.defineProperty(navigator, 'clipboard', {configurable:true, value:{
+                async writeText(value) {
+                    if (window.fixture.allowCopy) { window.fixture.copied = value; return; }
+                    throw new Error('copy unavailable');
+                },
+            }});
+            document.execCommand = () => { throw new Error('legacy copy unavailable'); };
+        });
+        await open('/');
+        await page.locator('#contact-copy-qq-btn').evaluate(el=>el.click());
+        await page.waitForFunction(()=>document.querySelector('#contact-qq-feedback').textContent.includes('手动复制'));
+        assert.equal(await page.locator('#contact-copy-qq-btn .copy-label').innerText(),'重试');
+        assert.equal(await page.locator('body > textarea').count(), 0);
+        await page.evaluate(()=> { window.fixture.allowCopy = true; document.getElementById('contact-copy-qq-btn').click(); });
+        await page.waitForFunction(()=>document.querySelector('#contact-copy-qq-btn').classList.contains('copied'));
+        assert.equal(await page.evaluate(()=>window.fixture.copied), '3126477562');
+        const key = 'lanmao_reader_highlights_v1:account:00000000-0000-4000-8000-000000000001';
+        await page.evaluate(k=>localStorage.setItem(k, JSON.stringify({prince:[{id:'hand',exact:'手动复制的书摘',chapterIndex:0}]})), key);
+        await open('/reader.html?book=prince');
+        await page.waitForFunction(() => document.querySelector('#reader-content p')?.textContent);
+        await page.locator('#tab-btn-highlights').evaluate(el=>el.click());
+        const copy = page.locator('#reader-highlights-list [aria-label="复制书摘卡片"]').first();
+        await copy.evaluate(el=>el.click());
+        const dialog = page.locator('#reader-copy-dialog');
+        await dialog.waitFor();
+        const field = dialog.locator('textarea');
+        assert.match(await field.inputValue(), /手动复制的书摘/);
+        assert.ok(await field.evaluate(el=>el.selectionEnd === el.value.length && el.selectionStart === 0));
+        assert.ok(await dialog.evaluate(el=>el.scrollWidth <= el.clientWidth));
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(()=>document.querySelector('#reader-copy-dialog textarea').value === '');
+        await page.evaluate(()=> { window.fixture.allowCopy = true; });
+        await copy.evaluate(el=>el.click());
+        await page.waitForFunction(()=>window.fixture.copied?.includes('手动复制的书摘'));
+        assert.equal(await dialog.isVisible(),false);
+        await page.locator('#reader-highlights-list [aria-label="删除划线"]').first().evaluate(el=>el.click());
+        await page.waitForFunction(k=>!JSON.parse(localStorage.getItem(k)).prince?.length,key);
     });
 
     await scenario('one shared clock and one session on home', 390, async (page, open, go) => {
@@ -1129,6 +1388,7 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
 
     await scenario('smart scenario recommendation and per-book soundscape memory', 390, async (page, open) => {
         await open('/study/');
+        await page.locator('[data-save-mix]:enabled').waitFor({state:'attached'});
         await page.locator('#ambient-mix [data-recommend="review"]').click();
         await page.waitForFunction(() => document.querySelector('#ambient-mix [data-recommend="review"]')?.getAttribute('aria-pressed') === 'true');
         await page.locator('#ambient-mix [data-recommend="read"]').click();
@@ -1136,18 +1396,21 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
 
         await open('/reader.html?book=prince');
         await page.waitForFunction(() => document.querySelector('#reader-content p')?.textContent);
+        if (await page.locator('#reader-topbar.menu-hidden').count()) await page.locator('#zone-menu').click();
         await page.click('#reader-toggle-noise');
         await page.selectOption('#reader-audio-select', 'campfire');
         await page.click('#reader-audio-close');
 
         await open('/reader.html?book=solitude');
         await page.waitForFunction(() => document.querySelector('#reader-content p')?.textContent);
+        if (await page.locator('#reader-topbar.menu-hidden').count()) await page.locator('#zone-menu').click();
         await page.click('#reader-toggle-noise');
         await page.selectOption('#reader-audio-select', 'waves');
         await page.click('#reader-audio-close');
 
         await open('/reader.html?book=prince');
         await page.waitForFunction(() => document.querySelector('#reader-content p')?.textContent);
+        if (await page.locator('#reader-topbar.menu-hidden').count()) await page.locator('#zone-menu').click();
         await page.click('#reader-toggle-noise');
         assert.equal(await page.inputValue('#reader-audio-select'), 'campfire');
         await page.click('#reader-audio-book-clear');
