@@ -1,5 +1,5 @@
 import {connectAmbientSession} from './lib/ambient-session.mjs';
-import {attachMixer} from './lib/ambient-mixer.mjs?v=20261209c';
+import {attachMixer} from './lib/ambient-mixer.mjs?v=20261213d';
 import {sceneNames} from './lib/ambient-scenes.mjs?v=20261209c';
 import {createAmbientCloudStore, formatBytes} from './lib/ambient-cloud.mjs?v=20261212f';
 import {attachAmbientCloudPanel} from './lib/ambient-cloud-ui.mjs?v=20261212f';
@@ -161,6 +161,7 @@ if (play) {
         let latestSnap = parentHost.getSnapshot();
         const remoteBox = byId('ambient-remote');
         if (remoteBox) remoteBox.hidden = true;
+        const unbind = mixEl && parentHost.bindMixPanel?.(mixEl);
         if (mixEl) {
             const mixTracks = [...(mixEl.querySelectorAll?.('.mix-track') || [])].map(row => ({
                 select: row.querySelector('select'),
@@ -174,6 +175,9 @@ if (play) {
             }
             const driftEl = mixEl.querySelector('[data-drift]');
             const alphaEl = mixEl.querySelector('[data-alpha]');
+            const arcEl = mixEl.querySelector('[data-focus-arc]');
+            const arcNote = mixEl.querySelector('[data-arc-note]');
+            arcEl?.addEventListener('change', () => parentHost.setMixOptions?.({focusArc: arcEl.checked}));
             const mixPlayBtn = mixEl.querySelector('[data-mix-play]');
             const mainTitleEl = mixEl.querySelector('[data-main-title]');
             mixPlayBtn?.addEventListener('click', () => parentHost.toggle());
@@ -197,11 +201,18 @@ if (play) {
                 }
                 if (driftEl && typeof mix.drift === 'boolean') driftEl.checked = mix.drift;
                 if (alphaEl && typeof mix.alpha === 'boolean') alphaEl.checked = mix.alpha;
+                if (arcEl) arcEl.checked = Boolean(mix.focusArc);
+                if (arcNote && mix.stage) arcNote.textContent = mix.stage;
+                mixEl.dataset.tone = snap.id;
                 if (Array.isArray(mix.tracks)) {
+                    const used = new Set([snap.id, ...mix.tracks.map(t => t.id)]);
                     mixTracks.forEach((row, idx) => {
                         const info = mix.tracks[idx];
                         if (!info) return;
-                        if (row.select) row.select.value = info.id || '';
+                        if (row.select) {
+                            row.select.value = info.id || '';
+                            for (const option of row.select.options) option.disabled = Boolean(option.value && used.has(option.value) && option.value !== info.id);
+                        }
                         if (row.level) {
                             row.level.value = String(info.level ?? 40);
                             row.level.disabled = !info.id;
@@ -287,6 +298,7 @@ if (play) {
             if (event.code === 'Space' || event.key === ' ') parentHost.unlock?.();
         });
         window.addEventListener('pagehide', () => {
+            unbind?.();
             unsubscribe?.();
             cloud.destroy?.();
         });
@@ -636,6 +648,7 @@ if (play) {
                 setVol(vol, persist);
             },
             toggleMute,
+            bindMixPanel(panel) { return mixer?.bindFavorites(panel); },
             setMixTrack(index, id, level) {
                 mixer?.setTrack?.(index, id, level);
             },

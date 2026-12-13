@@ -620,6 +620,91 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
         assert.equal(await page.locator('#shelf-file-input').inputValue(), '');
     });
 
+    await scenario('shared sound favorites',390,async(page,open,go)=>{
+        await open('/');
+        await page.waitForFunction(()=>window.__lanmaoAmbientHost && !document.querySelector('[data-save-mix]').disabled);
+        await page.evaluate(()=>{
+            document.querySelector('[data-mix-name]').value='雨天';
+            document.querySelector('[data-save-mix]').click();
+        });
+        await page.waitForFunction(()=>document.querySelector('[data-favorites]').textContent.includes('雨天'));
+        await go('/study/');
+        const area=page.frameLocator('iframe[data-shell-pane="study"]');
+        await area.locator('[data-mix-name]').waitFor({state:'attached'});
+        await area.locator('[data-mix-name]').evaluate(el=>{el.value='夜读';el.parentElement.querySelector('button').click();});
+        const local=await area.locator('[data-favorites]').textContent();
+        const home=await page.locator('[data-favorites]').textContent();
+        assert.match(local,/雨天/);assert.match(home,/夜读/);
+        await area.locator('[aria-label="移除收藏 雨天"]').evaluate(el => el.click());
+        assert.doesNotMatch(await page.locator('[data-favorites]').textContent(), /雨天/);
+        assert.match(await page.locator('[data-favorites]').textContent(), /夜读/);
+    });
+
+    await scenario('reader-first mixer reuses audio and follows focus', 360, async (page, open, go) => {
+        await page.addInitScript(() => {
+            const Context = window.AudioContext;
+            window.audioContexts = 0;
+            window.audioStarts = 0;
+            window.layerGains = [];
+            window.AudioContext = class extends Context {
+                constructor(...args) { super(...args); window.audioContexts++; }
+                createGain() {
+                    const gain = super.createGain();
+                    const connect = gain.connect.bind(gain);
+                    gain.connect = (...args) => {
+                        if (args[0] === this.destination) window.layerGains.push(gain.gain);
+                        return connect(...args);
+                    };
+                    return gain;
+                }
+                createBufferSource() {
+                    const node = super.createBufferSource();
+                    const start = node.start.bind(node);
+                    node.start = (...args) => { window.audioStarts++; return start(...args); };
+                    return node;
+                }
+            };
+        });
+        await open('/reader.html');
+        await page.waitForFunction(() => window.__lanmaoAmbientHost);
+        await page.evaluate(() => window.__lanmaoAmbientHost.playScene('night-train'));
+        await page.waitForFunction(() => window.__lanmaoAmbientHost.getSnapshot().state === 'playing');
+        await go('/study/');
+        const area = page.frameLocator('iframe[data-shell-pane="study"]');
+        await area.locator('[data-save-mix]:enabled').waitFor({state:'attached'});
+        assert.deepEqual(await page.evaluate(() => [window.audioContexts, window.audioStarts]), [1,3]);
+        await area.locator('[data-drift]').evaluate(el => el.click());
+        await area.locator('[data-focus-arc]').evaluate(el => el.click());
+        await area.locator('.mix-track input').last().evaluate(el => {
+            el.value = '23';
+            el.dispatchEvent(new Event('input', {bubbles:true}));
+        });
+        const snap = await page.evaluate(() => window.__lanmaoAmbientHost.getSnapshot());
+        assert.equal(snap.mix.tracks[1].level, 23);
+        assert.equal(snap.mix.focusArc, true);
+        assert.equal(snap.mix.sceneId, null);
+        assert.equal(await area.locator('.mix-track select').last().evaluate(
+            el => el.querySelector('option[value="rain-light"]').disabled), true);
+        await page.evaluate(() => {
+            window.targets = [];
+            for (const gain of window.layerGains) {
+                const set = gain.setTargetAtTime.bind(gain);
+                gain.setTargetAtTime = (volume, ...args) => { window.targets.push(volume); return set(volume, ...args); };
+            }
+            window.__lanmaoFocusHost = {getSnapshot: () => ({state:{isRunning:true, mode:'focus', endTime:Date.now()+600000}})};
+            window.dispatchEvent(new CustomEvent('lanmao-focus-state'));
+        });
+        assert.match(await area.locator('[data-arc-note]').textContent(), /沉浸/);
+        const values = await page.evaluate(() => window.targets);
+        assert.equal(values.length, 3);
+        assert.ok(Math.abs(values[0] - snap.volume / 100 / 1.75) < .0001);
+        assert.ok(Math.abs(values[1] / values[0] - .52 * .75) < .0001);
+        assert.ok(Math.abs(values[2] / values[0] - .23 * .28) < .0001);
+        await page.evaluate(() => window.__lanmaoAmbientHost.pause());
+        assert.equal(await page.evaluate(() => window.__lanmaoAmbientHost.getSnapshot().state), 'paused');
+        assert.equal(await area.locator('.mix-track input').last().inputValue(), '23');
+    });
+
     await scenario('one shared clock and one session on home', 390, async (page, open, go) => {
         await open('/');
         await page.waitForFunction(() => window.__lanmaoFocusHost);

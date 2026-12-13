@@ -1,5 +1,6 @@
 import {sceneLayers, sceneNames} from './lib/ambient-scenes.mjs?v=20261209c';
-import {ReaderScene} from './lib/reader-scene.mjs?v=20261209c';
+import {ReaderScene} from './lib/reader-scene.mjs?v=20261213d';
+import {attachMixer} from './lib/ambient-mixer.mjs?v=20261213d';
 import {connectAmbientSession} from './lib/ambient-session.mjs';
 import {installViewport} from './lib/viewport.mjs';
 installViewport();
@@ -290,13 +291,13 @@ if (panel) {
                 cloudId: player.activeCloudId || null,
                 timerSeconds: 0,
                 pomodoroSync: false,
-                mix: Object.hasOwn(sceneNames, id) ? {
+                mix: player.mixer?.getSnapshot() ?? (Object.hasOwn(sceneNames, id) ? {
                     sceneId: id,
                     mainTitle: sceneNames[id],
                     tracks: (sceneLayers[id] || []).map(([trackId, level]) => ({id: trackId, level})),
                     drift: true,
                     alpha: false,
-                } : null,
+                } : null),
             };
         }
 
@@ -331,6 +332,7 @@ if (panel) {
         select.addEventListener('change', () => {
             saveAmbientSound(select.value);
             credit();
+            if (player.mixer) { hostController.selectScene(select.value); return; }
             if (['playing', 'loading'].includes(player.state) || player.current === LOCAL_AMBIENT_ID) {
                 if (['playing', 'loading'].includes(player.state)) player.play(select.value);
                 else { player.current = select.value; emitHostSnapshot(); }
@@ -406,6 +408,17 @@ if (panel) {
         const SCENE_KEYS = Object.keys(sceneNames);
         const hostController = {
             getSnapshot,
+            bindMixPanel(view) {
+                // Keep a detached control model in the host. Child views may be evicted.
+                const mixer = player.mixer || player.connectMixer(document.importNode(view, true), attachMixer, id => {
+                    saveAmbientSound(id);
+                    if (Object.hasOwn(sceneNames, id)) { select.value = id; credit(); }
+                    player.play(id);
+                }, emitHostSnapshot);
+                return mixer.bindFavorites(view);
+            },
+            setMixTrack(index, id, level) { player.mixer?.setTrack(index, id, level); },
+            setMixOptions(opts) { player.mixer?.setOptions(opts); },
             subscribe(fn) {
                 if (typeof fn !== 'function') return () => {};
                 subscribers.add(fn);
@@ -427,6 +440,7 @@ if (panel) {
                 else player.play(id);
             },
             playScene(sceneId) {
+                if (player.mixer) return player.mixer.applyScene(sceneId, true);
                 saveAmbientSound(sceneId);
                 if (Object.hasOwn(sceneNames, sceneId)) {
                     select.value = sceneId;
@@ -436,6 +450,14 @@ if (panel) {
                 return true;
             },
             selectScene(sceneId) {
+                if (player.mixer && Object.hasOwn(sceneNames, sceneId)) {
+                    select.value = sceneId;
+                    credit();
+                    saveAmbientSound(sceneId);
+                    if (['playing', 'loading'].includes(player.state)) player.mixer.applyScene(sceneId, true);
+                    else player.select(sceneId);
+                    return;
+                }
                 saveAmbientSound(sceneId);
                 if (Object.hasOwn(sceneNames, sceneId)) {
                     select.value = sceneId;

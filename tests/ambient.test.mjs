@@ -377,3 +377,31 @@ test('弱网刷新云端曲库报错时不误判为退出登录，保留已加�
     assert.ok(loadCount >= 3);
 });
 
+
+import {focusEnvelope} from '../lib/ambient-mixer.mjs';
+test('专注渐变仅对运行中的专注阶段生效，开场和收尾平滑衔接', () => {
+    const state = {isRunning:true, mode:'focus', endTime:1500000};
+    const at = t => focusEnvelope(state, t * state.endTime);
+    assert.equal(at(0).depth, 0);
+    assert.ok(Math.abs(at(.08).depth - .5) < 1e-8);
+    assert.equal(at(.16).depth, 1);
+    assert.equal(at(.5).depth, 1);
+    assert.equal(at(.88).depth, 1);
+    assert.ok(Math.abs(at(.94).depth - .5) < 1e-8);
+    assert.equal(at(1), null);
+    for (let i=0; i<1000; i++) {
+        const {depth} = at(i/1000);
+        assert.ok(depth >= 0 && depth <= 1);
+    }
+    assert.equal(focusEnvelope({...state, mode:'short-break'}, 1), null);
+    assert.equal(focusEnvelope({...state, isRunning:false}, 1), null);
+    assert.equal(focusEnvelope(null), null);
+});
+test('专注渐变按学习计划的当前步骤计算时长', () => {
+    const plan = {steps:[{minutes:30}, {minutes:5}], index:1};
+    const state = {isRunning:true,mode:'focus',endTime:300000,plan};
+    assert.equal(focusEnvelope(state, 0).depth, 0);
+    assert.match(focusEnvelope(state, 150000).stage, /沉浸/);
+    assert.match(focusEnvelope(state, 290000).stage, /收尾/);
+    assert.equal(focusEnvelope({...state,plan:{}}, 0), null);
+});
