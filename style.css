@@ -5706,7 +5706,86 @@ body[data-theme="dark"] .shell-audio-bar {
     body:not([data-theme="light"]) .shell-audio-bar {
         background: rgba(34, 34, 38, 0.92);
         border-color: rgba(255, 255, 255, 0.14);
-        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+}
+
+/* ==========================================================================
+   P0 / P1 · 声景 3×3 对齐、首页暗色画布收口、伴读面板交互与迷你胶囊精雕
+   ========================================================================== */
+body.home-simple {
+    --home-canvas: var(--ls-bg);
+}
+
+body.home-simple[data-theme="dark"] {
+    --home-canvas: var(--ls-bg);
+}
+
+@media (prefers-color-scheme: dark) {
+    body.home-simple:not([data-theme="light"]) {
+        --home-canvas: var(--ls-bg);
+    }
+}
+
+body.home-simple .mix-scenes {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+body.home-simple .ambient-play-btn.playing {
+    background: var(--ls-success);
+}
+
+.ambient-cloud-play {
+    transition: border-color var(--ls-dur) var(--ls-ease), background-color var(--ls-dur) var(--ls-ease);
+}
+
+.ambient-cloud-play:hover {
+    border-color: var(--ls-border-strong);
+}
+
+.ambient-cloud-del {
+    transition: background-color var(--ls-dur) var(--ls-ease), border-color var(--ls-dur) var(--ls-ease);
+}
+
+.ambient-cloud-del:hover {
+    background: rgba(215, 0, 21, 0.08);
+}
+
+@keyframes shellBarIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.shell-audio-bar {
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+    animation: shellBarIn 0.2s var(--ls-ease) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .shell-audio-bar {
+        animation: none;
+    }
+}
+
+@media (max-width: 600px) {
+    body.home-simple .mix-scenes {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    body.home-simple .mix-scenes button:last-child:nth-child(odd) {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 390px) {
+    .shell-audio-sub {
+        display: none;
+    }
+    .shell-audio-btn {
+        min-width: 30px;
+        min-height: 30px;
+    }
+    .shell-audio-title {
+        max-width: 110px;
     }
 }
 

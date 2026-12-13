@@ -1,7 +1,7 @@
-/* Lanmao Space 工具站：只补本站没有的布局，颜色、字体、圆角都复用 style.css 的变量。 */
+/* Lanmao Space 工具站：复用 --ls-* 明暗双色设计令牌，自动适配白天与深色外观。 */
 .tools-page {
-    background: var(--dark);
-    color: var(--gray-200);
+    background: var(--ls-bg);
+    color: var(--ls-text);
 }
 
 .tools-shell {
@@ -10,17 +10,27 @@
 }
 
 .tools-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 16px;
     flex-wrap: wrap;
-    margin-bottom: 48px;
+    min-height: 56px;
+    padding: 6px 0;
+    margin-bottom: 40px;
+    background: var(--ls-elevated);
+    backdrop-filter: saturate(180%) blur(16px);
+    -webkit-backdrop-filter: saturate(180%) blur(16px);
+    border-bottom: 1px solid var(--ls-border);
     font-size: 0.9375rem;
 }
 
 .tools-topbar a {
     font-weight: 600;
+    color: var(--ls-text);
 }
 
 .tools-topbar-links {
@@ -30,13 +40,22 @@
     flex-wrap: wrap;
 }
 
+.tools-topbar-links a {
+    color: var(--ls-text-2);
+    font-weight: 500;
+}
+
+.tools-topbar-links a:hover {
+    color: var(--ls-text);
+}
+
 .tools-signout {
     background: none;
     border: none;
     padding: 0;
     font: inherit;
-    font-weight: 600;
-    color: var(--blue);
+    font-weight: 500;
+    color: var(--ls-accent);
     cursor: pointer;
 }
 
@@ -48,7 +67,7 @@
 .tools-eyebrow {
     font-size: 0.8125rem;
     letter-spacing: 0.18em;
-    color: var(--gray-400);
+    color: var(--ls-muted);
     margin-bottom: 12px;
 }
 
@@ -56,12 +75,12 @@
     font-size: clamp(2rem, 6vw, 3.25rem);
     line-height: 1.15;
     letter-spacing: -0.02em;
-    color: var(--gray-50);
+    color: var(--ls-text);
     margin-bottom: 16px;
 }
 
 .tools-hero p {
-    color: var(--gray-400);
+    color: var(--ls-muted);
     max-width: 640px;
     margin: 0 auto;
     line-height: 1.7;
@@ -93,9 +112,9 @@
     padding: 12px 42px 12px 18px;
     font: inherit;
     font-size: 0.9375rem;
-    color: var(--gray-50);
-    background: rgba(255, 255, 255, 0.06);
-    border: 0.5px solid rgba(255, 255, 255, 0.14);
+    color: var(--ls-text);
+    background: var(--ls-surface);
+    border: 1px solid var(--ls-border-strong);
     border-radius: 980px;
     outline: none;
     box-sizing: border-box;
@@ -103,12 +122,12 @@
 }
 
 .tools-search::placeholder {
-    color: var(--gray-400);
+    color: var(--ls-muted);
 }
 
 .tools-search:focus {
-    border-color: var(--blue);
-    background: rgba(255, 255, 255, 0.08);
+    border-color: var(--ls-accent);
+    background: var(--ls-surface);
 }
 
 .tools-search-clear {
@@ -121,8 +140,8 @@
     padding: 0;
     border: none;
     border-radius: 50%;
-    background: rgba(255, 255, 255, 0.16);
-    color: var(--gray-400);
+    background: var(--ls-surface-subtle);
+    color: var(--ls-muted);
     font-size: 0.75rem;
     line-height: 1;
     display: inline-flex;
@@ -133,12 +152,12 @@
 }
 
 .tools-search-clear:hover {
-    background: rgba(255, 255, 255, 0.28);
-    color: var(--gray-50);
+    background: var(--ls-border-strong);
+    color: var(--ls-text);
 }
 
 .tools-search-clear:focus-visible {
-    outline: 2px solid var(--blue);
+    outline: 2px solid var(--ls-accent);
     outline-offset: 2px;
 }
 
@@ -153,18 +172,21 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    color: var(--gray-400);
+    color: var(--ls-text-2);
+    background: transparent;
+    border: 1px solid var(--ls-border);
     transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .tools-filters .filter-btn:hover {
-    color: var(--gray-50);
-    background: rgba(255, 255, 255, 0.08);
+    color: var(--ls-text);
+    background: var(--ls-surface-subtle);
 }
 
 .tools-filters .filter-btn.active {
-    background: var(--white);
-    color: var(--dark);
+    background: var(--ls-text);
+    border-color: var(--ls-text);
+    color: var(--ls-bg);
 }
 
 .filter-count {
@@ -177,21 +199,40 @@
     font-size: 0.75rem;
     font-weight: 600;
     border-radius: 980px;
-    background: rgba(255, 255, 255, 0.12);
-    color: var(--gray-400);
+    background: var(--ls-surface-subtle);
+    color: var(--ls-muted);
     line-height: 1;
     pointer-events: none;
     transition: background 0.15s ease, color 0.15s ease;
 }
 
 .tools-filters .filter-btn:hover .filter-count {
-    background: rgba(255, 255, 255, 0.2);
-    color: var(--gray-100);
+    background: var(--ls-border-strong);
+    color: var(--ls-text);
 }
 
 .tools-filters .filter-btn.active .filter-count {
-    background: rgba(0, 0, 0, 0.14);
-    color: var(--dark);
+    background: rgba(127, 127, 127, 0.24);
+    color: var(--ls-bg);
+}
+
+.tools-page .tool-card {
+    background: var(--ls-surface);
+    border: 1px solid var(--ls-border);
+    color: var(--ls-text);
+}
+
+.tools-page .tool-card:hover {
+    background: var(--ls-surface-subtle);
+    border-color: var(--ls-border-strong);
+}
+
+.tools-page .tool-info h4 {
+    color: var(--ls-text);
+}
+
+.tools-page .tool-info p {
+    color: var(--ls-muted);
 }
 
 .tools-category.hidden,
@@ -201,11 +242,11 @@
 
 .tools-empty {
     text-align: center;
-    color: var(--gray-400);
+    color: var(--ls-muted);
     margin: 32px auto 48px;
     padding: 36px 20px;
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px dashed rgba(255, 255, 255, 0.12);
+    background: var(--ls-surface);
+    border: 1px dashed var(--ls-border-strong);
     border-radius: 18px;
     max-width: 480px;
     animation: toolsEmptyFadeIn 0.25s ease-out;
@@ -226,7 +267,7 @@
     font-size: 0.9375rem;
     line-height: 1.6;
     margin: 0 0 16px;
-    color: var(--gray-400);
+    color: var(--ls-muted);
 }
 
 .tools-empty-reset {
@@ -238,8 +279,8 @@
     font: inherit;
     font-size: 0.875rem;
     font-weight: 600;
-    color: var(--dark);
-    background: var(--white);
+    color: #ffffff;
+    background: var(--ls-accent);
     border: none;
     border-radius: 980px;
     cursor: pointer;
@@ -247,9 +288,9 @@
 }
 
 .tools-empty-reset:hover {
-    opacity: 0.92;
+    background: var(--ls-accent-hover);
     transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
 }
 
 .tools-empty-reset:active {
@@ -257,19 +298,19 @@
 }
 
 .tools-empty-reset:focus-visible {
-    outline: 2px solid var(--blue);
+    outline: 2px solid var(--ls-accent);
     outline-offset: 2px;
 }
 
 .tools-keyhint {
     text-align: center;
-    color: var(--gray-400);
+    color: var(--ls-muted);
     font-size: 0.8125rem;
     margin: 0 0 12px;
 }
 
 .tools-filters .filter-btn:focus-visible {
-    outline: 2px solid var(--blue);
+    outline: 2px solid var(--ls-accent);
     outline-offset: 2px;
 }
 
@@ -293,7 +334,7 @@
 .tools-footnote {
     margin-top: 64px;
     text-align: center;
-    color: var(--gray-400);
+    color: var(--ls-muted);
     font-size: 0.875rem;
     line-height: 1.8;
 }
@@ -302,4 +343,7 @@
 @media (max-width: 600px) {
  .tools-search { font-size: 16px; }
  .tools-topbar-links { gap: 8px 14px; }
+}
+html:is(.in-app-shell-docked, .lanmao-native-tabs) .tools-shell {
+ padding-bottom: 28px;
 }

@@ -4177,3 +4177,40 @@ body.reader-body[data-reader-ready] > #reader-session-status { display: none; }
   column-width: auto !important;
 }
 .reader-load-error p { text-indent: 0; }
+
+/* ==========================================================================
+   P0 / P1 · 书架壳内双底栏净化 & 伴读弹窗间距微调
+   ========================================================================== */
+.reader-audio-panel {
+  padding: 22px 22px 24px;
+}
+.reader-audio-panel label {
+  margin: 14px 0 6px;
+}
+.reader-audio-local {
+  margin-top: 14px;
+  gap: 10px;
+}
+.reader-audio-cloud-list {
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  html:is(.in-app-shell-docked, .lanmao-native-tabs) .shelf-header {
+    position: sticky;
+    top: 0;
+    bottom: auto;
+    border-top: none;
+    border-bottom: 0.5px solid var(--r-bar-border);
+    box-shadow: none;
+    padding-top: max(8px, env(safe-area-inset-top, 0px));
+    padding-bottom: 8px;
+  }
+  html:is(.in-app-shell-docked, .lanmao-native-tabs) .shelf-back-home,
+  html:is(.in-app-shell-docked, .lanmao-native-tabs) .shelf-space-btn {
+    display: none;
+  }
+  html:is(.in-app-shell-docked, .lanmao-native-tabs) .shelf-main {
+    padding-bottom: 24px;
+  }
+}

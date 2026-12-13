@@ -803,4 +803,8 @@ html[lang][lang] body .space-shell .md-tab[aria-pressed="true"] {
     color: #ffffff;
 }
 
+html[lang][lang]:is(.in-app-shell-docked, .lanmao-native-tabs) body .space-shell {
+    padding-bottom: 28px;
+}
+
 

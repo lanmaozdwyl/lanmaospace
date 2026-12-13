@@ -818,3 +818,8 @@ html[lang][lang] body .memo-footer {
     }
 }
 
+html[lang][lang]:is(.in-app-shell-docked, .lanmao-native-tabs) body .memo-shell,
+html[lang][lang]:is(.in-app-shell-docked, .lanmao-native-tabs) body .memo-footer {
+    padding-bottom: 28px;
+}
+
