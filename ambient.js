@@ -1,9 +1,10 @@
 import {connectAmbientSession} from './lib/ambient-session.mjs';
-import {attachMixer} from './lib/ambient-mixer.mjs?v=20261213d';
+import {attachMixer} from './lib/ambient-mixer.mjs?v=20261213f';
 import {sceneNames} from './lib/ambient-scenes.mjs?v=20261209c';
 import {createAmbientCloudStore, formatBytes} from './lib/ambient-cloud.mjs?v=20261212f';
 import {attachAmbientCloudPanel} from './lib/ambient-cloud-ui.mjs?v=20261212f';
-import {AMBIENT_SOUNDS, AmbientPlayer, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261209c';
+import {AMBIENT_SOUNDS, AmbientPlayer, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume, sleepFadeFactor} from './lib/ambient.mjs?v=20261213e';
+import {recommendSoundscape} from './lib/ambient-recommend.mjs?v=20261213f';
 
 const play = document.getElementById('ambient-master-play');
 if (play) {
@@ -14,6 +15,13 @@ if (play) {
     const SCENE_NAMES = typeof sceneNames !== 'undefined' ? sceneNames : {};
     const SCENE_KEYS = Object.keys(SCENE_NAMES);
     const STORAGE_KEY_AMBIENT_SYNC = 'lanmao_ambient_sync_v1';
+
+    function formatCountdown(sec) {
+        const s = Math.max(0, Math.ceil(Number(sec) || 0));
+        const mm = String(Math.floor(s / 60)).padStart(2, '0');
+        const ss = String(s % 60).padStart(2, '0');
+        return `${mm}:${ss}`;
+    }
 
     function getParentAmbientHost() {
         try {
@@ -54,7 +62,7 @@ if (play) {
         }
     }
 
-    function applyAmbientStateUI({state, id, message, title, hasLocal, localName, mixTitle, cloudId}) {
+    function applyAmbientStateUI({state, id, message, title, hasLocal, localName, mixTitle, cloudId, sleepFading, sleepRemainingSec, mix}) {
         const isLocal = id === LOCAL_AMBIENT_ID;
         const sound = isLocal ? null : AMBIENT_SOUNDS.find(item => item.id === id);
         const displayTitle = sound ? sound.title : (title || localName || '本地音频');
@@ -62,8 +70,11 @@ if (play) {
         const active = state === 'playing' || state === 'loading';
         const mainTitle = mixEl?.querySelector?.('[data-main-title]')?.textContent || mixTitle || displayTitle;
         const ambientLabel = (document.getElementById('study-form') ? '学习区' : '首页') + ' · ' + mainTitle;
+        const playingDesc = sleepFading && sleepRemainingSec > 0
+            ? `定时渐弱中 · ${formatCountdown(sleepRemainingSec)} 后关闭`
+            : (!isLocal && mix?.weather && mix.weatherStage ? `${displayDesc} · ${mix.weatherStage}` : displayDesc);
         byId('ambient-current-title').textContent = displayTitle;
-        byId('ambient-current-status').textContent = message || (state === 'loading' ? '正在加载声音，再点一次可取消…' : state === 'playing' ? displayDesc : '已暂停 · 点击播放，轻声陪伴');
+        byId('ambient-current-status').textContent = message || (state === 'loading' ? '正在加载声音，再点一次可取消…' : state === 'playing' ? playingDesc : '已暂停 · 点击播放，轻声陪伴');
         byId('ambient-play-label').textContent = state === 'loading' ? '取消加载' : state === 'playing' ? '暂停声音' : state === 'error' ? '重试播放' : '开启声音';
         byId('ambient-play-icon').textContent = active ? '⏸' : '▶';
         play.setAttribute('aria-label', byId('ambient-play-label').textContent);
@@ -177,7 +188,23 @@ if (play) {
             const alphaEl = mixEl.querySelector('[data-alpha]');
             const arcEl = mixEl.querySelector('[data-focus-arc]');
             const arcNote = mixEl.querySelector('[data-arc-note]');
+            const weatherEl = mixEl.querySelector('[data-weather]');
+            const weatherNote = mixEl.querySelector('[data-weather-note]');
+            const weatherBar = mixEl.querySelector('[data-weather-bar]');
+            const weatherStageEl = mixEl.querySelector('[data-weather-stage]');
+            const weatherFillEl = mixEl.querySelector('[data-weather-fill]');
+            const weatherFastBtn = mixEl.querySelector('[data-weather-fast]');
+            const weatherNextBtn = mixEl.querySelector('[data-weather-next]');
+            const landscapeSub = mixEl.querySelector('[data-landscape-sub]');
+            const recommendNoteEl = mixEl.querySelector('[data-recommend-note]');
+            const recommendBtns = [...(mixEl.querySelectorAll?.('[data-recommend]') || [])];
             arcEl?.addEventListener('change', () => parentHost.setMixOptions?.({focusArc: arcEl.checked}));
+            weatherEl?.addEventListener('change', () => parentHost.setMixOptions?.({weather: weatherEl.checked}));
+            weatherFastBtn?.addEventListener('click', () => parentHost.setMixOptions?.({weatherFast: !(latestSnap.mix?.weatherFast)}));
+            weatherNextBtn?.addEventListener('click', () => parentHost.advanceWeatherStage?.());
+            for (const btn of recommendBtns) {
+                btn.addEventListener('click', () => parentHost.applyRecommendation?.(btn.dataset.recommend, true));
+            }
             const mixPlayBtn = mixEl.querySelector('[data-mix-play]');
             const mainTitleEl = mixEl.querySelector('[data-main-title]');
             mixPlayBtn?.addEventListener('click', () => parentHost.toggle());
@@ -203,6 +230,31 @@ if (play) {
                 if (alphaEl && typeof mix.alpha === 'boolean') alphaEl.checked = mix.alpha;
                 if (arcEl) arcEl.checked = Boolean(mix.focusArc);
                 if (arcNote && mix.stage) arcNote.textContent = mix.stage;
+                const weatherOn = Boolean(mix.weather);
+                if (weatherEl) weatherEl.checked = weatherOn;
+                if (weatherNote) {
+                    weatherNote.textContent = weatherOn
+                        ? (mix.weatherStage ? (mix.weatherFast && snap.state === 'playing' ? `${mix.weatherStage}（缩时试听）` : mix.weatherStage) : '雨势、风声与鸟鸣随时间自然演变')
+                        : '雨势、风声与鸟鸣随时间自然演变';
+                }
+                const showWeatherBar = Boolean(weatherOn && mix.weatherStage && snap.id !== LOCAL_AMBIENT_ID);
+                if (weatherBar) weatherBar.hidden = !showWeatherBar;
+                if (weatherStageEl) weatherStageEl.textContent = showWeatherBar ? (mix.weatherStage || '') : '';
+                if (weatherFillEl?.style) weatherFillEl.style.width = `${Math.round((Number(mix.weatherProgress) || 0) * 100)}%`;
+                if (weatherFastBtn) {
+                    weatherFastBtn.setAttribute('aria-pressed', String(Boolean(mix.weatherFast)));
+                    weatherFastBtn.textContent = mix.weatherFast ? '缩时试听中 (60s)' : '缩时试听 60s';
+                }
+                if (landscapeSub) {
+                    landscapeSub.hidden = !showWeatherBar;
+                    landscapeSub.textContent = showWeatherBar ? (mix.weatherStage || '') : '';
+                }
+                for (const btn of recommendBtns) {
+                    btn.setAttribute('aria-pressed', String(btn.dataset.recommend === (mix.recommendMode || '')));
+                }
+                if (recommendNoteEl) {
+                    recommendNoteEl.textContent = mix.recommendNote || '按学习场景与当前时段组合，随时可微调';
+                }
                 mixEl.dataset.tone = snap.id;
                 if (Array.isArray(mix.tracks)) {
                     const used = new Set([snap.id, ...mix.tracks.map(t => t.id)]);
@@ -308,6 +360,9 @@ if (play) {
         // 宿主模式：直接打开页面或作为顶层 App Shell 宿主运行时启动唯一伴读引擎。
         let deadline = 0, timerId;
         let timerSeconds = 0;
+        let sleepFactor = 1;
+        let sleepFading = false;
+        let sleepRemainingSec = 0;
         let startedByFocus = false;
         let mixer;
         let session;
@@ -316,6 +371,19 @@ if (play) {
         let lastEvent = {state: 'paused', id: 'stream', message: '就绪 · 选择一种声音，低音量开始'};
         let cloudControl = null;
         const subscribers = new Set();
+
+        function applySleepFactor(factor) {
+            sleepFactor = Math.max(0, Math.min(1, Number(factor) || 0));
+            if (mixer?.setSleepFactor) mixer.setSleepFactor(sleepFactor);
+            else player.setVolume((currentVolume / 100) * sleepFactor);
+        }
+
+        function resetSleepFade() {
+            if (!sleepFading && sleepFactor === 1 && sleepRemainingSec === 0) return;
+            sleepFading = false;
+            sleepRemainingSec = 0;
+            applySleepFactor(1);
+        }
 
         function publishNativeAmbient(playing, label = '') {
             const detail = {playing: Boolean(playing), label: String(label || '')};
@@ -342,6 +410,8 @@ if (play) {
                 localName: player.localName || '',
                 cloudId: player.activeCloudId || null,
                 timerSeconds,
+                sleepFading,
+                sleepRemainingSec,
                 pomodoroSync: getAmbientSyncState(),
                 mix,
             };
@@ -367,6 +437,9 @@ if (play) {
                     title,
                     hasLocal: Boolean(player.localTrack),
                     localName: player.localName,
+                    sleepFading,
+                    sleepRemainingSec,
+                    mix: mixer?.getSnapshot?.() || null,
                 });
                 if (active) session?.active(ambientLabel);
                 else session?.release();
@@ -375,7 +448,21 @@ if (play) {
                 emitHostSnapshot();
             },
         });
-        player.onMixChange = () => emitHostSnapshot();
+        player.onMixChange = () => {
+            if (player.state === 'playing' && !sleepFading && !lastEvent.message) {
+                applyAmbientStateUI({
+                    state: player.state,
+                    id: player.current,
+                    title: lastEvent.title,
+                    hasLocal: Boolean(player.localTrack),
+                    localName: player.localName,
+                    sleepFading,
+                    sleepRemainingSec,
+                    mix: mixer?.getSnapshot?.() || null,
+                });
+            }
+            emitHostSnapshot();
+        };
 
         const remoteBox = byId('ambient-remote');
         if (typeof BroadcastChannel === 'function') {
@@ -389,9 +476,12 @@ if (play) {
         const isActive = () => ['loading', 'playing'].includes(player.state);
         function playManually(id = player.current, toggle = true) {
             startedByFocus = false;
-            saveAmbientSound(id);
             if (toggle && id === player.current && isActive()) player.pause();
-            else player.play(id);
+            else {
+                resetSleepFade();
+                saveAmbientSound(id);
+                player.play(id);
+            }
         }
         play.addEventListener('click', () => playManually());
         byId('ambient-local-file')?.addEventListener('change', event => {
@@ -399,16 +489,21 @@ if (play) {
             if (event.target) event.target.value = '';
             if (!file) return;
             startedByFocus = false;
+            resetSleepFade();
             player.playFile(file);
         });
         byId('ambient-local-play')?.addEventListener('click', () => {
             if (!player.localTrack) return;
             startedByFocus = false;
             if (player.current === LOCAL_AMBIENT_ID && isActive()) player.pause();
-            else player.play(LOCAL_AMBIENT_ID);
+            else {
+                resetSleepFade();
+                player.play(LOCAL_AMBIENT_ID);
+            }
         });
         byId('ambient-local-clear')?.addEventListener('click', () => {
             startedByFocus = false;
+            resetSleepFade();
             player.clearLocal();
         });
 
@@ -424,6 +519,7 @@ if (play) {
                     player.pause();
                     return;
                 }
+                resetSleepFade();
                 player.playCloudTrack(track, async t => {
                     const {arrayBuffer} = await cloudStore.download(t);
                     return arrayBuffer;
@@ -447,8 +543,14 @@ if (play) {
         function setVol(vol, persist = true) {
             vol = normalizeAmbientVolume(vol);
             currentVolume = vol;
+            if (!deadline) {
+                sleepFactor = 1;
+                sleepFading = false;
+                sleepRemainingSec = 0;
+                if (mixer?.setSleepFactor) mixer.setSleepFactor(1);
+            }
             if (mixer) mixer.setVolume(vol / 100);
-            else player.setVolume(vol / 100);
+            else player.setVolume((vol / 100) * sleepFactor);
             syncVolumeDisplay(vol);
             if (vol > 0) lastNonZeroVol = vol;
             if (persist) saveAmbientVolume(vol);
@@ -477,17 +579,55 @@ if (play) {
             clearTimeout(timerId);
             deadline = 0;
             timerSeconds = 0;
+            sleepFading = false;
+            sleepRemainingSec = 0;
             syncTimerPills(0);
         };
         const checkTimer = () => {
-            if (deadline && Date.now() >= deadline) { clearTimer(); player.pause('定时已结束 · 声音已关闭'); }
-            else if (deadline) { clearTimeout(timerId); timerId = setTimeout(checkTimer, Math.min(deadline - Date.now(), 1000)); }
+            if (!deadline) return;
+            const remaining = deadline - Date.now();
+            if (remaining <= 0) {
+                applySleepFactor(0);
+                clearTimer();
+                player.pause('定时已结束 · 声音已关闭');
+                return;
+            }
+            const factor = sleepFadeFactor(remaining, timerSeconds);
+            if (factor < 1) {
+                sleepFading = true;
+                sleepRemainingSec = Math.max(1, Math.ceil(remaining / 1000));
+                applySleepFactor(factor);
+                if (player.state === 'playing') {
+                    const statusEl = byId('ambient-current-status');
+                    if (statusEl) statusEl.textContent = `定时渐弱中 · ${formatCountdown(sleepRemainingSec)} 后关闭`;
+                }
+                emitHostSnapshot();
+            } else if (sleepFading) {
+                resetSleepFade();
+                emitHostSnapshot();
+            }
+            clearTimeout(timerId);
+            timerId = setTimeout(checkTimer, Math.min(remaining, 1000));
         };
         function setSleepTimer(seconds) {
             clearTimer();
+            resetSleepFade();
             timerSeconds = Number(seconds) || 0;
             syncTimerPills(timerSeconds);
             if (timerSeconds > 0) { deadline = Date.now() + timerSeconds * 1000; checkTimer(); }
+            if (player.state === 'playing' && !sleepFading) {
+                applyAmbientStateUI({
+                    state: player.state,
+                    id: player.current,
+                    message: lastEvent.message,
+                    title: lastEvent.title,
+                    hasLocal: Boolean(player.localTrack),
+                    localName: player.localName,
+                    sleepFading,
+                    sleepRemainingSec,
+                    mix: mixer?.getSnapshot?.() || null,
+                });
+            }
             emitHostSnapshot();
         }
         for (const pill of timers) pill.addEventListener('click', () => setSleepTimer(Number(pill.dataset.timer)));
@@ -563,6 +703,7 @@ if (play) {
             if (detail.running && detail.mode === 'focus') {
                 if (detail.allowStart && !isActive() && !session?.hasRemote()) {
                     startedByFocus = true;
+                    resetSleepFade();
                     player.play();
                 }
             } else if (startedByFocus) {
@@ -604,6 +745,7 @@ if (play) {
                     player.pause();
                 } else if (player.current === LOCAL_AMBIENT_ID && player.localTrack) {
                     startedByFocus = false;
+                    resetSleepFade();
                     player.play(LOCAL_AMBIENT_ID);
                 } else {
                     playManually(player.current, true);
@@ -614,6 +756,7 @@ if (play) {
             },
             playScene(sceneId) {
                 startedByFocus = false;
+                resetSleepFade();
                 if (mixer?.applyScene?.(sceneId, true)) return true;
                 playManually(sceneId, false);
                 return true;
@@ -655,6 +798,32 @@ if (play) {
             setMixOptions(opts) {
                 mixer?.setOptions?.(opts);
             },
+            applyPreset(preset, playAfter = true) {
+                startedByFocus = false;
+                if (playAfter) resetSleepFade();
+                if (mixer?.applyPreset?.(preset, playAfter)) return true;
+                const targetId = typeof preset?.main === 'string'
+                    ? preset.main
+                    : (typeof preset?.sceneId === 'string' ? preset.sceneId : '');
+                if (!targetId || targetId === LOCAL_AMBIENT_ID) return false;
+                if (playAfter) {
+                    playManually(targetId, false);
+                } else {
+                    saveAmbientSound(targetId);
+                    player.current = targetId;
+                    emitHostSnapshot();
+                }
+                return true;
+            },
+            applyRecommendation(mode, playAfter = true) {
+                if (mixer?.applyRecommendation) return mixer.applyRecommendation(mode, playAfter);
+                const rec = recommendSoundscape(mode);
+                this.applyPreset(rec, playAfter);
+                return rec;
+            },
+            advanceWeatherStage() {
+                return mixer?.advanceWeatherStage?.() ?? null;
+            },
             setSleepTimer,
             setPomodoroSync(enabled) {
                 setAmbientSyncState(Boolean(enabled));
@@ -665,14 +834,17 @@ if (play) {
             },
             playFile(file) {
                 startedByFocus = false;
+                resetSleepFade();
                 return player.playFile(file);
             },
             playCloudTrack(track, loader) {
                 startedByFocus = false;
+                resetSleepFade();
                 return player.playCloudTrack(track, loader);
             },
             clearLocal() {
                 startedByFocus = false;
+                resetSleepFade();
                 player.clearLocal();
             },
         };

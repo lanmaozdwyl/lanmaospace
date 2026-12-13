@@ -4194,6 +4194,76 @@ body.reader-body[data-reader-ready] > #reader-session-status { display: none; }
 .reader-audio-cloud-list {
   gap: 8px;
 }
+.reader-audio-book {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--r-bar-border);
+  border-radius: 12px;
+  background: var(--r-card-bg);
+  display: grid;
+  gap: 8px;
+}
+.reader-audio-book[hidden] { display: none; }
+.reader-audio-book-head {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--r-text);
+}
+.reader-audio-book-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--r-text-muted);
+  cursor: pointer;
+}
+.reader-audio-panel .reader-audio-book-toggle input {
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--r-active);
+}
+.reader-audio-book-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.reader-audio-panel .reader-audio-book-actions button,
+.reader-audio-panel .reader-audio-recommend-btn {
+  min-height: 44px;
+  background: transparent;
+  color: var(--r-text);
+  border: 1px solid var(--r-bar-border);
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.reader-audio-panel .reader-audio-recommend-btn {
+  margin-top: 10px;
+  width: 100%;
+  color: var(--r-active);
+  border-color: var(--r-active);
+}
+.reader-toast.has-action {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.reader-toast-action {
+  appearance: none;
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+}
 
 @media (max-width: 640px) {
   html:is(.in-app-shell-docked, .lanmao-native-tabs) .shelf-header {

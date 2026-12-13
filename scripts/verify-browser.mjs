@@ -925,6 +925,45 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
         assert.equal(await page.locator('#review-question').innerText(), '测试问题');
     });
 
+    await scenario('dynamic weather toggle, stage advance, cross-page sync and sleep fade', 360, async (page, open, go) => {
+        await open('/study/');
+        const area = page.frameLocator('iframe[data-shell-pane="study"]');
+        await area.locator('[data-weather]').waitFor({state: 'attached'});
+        assert.equal(await area.locator('[data-weather]').isChecked(), false);
+        assert.equal(await area.locator('[data-weather-bar]').isHidden(), true);
+
+        await area.locator('[data-scene="stream"]').evaluate(el => el.click());
+        await page.waitForFunction(() => window.__lanmaoAmbientHost.getSnapshot().state === 'playing');
+
+        await area.locator('[data-weather]').evaluate(el => el.click());
+        await area.locator('[data-weather-fast]').evaluate(el => el.click());
+        await area.locator('[data-weather-bar]').waitFor({state: 'visible'});
+        const stage1 = await area.locator('[data-weather-stage]').textContent();
+        assert.match(stage1, /林间过雨/);
+
+        await area.locator('[data-weather-next]').evaluate(el => el.click());
+        const stage2 = await area.locator('[data-weather-stage]').textContent();
+        assert.notEqual(stage2, stage1);
+
+        await area.locator('[data-mix-name]').evaluate(el => {
+            el.value = '森林过雨';
+            el.parentElement.querySelector('button').click();
+        });
+        assert.match(await area.locator('[data-favorites]').textContent(), /森林过雨/);
+
+        await go('/');
+        assert.equal(await page.locator('[data-weather]').isChecked(), true);
+        assert.equal(await page.locator('[data-weather-stage]').textContent(), stage2);
+        await page.locator('[data-weather]').evaluate(el => el.click());
+        assert.equal(await page.locator('[data-weather-bar]').isHidden(), true);
+
+        await page.locator('[data-favorites] button', {hasText: '森林过雨'}).evaluate(el => el.click());
+        assert.equal(await page.locator('[data-weather]').isChecked(), true);
+        await page.locator('.ambient-timer-pill[data-timer="900"]').evaluate(el => el.click());
+        assert.equal(await page.evaluate(() => localStorage.getItem('lanmao_ambient_vol_v1') || '40'), '40');
+        await page.evaluate(() => window.__lanmaoAmbientHost.pause());
+    });
+
     await scenario('one shared clock and one session on home', 390, async (page, open, go) => {
         await open('/');
         await page.waitForFunction(() => window.__lanmaoFocusHost);
@@ -1086,6 +1125,33 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
         await page.evaluate(() => window.__lanmaoShellNavigate('/space.html?user=00000000-0000-4000-8000-000000000002'));
         await page.getByText('另一位测试成员', {exact: true}).first().waitFor();
         assert.equal(await page.locator('#space-editor').isVisible(), false);
+    });
+
+    await scenario('smart scenario recommendation and per-book soundscape memory', 390, async (page, open) => {
+        await open('/study/');
+        await page.locator('#ambient-mix [data-recommend="review"]').click();
+        await page.waitForFunction(() => document.querySelector('#ambient-mix [data-recommend="review"]')?.getAttribute('aria-pressed') === 'true');
+        await page.locator('#ambient-mix [data-recommend="read"]').click();
+        await page.waitForFunction(() => document.querySelector('#ambient-mix [data-recommend="read"]')?.getAttribute('aria-pressed') === 'true');
+
+        await open('/reader.html?book=prince');
+        await page.waitForFunction(() => document.querySelector('#reader-content p')?.textContent);
+        await page.click('#reader-toggle-noise');
+        await page.selectOption('#reader-audio-select', 'campfire');
+        await page.click('#reader-audio-close');
+
+        await open('/reader.html?book=solitude');
+        await page.waitForFunction(() => document.querySelector('#reader-content p')?.textContent);
+        await page.click('#reader-toggle-noise');
+        await page.selectOption('#reader-audio-select', 'waves');
+        await page.click('#reader-audio-close');
+
+        await open('/reader.html?book=prince');
+        await page.waitForFunction(() => document.querySelector('#reader-content p')?.textContent);
+        await page.click('#reader-toggle-noise');
+        assert.equal(await page.inputValue('#reader-audio-select'), 'campfire');
+        await page.click('#reader-audio-book-clear');
+        assert.equal(await page.isDisabled('#reader-audio-book-clear'), true);
     });
 } finally {
     try { await browser?.close(); } finally { server.kill(); }

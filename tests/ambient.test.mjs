@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {createHash} from 'node:crypto';
-import {AMBIENT_SOUNDS, AmbientPlayer, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from '../lib/ambient.mjs';
+import {AMBIENT_SOUNDS, AmbientPlayer, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume, sleepFadeFactor} from '../lib/ambient.mjs';
+import {WEATHER_PROFILES, WEATHER_NORMAL_CYCLE_SEC, WEATHER_FAST_CYCLE_SEC, weatherProfileFor, weatherEnvelope, nextWeatherStageOffset, driftFactor, createWindGustNode} from '../lib/ambient-weather.mjs';
+import {recommendSoundscape, listScenarioRecommendations, timeBucket, STUDY_SCENARIOS} from '../lib/ambient-recommend.mjs';
 import {attachAmbientCloudPanel} from '../lib/ambient-cloud-ui.mjs';
+import {resetClient} from '../lib/supabase-client.js';
 const tick=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
 function fixture(o={}){
  const nodes=[],tasks=new Map();let n=0,fetches=0;
@@ -47,10 +50,11 @@ function uiFixture(o = {}){
  vm.runInNewContext(code,{attachMixer:()=>null,AMBIENT_SOUNDS,AmbientPlayer:Player,LOCAL_AMBIENT_ID,document,window:{addEventListener:(k,fn)=>handlers[k]=fn},Date:{now:()=>now},setTimeout:fn=>{tasks.set(++task,fn);return task;},clearTimeout:id=>tasks.delete(id),localStorage,
   createAmbientCloudStore: o.cloudStore || (() => ({load: async () => ({signedIn: false, ready: true, tracks: [], quota: null}), subscribeAuth: async () => () => {}, clearCache: async () => {}})),
   attachAmbientCloudPanel,
+  recommendSoundscape,
   formatBytes: b => `${b} B`,
   readAmbientPreferences: () => readAmbientPreferences(localStorage),
   saveAmbientSound: id => saveAmbientSound(id, localStorage),
-  saveAmbientVolume: volume => saveAmbientVolume(volume, localStorage), normalizeAmbientVolume});
+  saveAmbientVolume: volume => saveAmbientVolume(volume, localStorage), normalizeAmbientVolume, sleepFadeFactor});
  return {...f,el,cards,pills,storage,handlers,signal:d=>handlers['lanmao-focus-state']({detail:d}),advance:ms=>{now+=ms;handlers.visibilitychange();}};
 }
 test('仅本页主动开始专注才播放，跨标签恢复不播放，休息暂停',async()=>{const f=uiFixture();f.signal({running:true,mode:'focus',allowStart:false});await tick();assert.equal(f.nodes.length,0);f.signal({running:true,mode:'focus',allowStart:true});await tick();assert.equal(f.player.state,'playing');f.signal({running:false,mode:'break'});assert.equal(f.player.state,'paused');f.el('ambient-pomodoro-sync').checked=false;f.signal({running:true,mode:'focus',allowStart:true});await tick();assert.equal(f.player.state,'paused');});
@@ -378,7 +382,7 @@ test('弱网刷新云端曲库报错时不误判为退出登录，保留已加�
 });
 
 
-import {focusEnvelope} from '../lib/ambient-mixer.mjs';
+import {focusEnvelope, attachMixer} from '../lib/ambient-mixer.mjs';
 test('专注渐变仅对运行中的专注阶段生效，开场和收尾平滑衔接', () => {
     const state = {isRunning:true, mode:'focus', endTime:1500000};
     const at = t => focusEnvelope(state, t * state.endTime);
@@ -404,4 +408,514 @@ test('专注渐变按学习计划的当前步骤计算时长', () => {
     assert.match(focusEnvelope(state, 150000).stage, /沉浸/);
     assert.match(focusEnvelope(state, 290000).stage, /收尾/);
     assert.equal(focusEnvelope({...state,plan:{}}, 0), null);
+});
+
+test('动态天气模型：音轨映射、4 套曲线平滑无缝闭环、最多两轨雨声且多轮有微扰', () => {
+    assert.equal(weatherProfileFor('__local__'), null);
+    assert.equal(weatherProfileFor(''), null);
+    assert.equal(weatherProfileFor('forest'), 'woods-rain');
+    assert.equal(weatherProfileFor('stream'), 'woods-rain');
+    assert.equal(weatherProfileFor('night-train'), 'passing-rain');
+    assert.equal(weatherProfileFor('soft-violin'), 'passing-rain');
+    assert.equal(weatherProfileFor('rain-medium'), 'rain-surge');
+    assert.equal(weatherProfileFor('wooden-fish'), 'rain-surge');
+    assert.equal(weatherProfileFor('waves'), 'coast-breeze');
+    assert.equal(weatherProfileFor('summer-coast'), 'coast-breeze');
+
+    const rainIds = ['rain-light', 'rain-medium', 'rain-heavy'];
+    for (const profileId of Object.keys(WEATHER_PROFILES)) {
+        let prev = weatherEnvelope(profileId, 0, {fast: true});
+        const end = weatherEnvelope(profileId, WEATHER_FAST_CYCLE_SEC, {fast: true});
+        assert.equal(prev.stage, end.stage);
+        assert.ok(Math.abs(prev.wind - end.wind) < 1e-6);
+        for (const id of Object.keys(prev.stems)) {
+            assert.ok(Math.abs((prev.stems[id] ?? 0) - (end.stems[id] ?? 0)) < 1e-6, `${profileId} ${id} 首尾应无缝闭合`);
+        }
+
+        const steps = 600;
+        for (let i = 1; i <= steps; i++) {
+            const t = (i / steps) * WEATHER_FAST_CYCLE_SEC;
+            const cur = weatherEnvelope(profileId, t, {fast: true});
+            assert.ok(cur.wind >= 0 && cur.wind <= 1);
+            const activeRain = rainIds.filter(id => (cur.stems[id] ?? 0) > 0.005);
+            assert.ok(activeRain.length <= 2, `${profileId} 在 t=${t} 同时活跃雨声超过 2 轨: ${activeRain.join(',')}`);
+            for (const id of new Set([...Object.keys(prev.stems), ...Object.keys(cur.stems)])) {
+                const v = cur.stems[id] ?? 0;
+                const pv = prev.stems[id] ?? 0;
+                assert.ok(v >= 0 && v <= 1);
+                if (i < steps) {
+                    assert.ok(Math.abs(v - pv) < 0.08, `${profileId} ${id} 存在跳变: ${pv} -> ${v}`);
+                }
+            }
+            prev = cur;
+        }
+    }
+
+    // 正常长周期跨轮微扰：同一相对进度的峰值权重有细微变化，不机械重复
+    const c0 = weatherEnvelope('woods-rain', WEATHER_NORMAL_CYCLE_SEC * 0.55, {fast: false, seed: 3});
+    const c1 = weatherEnvelope('woods-rain', WEATHER_NORMAL_CYCLE_SEC * 1.55, {fast: false, seed: 3});
+    assert.notEqual(c0.cycleIndex, c1.cycleIndex);
+    assert.ok(c0.stems['rain-heavy'] !== c1.stems['rain-heavy'] || c0.wind !== c1.wind);
+
+    // 阶段步进遍历林间过雨全阶段
+    const visited = [];
+    let offset = 0;
+    for (let i = 0; i < 6; i++) {
+        visited.push(weatherEnvelope('woods-rain', offset, {fast: true}).stage);
+        offset = nextWeatherStageOffset('woods-rain', offset, {fast: true});
+    }
+    assert.deepEqual(visited, ['林间晴风', '起风零星', '林间细雨', '过云骤雨', '雨歇滴沥', '雨后初霁']);
+    assert.equal(weatherEnvelope('woods-rain', offset, {fast: true}).stage, '林间晴风');
+});
+
+test('连续自然起伏波形与轻量合成阵风节点安全降级和释放', () => {
+    let prev0 = driftFactor(0, 0);
+    let diffFound = false;
+    for (let t = 1; t <= 400; t++) {
+        const d0 = driftFactor(0, t);
+        const d1 = driftFactor(1, t);
+        const d2 = driftFactor(2, t);
+        for (const d of [d0, d1, d2]) assert.ok(d >= 0.74 && d <= 1.0);
+        assert.ok(Math.abs(d0 - prev0) < 0.04, '自然起伏相邻秒数不得生硬跳变');
+        if (Math.abs(d0 - d1) > 0.01) diffFound = true;
+        prev0 = d0;
+    }
+    assert.equal(diffFound, true);
+
+    assert.equal(createWindGustNode(null), null);
+    assert.equal(createWindGustNode({createBuffer: () => ({})}), null);
+
+    let stopped = 0, disconnected = 0, freqVal = 0, gainVal = 0;
+    const mockCtx = {
+        currentTime: 10,
+        sampleRate: 32000,
+        destination: {},
+        createBuffer: (ch, len) => ({getChannelData: () => new Float32Array(len)}),
+        createBiquadFilter: () => ({type: '', Q: {value: 0}, frequency: {value: 0, setTargetAtTime(v) { freqVal = v; }}, connect() {}, disconnect() { disconnected++; }}),
+        createGain: () => ({gain: {value: 0, setTargetAtTime(v) { gainVal = v; }, cancelScheduledValues() {}}, connect() {}, disconnect() { disconnected++; }}),
+        createBufferSource: () => ({buffer: null, loop: false, connect() {}, disconnect() { disconnected++; }, start() {}, stop() { stopped++; }}),
+    };
+    const wind = createWindGustNode(mockCtx);
+    assert.ok(wind);
+    wind.update(0.8, 0.5, 1.0);
+    assert.ok(freqVal > 450 && gainVal > 0);
+    wind.stop();
+    assert.equal(stopped, 1);
+    assert.equal(disconnected, 3);
+});
+
+test('睡眠渐弱函数与定时关闭最后 60 秒平滑渐弱且不改写本机保存音量', async () => {
+    assert.equal(sleepFadeFactor(60000, 900), 1);
+    assert.ok(Math.abs(sleepFadeFactor(30000, 900) - 0.5) < 1e-9);
+    assert.equal(sleepFadeFactor(0, 900), 0);
+    assert.equal(sleepFadeFactor(-50, 900), 0);
+    assert.equal(sleepFadeFactor(12000, 60), 1);
+    assert.ok(Math.abs(sleepFadeFactor(6000, 60) - 0.5) < 1e-9);
+
+    const ui = uiFixture({storage: new Map([['lanmao_ambient_vol_v1', '80']])});
+    ui.el('ambient-master-play').events.click();
+    await tick();
+    assert.equal(ui.player.state, 'playing');
+    assert.equal(ui.player.volume, 0.8);
+
+    // 启动 15 分钟定时并推进到最后 60s 之前
+    ui.pills[1].events.click();
+    ui.advance(840000);
+    assert.equal(ui.player.volume, 0.8);
+
+    // 推进到最后 30s：余弦渐弱至一半，状态栏显示倒计时，持久音量仍为 80
+    ui.advance(30000);
+    assert.ok(Math.abs(ui.player.volume - 0.4) < 1e-6);
+    assert.match(ui.el('ambient-current-status').textContent, /定时渐弱中.*00:30/);
+    assert.equal(ui.storage.get('lanmao_ambient_vol_v1'), '80');
+
+    // 取消定时切回常开，音量立即恢复 80%
+    ui.pills[0].events.click();
+    assert.equal(ui.player.volume, 0.8);
+
+    // 重新定时 15m 并直接跨过截止时间停止，重播后恢复完整 80% 音量
+    ui.pills[1].events.click();
+    ui.advance(901000);
+    assert.equal(ui.player.state, 'paused');
+    assert.equal(ui.player.volume, 0);
+    assert.match(ui.el('ambient-current-status').textContent, /定时已结束/);
+    assert.equal(ui.storage.get('lanmao_ambient_vol_v1'), '80');
+
+    ui.el('ambient-master-play').events.click();
+    await tick();
+    assert.equal(ui.player.state, 'playing');
+    assert.equal(ui.player.volume, 0.8);
+});
+
+test('混音器集成动态天气：懒加载不重轨、缩时与切阶段、收藏保留开关及睡眠渐弱缩放全层', async () => {
+    const savedGlobals = {
+        window: globalThis.window,
+        document: globalThis.document,
+        localStorage: globalThis.localStorage,
+        fetch: globalThis.fetch,
+    };
+    const weatherFetches = [];
+    const storage = new Map();
+    const localStore = {
+        getItem: k => storage.has(k) ? storage.get(k) : null,
+        setItem: (k, v) => storage.set(k, String(v)),
+        removeItem: k => storage.delete(k),
+    };
+    const makeNode = (extras = {}) => ({
+        value: '', checked: false, hidden: false, disabled: false, textContent: '',
+        dataset: {}, attrs: {}, events: {}, children: [], style: {}, options: [],
+        add(opt) { this.options.push(opt); },
+        addEventListener(k, fn) { this.events[k] = fn; },
+        setAttribute(k, v) { this.attrs[k] = v; },
+        append(...x) { this.children.push(...x); },
+        replaceChildren(...x) { this.children = [...x]; },
+        focus() {},
+        ...extras,
+    });
+    const hostEls = new Map([
+        ['[data-drift]', makeNode({checked: true})],
+        ['[data-alpha]', makeNode({checked: false})],
+        ['[data-focus-arc]', makeNode({checked: false})],
+        ['[data-arc-note]', makeNode()],
+        ['[data-weather]', makeNode({checked: false})],
+        ['[data-weather-note]', makeNode()],
+        ['[data-weather-bar]', makeNode({hidden: true})],
+        ['[data-weather-stage]', makeNode()],
+        ['[data-weather-fill]', makeNode()],
+        ['[data-weather-fast]', makeNode()],
+        ['[data-weather-next]', makeNode()],
+        ['[data-landscape-sub]', makeNode({hidden: true})],
+        ['[role=status]', makeNode()],
+        ['[data-mix-play]', makeNode()],
+        ['[data-main-title]', makeNode()],
+        ['[data-favorites]', makeNode()],
+        ['[data-mix-name]', makeNode()],
+        ['[data-save-mix]', makeNode()],
+    ]);
+    const trackRows = [0, 1].map(() => {
+        const select = makeNode();
+        const level = makeNode({value: '40'});
+        const readout = makeNode();
+        return {
+            querySelector(sel) {
+                if (sel === 'select') return select;
+                if (sel === 'input') return level;
+                if (sel === '[data-level]') return readout;
+                return null;
+            },
+        };
+    });
+    const host = {
+        isConnected: true,
+        dataset: {},
+        querySelector: sel => hostEls.get(sel) || null,
+        querySelectorAll: sel => sel === '.mix-track' ? trackRows : [],
+    };
+
+    const param = () => ({value: 0, setValueAtTime(v) { this.value = v; }, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime(v) { this.value = v; }});
+    let oscGain = null;
+    const ctx = {
+        currentTime: 0,
+        state: 'running',
+        sampleRate: 32000,
+        destination: {},
+        resume: () => Promise.resolve(),
+        decodeAudioData: () => Promise.resolve({duration: 46}),
+        createBuffer: (ch, len) => ({getChannelData: () => new Float32Array(len)}),
+        createBiquadFilter: () => ({type: '', Q: {value: 0}, frequency: param(), connect() {}, disconnect() {}}),
+        createOscillator: () => ({frequency: {value: 0}, connect() {}, disconnect() {}, start() {}, stop() {}}),
+        createChannelMerger: () => ({connect() {}, disconnect() {}}),
+        createGain: () => {
+            const g = {gain: param(), connect() {}, disconnect() {}};
+            oscGain = g.gain;
+            return g;
+        },
+        createBufferSource: () => ({buffer: null, loop: false, connect() {}, disconnect() {}, start() {}, stop() {}}),
+    };
+    const fakeClient = {
+        auth: {
+            onAuthStateChange: () => ({data: {subscription: {unsubscribe() {}}}}),
+            getSession: async () => ({data: {session: {user: {id: 'u-weather'}}}}),
+        },
+    };
+    const mockAnon = 'test-anon-key-0123456789abcdef';
+    const fakeWindow = {
+        location: {origin: 'https://test.local'},
+        addEventListener() {},
+        LANMAO_MEMO_CONFIG: {url: 'https://test.supabase.co', anonKey: mockAnon},
+        __lanmaoSupabaseHost: {url: 'https://test.supabase.co', anonKey: mockAnon, client: fakeClient},
+    };
+    fakeWindow.top = fakeWindow;
+
+    let mixer;
+    try {
+        resetClient();
+        globalThis.Option = function(text, value) { return {text, value, disabled: false}; };
+        globalThis.window = fakeWindow;
+        globalThis.document = {
+            getElementById: () => null,
+            createElement: tag => makeNode({tag}),
+        };
+        globalThis.localStorage = localStore;
+        globalThis.fetch = async url => {
+            weatherFetches.push(String(url));
+            return {ok: true, headers: new Map(), arrayBuffer: async () => new ArrayBuffer(8)};
+        };
+
+        const main = new AmbientPlayer({createContext: () => ctx, onState: () => mixer?.sync()});
+        const c1 = new AmbientPlayer({createContext: () => ctx});
+        const c2 = new AmbientPlayer({createContext: () => ctx});
+        mixer = attachMixer(host, main, id => main.play(id), [c1, c2]);
+        await tick();
+
+        // 1. 播放山涧清晨（主声 stream，伴奏 forest + warm-guitar）时，weather 默认关闭，只拉取这 3 轨
+        await main.play('stream');
+        mixer.applyScene('stream', true);
+        await tick();
+        assert.equal(mixer.getSnapshot().weather, false);
+        assert.deepEqual(weatherFetches.sort(), ['/audio/forest.mp3', '/audio/stream.mp3', '/audio/warm-guitar.mp3']);
+
+        // 2. 开启随机动态天气并开启缩时试听：林间晴风阶段 forest 不重复拉取，步进到林间细雨才按需拉取 rain-light
+        weatherFetches.length = 0;
+        mixer.setOptions({weather: true, weatherFast: true});
+        await tick();
+        assert.equal(hostEls.get('[data-weather-bar]').hidden, false);
+        assert.match(mixer.getSnapshot().weatherStage, /林间过雨/);
+        assert.equal(weatherFetches.includes('/audio/forest.mp3'), false, '已有伴奏 forest 不得重复创建天气轨');
+
+        mixer.advanceWeatherStage(); // -> 起风零星
+        mixer.advanceWeatherStage(); // -> 林间细雨
+        await tick();
+        assert.match(mixer.getSnapshot().weatherStage, /林间细雨/);
+        assert.equal(weatherFetches.includes('/audio/rain-light.mp3'), true, '进入林间细雨后应懒加载小雨轨');
+
+        // 3. 收藏声景保留 weather 开关，关闭天气后点击收藏可恢复
+        hostEls.get('[data-mix-name]').value = '雨林试听';
+        hostEls.get('[data-save-mix]').events.click();
+        const savedFavs = JSON.parse(storage.get('lanmao_mix_favorites_v1:user:u-weather'));
+        assert.equal(savedFavs[0].weather, true);
+
+        mixer.setOptions({weather: false, alpha: true});
+        await tick();
+        assert.equal(hostEls.get('[data-weather-bar]').hidden, true);
+
+        // 点击收藏行中的播放按钮恢复 weather: true
+        const favRow = hostEls.get('[data-favorites]').children[0];
+        favRow.children[0].events.click();
+        await tick();
+        assert.equal(mixer.getSnapshot().weather, true);
+
+        // 4. 睡眠渐弱缩放全层与 α 节拍至 0，并在恢复后复原
+        mixer.setOptions({alpha: true});
+        await tick();
+        const fullOsc = oscGain.value;
+        assert.ok(fullOsc > 0);
+        mixer.setSleepFactor(0);
+        assert.equal(main.gain.gain.value, 0);
+        assert.equal(oscGain.value, 0);
+        mixer.setSleepFactor(1);
+        assert.ok(main.gain.gain.value > 0);
+        assert.ok(Math.abs(oscGain.value - fullOsc) < 1e-6);
+    } finally {
+        mixer?.dispose();
+        resetClient();
+        Object.assign(globalThis, savedGlobals);
+        delete globalThis.Option;
+    }
+});
+
+test('智能场景推荐覆盖 3 种模式 × 4 个时段，背诵模式不含旋律与敲击音轨', () => {
+    const validIds = new Set(AMBIENT_SOUNDS.map(s => s.id));
+    const forbiddenReview = new Set(['warm-guitar', 'soft-violin', 'study-piano', 'summer-coast', 'temple-bell', 'wooden-fish']);
+    const bucketHours = [
+        [5, 'morning'],
+        [11, 'morning'],
+        [12, 'afternoon'],
+        [17, 'afternoon'],
+        [18, 'evening'],
+        [21, 'evening'],
+        [22, 'night'],
+        [0, 'night'],
+        [4, 'night'],
+    ];
+    for (const [hour, expected] of bucketHours) {
+        assert.equal(timeBucket(new Date(2026, 11, 13, hour, 0, 0)), expected);
+    }
+    const sampleHours = {morning: 8, afternoon: 14, evening: 19, night: 23};
+    for (const mode of STUDY_SCENARIOS) {
+        for (const [bucket, hour] of Object.entries(sampleHours)) {
+            const rec = recommendSoundscape(mode, new Date(2026, 11, 13, hour, 30, 0));
+            assert.equal(rec.mode, mode);
+            assert.equal(rec.bucket, bucket);
+            assert.ok(validIds.has(rec.main), `${mode}/${bucket} main ${rec.main} invalid`);
+            assert.equal(rec.tracks.length, 2);
+            const activeIds = [rec.main, ...rec.tracks.map(t => t.id).filter(Boolean)];
+            assert.equal(new Set(activeIds).size, activeIds.length, `${mode}/${bucket} has duplicate tracks`);
+            for (const id of activeIds) {
+                assert.ok(validIds.has(id), `${mode}/${bucket} track ${id} invalid`);
+                if (mode === 'review') {
+                    assert.equal(forbiddenReview.has(id), false, `背诵模式(${bucket})不能含旋律/敲击轨 ${id}`);
+                }
+            }
+        }
+    }
+    assert.deepEqual(listScenarioRecommendations(new Date(2026, 11, 13, 9, 0, 0)).map(r => r.mode), ['read', 'review', 'practice']);
+});
+
+test('attachMixer applyPreset 与 applyRecommendation 原子应用声景、同步提示并在手动修改后清除推荐态', async () => {
+    const {attachMixer} = await import('../lib/ambient-mixer.mjs');
+    const savedGlobals = {
+        Option: globalThis.Option,
+        window: globalThis.window,
+        document: globalThis.document,
+        localStorage: globalThis.localStorage,
+        fetch: globalThis.fetch,
+    };
+    const storage = new Map();
+    const localStore = {
+        getItem: k => storage.has(k) ? storage.get(k) : null,
+        setItem: (k, v) => storage.set(k, String(v)),
+        removeItem: k => storage.delete(k),
+    };
+    const makeNode = (extras = {}) => ({
+        value: '', checked: false, hidden: false, disabled: false, textContent: '',
+        dataset: {}, attrs: {}, events: {}, children: [], style: {}, options: [],
+        add(opt) { this.options.push(opt); },
+        addEventListener(k, fn) { this.events[k] = fn; },
+        setAttribute(k, v) { this.attrs[k] = v; },
+        append(...x) { this.children.push(...x); },
+        replaceChildren(...x) { this.children = [...x]; },
+        focus() {},
+        ...extras,
+    });
+    const hostEls = new Map([
+        ['[data-drift]', makeNode({checked: false})],
+        ['[data-alpha]', makeNode({checked: false})],
+        ['[data-focus-arc]', makeNode({checked: false})],
+        ['[data-arc-note]', makeNode()],
+        ['[data-weather]', makeNode({checked: false})],
+        ['[data-weather-note]', makeNode()],
+        ['[data-weather-bar]', makeNode({hidden: true})],
+        ['[data-weather-stage]', makeNode()],
+        ['[data-weather-fill]', makeNode()],
+        ['[data-weather-fast]', makeNode()],
+        ['[data-weather-next]', makeNode()],
+        ['[data-landscape-sub]', makeNode({hidden: true})],
+        ['[data-recommend-note]', makeNode()],
+        ['[role=status]', makeNode()],
+        ['[data-mix-play]', makeNode()],
+        ['[data-main-title]', makeNode()],
+        ['[data-favorites]', makeNode()],
+        ['[data-mix-name]', makeNode()],
+        ['[data-save-mix]', makeNode()],
+    ]);
+    const recBtns = ['read', 'review', 'practice'].map(mode => makeNode({dataset: {recommend: mode}}));
+    const trackRows = [0, 1].map(() => {
+        const select = makeNode();
+        const level = makeNode({value: '40'});
+        const readout = makeNode();
+        return {
+            select,
+            level,
+            querySelector(sel) {
+                if (sel === 'select') return select;
+                if (sel === 'input') return level;
+                if (sel === '[data-level]') return readout;
+                return null;
+            },
+        };
+    });
+    const host = {
+        isConnected: true,
+        dataset: {},
+        querySelector: sel => hostEls.get(sel) || null,
+        querySelectorAll(sel) {
+            if (sel === '.mix-track') return trackRows;
+            if (sel === '[data-recommend]') return recBtns;
+            return [];
+        },
+    };
+    const param = () => ({value: 0, setValueAtTime(v) { this.value = v; }, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime(v) { this.value = v; }});
+    const ctx = {
+        currentTime: 0,
+        state: 'running',
+        sampleRate: 32000,
+        destination: {},
+        resume: () => Promise.resolve(),
+        decodeAudioData: () => Promise.resolve({duration: 46}),
+        createBuffer: (ch, len) => ({getChannelData: () => new Float32Array(len)}),
+        createBiquadFilter: () => ({type: '', Q: {value: 0}, frequency: param(), connect() {}, disconnect() {}}),
+        createOscillator: () => ({frequency: {value: 0}, connect() {}, disconnect() {}, start() {}, stop() {}}),
+        createChannelMerger: () => ({connect() {}, disconnect() {}}),
+        createGain: () => ({gain: param(), connect() {}, disconnect() {}}),
+        createBufferSource: () => ({buffer: null, loop: false, connect() {}, disconnect() {}, start() {}, stop() {}}),
+    };
+    const fakeClient = {
+        auth: {
+            onAuthStateChange: () => ({data: {subscription: {unsubscribe() {}}}}),
+            getSession: async () => ({data: {session: null}}),
+        },
+    };
+    const mockAnon = 'test-anon-key-0123456789abcdef';
+    const fakeWindow = {
+        location: {origin: 'https://test.local'},
+        addEventListener() {},
+        LANMAO_MEMO_CONFIG: {url: 'https://test.supabase.co', anonKey: mockAnon},
+        __lanmaoSupabaseHost: {url: 'https://test.supabase.co', anonKey: mockAnon, client: fakeClient},
+    };
+    fakeWindow.top = fakeWindow;
+
+    let mixer;
+    try {
+        resetClient();
+        globalThis.Option = function(text, value) { return {text, value, disabled: false}; };
+        globalThis.window = fakeWindow;
+        globalThis.document = {getElementById: () => null, createElement: tag => makeNode({tag})};
+        globalThis.localStorage = localStore;
+        globalThis.fetch = async () => ({ok: true, headers: new Map(), arrayBuffer: async () => new ArrayBuffer(8)});
+
+        const main = new AmbientPlayer({createContext: () => ctx, onState: () => mixer?.sync()});
+        const c1 = new AmbientPlayer({createContext: () => ctx});
+        const c2 = new AmbientPlayer({createContext: () => ctx});
+        mixer = attachMixer(host, main, id => main.play(id), [c1, c2]);
+        await tick();
+
+        const expectedReview = recommendSoundscape('review');
+        mixer.applyRecommendation('review', true);
+        await tick();
+        const snapReview = mixer.getSnapshot();
+        assert.equal(snapReview.recommendMode, 'review');
+        assert.equal(main.current, expectedReview.main);
+        assert.equal(recBtns.find(b => b.dataset.recommend === 'review').attrs['aria-pressed'], 'true');
+        assert.equal(recBtns.find(b => b.dataset.recommend === 'read').attrs['aria-pressed'], 'false');
+        assert.ok(hostEls.get('[data-recommend-note]').textContent.includes(expectedReview.title));
+
+        // 人工微调混音滑块后，推荐高亮与状态自动解除
+        trackRows[0].level.value = '88';
+        trackRows[0].level.events.input();
+        assert.equal(mixer.getSnapshot().recommendMode, '');
+        assert.equal(recBtns.find(b => b.dataset.recommend === 'review').attrs['aria-pressed'], 'false');
+
+        // applyPreset 可原子恢复预设但不强制开启播放（playAfter=false）
+        mixer.pause?.();
+        main.pause();
+        const ok = mixer.applyPreset({
+            main: 'campfire',
+            tracks: [{id: 'rain-light', level: 35}, {id: 'forest', level: 25}],
+            weather: false,
+            focusArc: true,
+            drift: true,
+        }, false);
+        assert.equal(ok, true);
+        assert.equal(main.current, 'campfire');
+        assert.equal(main.state, 'paused');
+        assert.equal(hostEls.get('[data-focus-arc]').checked, true);
+        assert.equal(hostEls.get('[data-weather]').checked, false);
+        assert.deepEqual(mixer.getSnapshot().tracks, [{id: 'rain-light', level: 35}, {id: 'forest', level: 25}]);
+    } finally {
+        mixer?.dispose();
+        resetClient();
+        Object.assign(globalThis, savedGlobals);
+        delete globalThis.Option;
+    }
 });

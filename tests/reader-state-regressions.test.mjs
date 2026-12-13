@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 import {readerAccountKey, readerAccountStorage} from '../lib/reader-account.mjs';
 import * as learningBackup from '../lib/study-backup.mjs';
+import * as bookSoundscape from '../lib/book-soundscape.mjs';
 const source=readFileSync(new URL('../reader.js',import.meta.url),'utf8');
 
 function readerTargetFixture(search) {
@@ -65,14 +66,26 @@ test('冷启动的旧书延迟读入后不能覆盖刚打开的新书，也不�
 
 function backupFixture(database = null) {
     const storage = new Map();
+    const localMap = new Map();
     const notices = [];
     let fileTask;
+    const localStorageObj = {
+        get length() { return localMap.size; },
+        key: i => [...localMap.keys()][i] ?? null,
+        getItem: k => localMap.get(k) ?? null,
+        setItem: (k, v) => localMap.set(k, String(v)),
+        removeItem: k => localMap.delete(k),
+    };
     const c = {
         state: {books: {}, bookmarks: {}, highlights: {}},
         readerStorage: {getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value)},
         STORAGE_KEY_BOOK_PROGRESS: 'positions', STORAGE_KEY_PROGRESS: 'recent', STORAGE_KEY_CUSTOM_BOOKS: 'books',
         STORAGE_KEY_BOOKMARKS: 'bookmarks',
-        readerSessionActive:true, readerUserId:"fixture", loadLearningBackup:async()=>learningBackup, dbInstance: database, window: {confirm:()=>true,localStorage:{length:0}}, console: {warn() {}}, atob,
+        STORAGE_KEY_BOOK_SOUNDS: bookSoundscape.BOOK_SOUNDSCAPE_KEY,
+        readerSessionActive:true, readerUserId:"fixture",
+        loadLearningBackup:async()=>learningBackup,
+        loadBookSoundscape:async()=>bookSoundscape,
+        dbInstance: database, window: {confirm:()=>true,localStorage:localStorageObj}, console: {warn() {}}, atob,
         FileReader: class {
             readAsText(data) { fileTask = this.onload({target: {result: JSON.stringify(data)}}); }
         },
@@ -91,7 +104,7 @@ function backupFixture(database = null) {
         vm.runInContext(source.slice(source.indexOf('    function ' + from + '('), source.indexOf('    function ' + to + '(')), c);
     }
     vm.runInContext('finishCustomBooksLoad();', c);
-    return {c, storage, notices, async restore(data) {
+    return {c, storage, localMap, notices, async restore(data) {
         c.importBookshelfBackup({app: 'lanmao-reader-backup', customBooks: [], ...data});
         await fileTask;
     }};
@@ -116,6 +129,27 @@ test('备份用完整正文替换古登堡旧书目，书签写入失败会单�
     assert.equal(storage.get('bookmarks'), '{}');
     assert.match(notices.at(-1), /已保存 1 本书.*书签未能写入本机/);
     assert.doesNotMatch(notices.at(-1), /阅读记录已合并/);
+});
+
+test('备份恢复按 updatedAt 合并每本书专属声景并保留更新的本机方案', async () => {
+    const {c, restore} = backupFixture();
+    const ls = c.window.localStorage;
+    bookSoundscape.saveBookSound(ls, 'fixture', 'book-local-newer', {sceneId: 'campfire', weather: true}, 500);
+    bookSoundscape.saveBookSound(ls, 'fixture', 'book-backup-newer', {sceneId: 'waves'}, 100);
+    await restore({
+        customBooks: [],
+        bookSounds: {
+            'book-local-newer': {sceneId: 'stream', updatedAt: 200},
+            'book-backup-newer': {sceneId: 'night-train', tracks: [{id: 'rain-light', level: 50}, {id: '', level: 0}], weather: true, updatedAt: 900},
+            'book-new': {sceneId: 'rain-medium', updatedAt: 300},
+            'book-bad': {sceneId: '__local__', updatedAt: 999},
+        },
+    });
+    assert.equal(bookSoundscape.getBookSound(ls, 'fixture', 'book-local-newer')?.sceneId, 'campfire');
+    assert.equal(bookSoundscape.getBookSound(ls, 'fixture', 'book-backup-newer')?.sceneId, 'night-train');
+    assert.equal(bookSoundscape.getBookSound(ls, 'fixture', 'book-backup-newer')?.weather, true);
+    assert.equal(bookSoundscape.getBookSound(ls, 'fixture', 'book-new')?.sceneId, 'rain-medium');
+    assert.equal(bookSoundscape.getBookSound(ls, 'fixture', 'book-bad'), null);
 });
 
 test('网络直链拒绝网页与无效 PDF，保留显式书名并等待实际保存', async () => {

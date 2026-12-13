@@ -11,9 +11,11 @@ import {
 } from '../lib/app-shell.mjs';
 import {ReaderScene} from '../lib/reader-scene.mjs';
 import {FOCUS_MODULE, NAVIGATION_ASSETS, warmRoute} from '../lib/core/navigation-assets.mjs';
-import {AMBIENT_SOUNDS, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from '../lib/ambient.mjs';
+import {AMBIENT_SOUNDS, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume, sleepFadeFactor} from '../lib/ambient.mjs';
 import {sceneNames, sceneLayers} from '../lib/ambient-scenes.mjs';
 import {attachAmbientCloudPanel} from '../lib/ambient-cloud-ui.mjs';
+import {getBookSound, saveBookSound, removeBookSound, readBookSoundPrefs, saveBookSoundPrefs} from '../lib/book-soundscape.mjs';
+import {recommendSoundscape} from '../lib/ambient-recommend.mjs';
 
 const tick = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 
@@ -516,6 +518,22 @@ test('子框架内 ambient.js 与 reader-audio.js 自动代理至顶层唯一伴
         pause() { hostCalls.push(['pause']); snap = {...snap, state: 'paused'}; emit(); },
         setVolume(v) { hostCalls.push(['volume', v]); snap = {...snap, volume: v}; emit(); },
         toggleMute() { hostCalls.push(['toggleMute']); },
+        setMixOptions(opts) { hostCalls.push(['setMixOptions', opts]); snap = {...snap, mix: {...snap.mix, ...opts}}; emit(); },
+        advanceWeatherStage() { hostCalls.push(['advanceWeatherStage']); return '林间过雨 · 林间细雨'; },
+        applyPreset(preset, playAfter = true) {
+            hostCalls.push(['applyPreset', preset?.main || preset?.sceneId, playAfter]);
+            const id = preset?.main || preset?.sceneId || snap.id;
+            snap = {...snap, id, state: playAfter ? 'playing' : snap.state, mix: {...snap.mix, sceneId: id}};
+            emit();
+            return true;
+        },
+        applyRecommendation(mode, playAfter = true) {
+            hostCalls.push(['applyRecommendation', mode, playAfter]);
+            const rec = recommendSoundscape(mode);
+            snap = {...snap, id: rec.main, state: playAfter ? 'playing' : snap.state, mix: {...snap.mix, sceneId: rec.main, recommendMode: rec.mode}};
+            emit();
+            return rec;
+        },
         setSleepTimer(sec) { hostCalls.push(['timer', sec]); snap = {...snap, timerSeconds: sec}; emit(); },
         playFile(f) { hostCalls.push(['playFile', f.name]); },
         clearLocal() { hostCalls.push(['clearLocal']); },
@@ -532,13 +550,14 @@ test('子框架内 ambient.js 与 reader-audio.js 自动代理至顶层唯一伴
     let readerSceneCreated = 0;
     function rEl(id) {
         if (!readerMap.has(id)) readerMap.set(id, {
-            id, value: '', textContent: '', open: false, hidden: false, disabled: false,
+            id, value: '', checked: id === 'reader-audio-book-remember', textContent: '', open: false, hidden: false, disabled: false,
             dataset: {}, events: {}, attrs: {}, children: [],
             append(...x) { this.children.push(...x); if (id === 'reader-audio-select' && !this.value) this.value = x[0].value; },
             replaceChildren(...x) { this.children = [...x]; },
             querySelector() { return null; },
             querySelectorAll() { return []; },
             addEventListener(k, f) { this.events[k] = f; },
+            removeEventListener(k, f) { if (this.events[k] === f) delete this.events[k]; },
             setAttribute(k, v) { this.attrs[k] = v; },
             showModal() { this.open = true; },
             close() { this.open = false; this.events.close?.(); },
@@ -548,6 +567,11 @@ test('子框架内 ambient.js 与 reader-audio.js 自动代理至顶层唯一伴
     }
     const readerCode = fs.readFileSync(new URL('../reader-audio.js', import.meta.url), 'utf8').replace(/^import .*;\s*/gm, '');
     const readerStorage = new Map();
+    const readerLocalStorage = {
+        getItem: k => readerStorage.get(k) ?? null,
+        setItem: (k, v) => readerStorage.set(k, String(v)),
+        removeItem: k => readerStorage.delete(k),
+    };
     vm.runInNewContext(readerCode, {
         installViewport() {},
         AMBIENT_SOUNDS,
@@ -556,9 +580,16 @@ test('子框架内 ambient.js 与 reader-audio.js 自动代理至顶层唯一伴
         sceneNames,
         sceneLayers,
         document: {getElementById: rEl, createElement: rEl},
-        window: {top: topWindow, location: {origin: 'https://lanmaospace-app.pages.dev'}, addEventListener: (k, f) => readerEvents[k] = f},
+        window: {top: topWindow, location: {origin: 'https://lanmaospace-app.pages.dev'}, addEventListener: (k, f) => readerEvents[k] = f, removeEventListener: (k, f) => { if (readerEvents[k] === f) delete readerEvents[k]; }},
+        localStorage: readerLocalStorage,
         createAmbientCloudStore: () => ({load: async () => ({signedIn: false, ready: true, tracks: [], quota: null}), subscribeAuth: async () => () => {}, clearCache: async () => {}}),
         attachAmbientCloudPanel,
+        getBookSound,
+        saveBookSound,
+        removeBookSound,
+        readBookSoundPrefs,
+        saveBookSoundPrefs,
+        recommendSoundscape,
         formatBytes: b => `${b} B`,
         readAmbientPreferences: () => readAmbientPreferences({getItem: k => readerStorage.get(k) ?? null}),
         saveAmbientSound: id => saveAmbientSound(id, {setItem: (k, v) => readerStorage.set(k, v)}),
@@ -578,6 +609,10 @@ test('子框架内 ambient.js 与 reader-audio.js 自动代理至顶层唯一伴
     rEl('reader-audio-volume').events.input({target: {value: '72'}});
     assert.deepEqual(hostCalls.slice(0, 2), [['playScene', 'night-train'], ['volume', 72]]);
 
+    // 阅读器内点击智能推荐直达顶层宿主
+    rEl('reader-audio-recommend').events.click();
+    assert.deepEqual(hostCalls.at(-1), ['applyRecommendation', 'read', true]);
+
     // 阅读器子框架卸载（pagehide）不得销毁/暂停宿主音频
     readerEvents.pagehide();
     assert.equal(snap.state, 'playing');
@@ -585,18 +620,34 @@ test('子框架内 ambient.js 与 reader-audio.js 自动代理至顶层唯一伴
 
     // 3. 子框架运行 ambient.js（保活学习空间内）
     const studyEls = new Map(), studyEvents = {};
+    const makeStudyNode = id => ({
+        value: '40', checked: true, hidden: false, disabled: false, dataset: {}, events: {}, textContent: '', attrs: {}, children: [], style: {},
+        classList: {toggle() {}},
+        setAttribute(k, v) { this.attrs[k] = v; },
+        addEventListener(k, fn) { this.events[k] = fn; },
+        append(...x) { this.children.push(...x); },
+        replaceChildren(...x) { this.children = [...x]; },
+        querySelector(sel) {
+            if (id === 'ambient-mix') {
+                return studyEls.get('mix:' + sel) || (() => { const n = makeStudyNode('mix:' + sel); studyEls.set('mix:' + sel, n); return n; })();
+            }
+            return null;
+        },
+        querySelectorAll(sel) {
+            if (id === 'ambient-mix' && sel.includes('data-recommend')) {
+                const btn = studyEls.get('mix:recommend:review') || (() => {
+                    const n = Object.assign(makeStudyNode('mix:recommend:review'), {dataset: {recommend: 'review'}});
+                    studyEls.set('mix:recommend:review', n);
+                    return n;
+                })();
+                return [btn];
+            }
+            return [];
+        },
+        focus() {},
+    });
     const sEl = id => {
-        if (!studyEls.has(id)) studyEls.set(id, {
-            value: '40', checked: true, hidden: false, disabled: false, dataset: {}, events: {}, textContent: '', attrs: {}, children: [],
-            classList: {toggle() {}},
-            setAttribute(k, v) { this.attrs[k] = v; },
-            addEventListener(k, fn) { this.events[k] = fn; },
-            append(...x) { this.children.push(...x); },
-            replaceChildren(...x) { this.children = [...x]; },
-            querySelector() { return null; },
-            querySelectorAll() { return []; },
-            focus() {},
-        });
+        if (!studyEls.has(id)) studyEls.set(id, makeStudyNode(id));
         return studyEls.get(id);
     };
     const studyCards = AMBIENT_SOUNDS.map(s => Object.assign(sEl(s.id), {dataset: {sound: s.id}}));
@@ -614,17 +665,27 @@ test('子框架内 ambient.js 与 reader-audio.js 自动代理至顶层唯一伴
         localStorage: {getItem: () => null, setItem() {}, removeItem() {}},
         createAmbientCloudStore: () => ({load: async () => ({signedIn: false, ready: true, tracks: [], quota: null}), subscribeAuth: async () => () => {}, clearCache: async () => {}}),
         attachAmbientCloudPanel,
+        recommendSoundscape,
         formatBytes: b => `${b} B`,
         readAmbientPreferences: () => ({sound: 'stream', volume: 40}),
         saveAmbientSound() {},
         saveAmbientVolume() {},
         normalizeAmbientVolume,
+        sleepFadeFactor,
     });
 
     assert.equal(studyLocalPlayerCreated, 0, '专注页子框架不得再创建独立 AmbientPlayer');
     assert.equal(sEl('ambient-volume').value, '72');
     sEl('ambient-master-play').events.click();
     assert.equal(hostCalls.at(-1)[0], 'toggle');
+    studyEls.get('mix:[data-weather]').checked = true;
+    studyEls.get('mix:[data-weather]').events.change();
+    assert.equal(hostCalls.at(-1)[0], 'setMixOptions');
+    assert.equal(hostCalls.at(-1)[1]?.weather, true);
+    studyEls.get('mix:[data-weather-next]').events.click();
+    assert.deepEqual(hostCalls.at(-1), ['advanceWeatherStage']);
+    studyEls.get('mix:recommend:review').events.click();
+    assert.deepEqual(hostCalls.at(-1), ['applyRecommendation', 'review', true]);
     studyEvents.pagehide();
     assert.equal(hostCalls.some(c => c[0] === 'dispose'), false);
 });

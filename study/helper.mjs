@@ -2,6 +2,7 @@ import {pendingFocus} from '../lib/core/focus-store.mjs';
 import {attachReviews} from './reviews.mjs?v=20261213f';
 import {studyPlan} from '../lib/study-plan.mjs';
 import {readerAccountKey} from '../lib/reader-account.mjs';
+import {recommendSoundscape, STUDY_SCENARIO_META} from '../lib/ambient-recommend.mjs?v=20261213f';
 export {planStudy} from '../lib/study-plan.mjs';
 
 export function attachStudyHelper(goal, uid) {
@@ -48,6 +49,20 @@ export function attachStudyHelper(goal, uid) {
                 if (active && index === clock.plan.index && !clock.reviewWindow) item.setAttribute('aria-current','step');
                 list.append(item);
             });
+        }
+        const ambientTip = document.getElementById('helper-ambient-tip');
+        if (ambientTip) {
+            const currentPlan = studyPlan(clock.plan) || draft;
+            const rec = recommendSoundscape(currentPlan.mode);
+            const meta = STUDY_SCENARIO_META[rec.mode] || STUDY_SCENARIO_META.read;
+            const tipText = document.getElementById('helper-ambient-text');
+            const tipBtn = document.getElementById('helper-ambient-apply');
+            if (tipText) tipText.textContent = `${meta.icon} ${rec.bucketLabel}${meta.label}建议：${rec.title}（${rec.reason}）`;
+            if (tipBtn) {
+                tipBtn.dataset.recommendMode = rec.mode;
+                tipBtn.textContent = `启用${meta.label}推荐`;
+            }
+            ambientTip.hidden = false;
         }
         const since = clock.reviewWindow?.start || clock.plan?.start;
         const until = clock.reviewWindow?.end ?? Date.now();
@@ -98,10 +113,20 @@ export function attachStudyHelper(goal, uid) {
     };
     window.addEventListener('lanmao-plan-updated',refresh);
     window.addEventListener('focus',refresh);
+    const tipBtn = document.getElementById('helper-ambient-apply');
+    const onAmbientTip = () => {
+        const mode = tipBtn?.dataset?.recommendMode || (studyPlan(read(clockKey)?.plan) || draft).mode;
+        const host = window.top?.__lanmaoAmbientHost || window.__lanmaoAmbientHost;
+        host?.applyRecommendation?.(mode, true);
+    };
+    tipBtn?.addEventListener('click', onAmbientTip);
     window.addEventListener('storage',onStorage);
     refresh();
     const clearReviews = attachReviews(uid, () => ({mark:marks[quote.selectedIndex],plan:studyPlan(read(clockKey)?.plan)||draft}));
     return () => {
+        tipBtn?.removeEventListener?.('click', onAmbientTip);
+        const tipBox = document.getElementById('helper-ambient-tip');
+        if (tipBox) tipBox.hidden = true;
         clearReviews();
         fields.disabled = true;
         for (const [event,fn] of [['lanmao-plan-updated',refresh],['focus',refresh],['storage',onStorage]]) window.removeEventListener(event,fn);

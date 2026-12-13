@@ -78,6 +78,7 @@
     const STORAGE_KEY_HIGHLIGHTS = 'lanmao_reader_highlights_v1';
     const STORAGE_KEY_SHELF_VIEW = 'lanmao_shelf_view_v1';
     const STORAGE_KEY_SHELF_SORT = 'lanmao_shelf_sort_v1';
+    const STORAGE_KEY_BOOK_SOUNDS = 'lanmao_reader_book_sound_v1';
     const LEGACY_DB_NAME = 'lanmao_reader_db_v1';
     const LEGACY_OWNER_KEY = 'lanmao_reader_legacy_backup_owner';
     let readerStorage;
@@ -143,6 +144,8 @@
     function showToast(message, duration = 2200) {
         const toast = document.getElementById('reader-toast');
         if (!toast) return;
+        toast.classList.remove('has-action');
+        if (toast._hideTimer) clearTimeout(toast._hideTimer);
         toast.textContent = message;
         toast.hidden = false;
         requestAnimationFrame(() => {
@@ -155,6 +158,21 @@
                 toast.hidden = true;
             }, 250);
         }, duration);
+    }
+
+    function notifyReaderBookContext(view = state.activeView) {
+        const activeView = view === 'reader' ? 'reader' : 'bookshelf';
+        const book = activeView === 'reader' ? (state.books?.[state.currentBookId] || state.currentBook) : null;
+        const detail = {
+            view: activeView,
+            bookId: activeView === 'reader' ? (state.currentBookId || '') : '',
+            title: activeView === 'reader' ? (book?.title || state.currentBook?.title || '') : '',
+            userId: readerUserId || '',
+        };
+        window.__lanmaoReaderBook = detail;
+        try {
+            window.dispatchEvent(new CustomEvent('lanmao-reader-book-changed', {detail}));
+        } catch {}
     }
 
     // ===== 4. 本地设置与进度存取 =====
@@ -577,6 +595,18 @@
         const saved = loadSavedProgress();
         if (saved && saved.bookId === bookId) {
             readerStorage.removeItem(STORAGE_KEY_PROGRESS);
+        }
+        if (typeof STORAGE_KEY_BOOK_SOUNDS === 'string') {
+            try {
+                const rawBookSounds = readerStorage.getItem(STORAGE_KEY_BOOK_SOUNDS);
+                if (rawBookSounds) {
+                    const parsedBookSounds = JSON.parse(rawBookSounds);
+                    if (parsedBookSounds && typeof parsedBookSounds === 'object' && !Array.isArray(parsedBookSounds) && Object.hasOwn(parsedBookSounds, bookId)) {
+                        delete parsedBookSounds[bookId];
+                        readerStorage.setItem(STORAGE_KEY_BOOK_SOUNDS, JSON.stringify(parsedBookSounds));
+                    }
+                }
+            } catch {}
         }
 
         // 4. 级联清理该书的珍藏书签与划线笔记
@@ -2153,6 +2183,7 @@
             state.activeView = 'bookshelf';
 
             closeAllDrawers();
+            notifyReaderBookContext('bookshelf');
             updateBookshelfHero();
             renderBookshelfGrid();
 
@@ -2442,6 +2473,7 @@
         if (headerTitle) {
             headerTitle.textContent = book.title;
         }
+        notifyReaderBookContext('reader');
 
         // 更新书架激活状态
         document.querySelectorAll('.shelf-book-item').forEach(item => {
@@ -3987,6 +4019,7 @@
     }
 
     const loadLearningBackup = () => import('./lib/study-backup.mjs?v=20261213e');
+    const loadBookSoundscape = () => import('./lib/book-soundscape.mjs?v=20261213f');
     // ===== 9.6 在线开源书库搜索与一键导入 =====
     function initOnlineBookSearch() {
         const drawer = document.getElementById('drawer-online-search');
@@ -4692,6 +4725,14 @@
             payload.learning = rows.filter(row => !Object.hasOwn(row, 'raw'));
             const recovery = rows.filter(row => Object.hasOwn(row, 'raw'));
             if (recovery.length) payload.learningRecovery = recovery;
+            if (typeof loadBookSoundscape === 'function') {
+                const {readBookSoundMap} = await loadBookSoundscape();
+                if (!readerSessionActive) throw Error('Reader session ended');
+                const bookSounds = readBookSoundMap(window.localStorage, readerUserId);
+                if (Object.keys(bookSounds).length) {
+                    payload.bookSounds = bookSounds;
+                }
+            }
         }
         const jsonStr = JSON.stringify(payload, null, 2);
         if (!readerSessionActive) throw Error('Reader session ended');
@@ -4958,6 +4999,18 @@
                     if (!saveHighlights()) unsaved.push('划线');
                     renderHighlightsList();
                     applyChapterHighlights();
+                }
+
+                if (isBackupRecord(data.bookSounds) && typeof loadBookSoundscape === 'function') {
+                    const {readBookSoundMap, writeBookSoundMap, mergeBookSoundMaps} = await loadBookSoundscape();
+                    if (!readerSessionActive) throw Error('Reader session ended');
+                    const mergedBookSounds = mergeBookSoundMaps(
+                        readBookSoundMap(window.localStorage, readerUserId),
+                        data.bookSounds,
+                    );
+                    if (!writeBookSoundMap(window.localStorage, readerUserId, mergedBookSounds)) {
+                        unsaved.push('书籍声景');
+                    }
                 }
 
                 renderBookshelfGrid();
@@ -6531,6 +6584,50 @@
             updateBookmarkButtonState();
             renderBookmarksList();
         });
+        window.addEventListener('lanmao-reader-toast', (e) => {
+            if (!readerSessionActive) return;
+            const detail = e?.detail;
+            const message = detail && typeof detail.message === 'string' ? detail.message : '';
+            if (!message) return;
+            const duration = Number.isFinite(Number(detail.duration)) ? Number(detail.duration) : 4200;
+            const onAction = typeof detail.onAction === 'function' ? detail.onAction : null;
+            const actionLabel = typeof detail.actionLabel === 'string' && detail.actionLabel ? detail.actionLabel : '撤销';
+            const toast = document.getElementById('reader-toast');
+            if (!toast) return;
+            if (!onAction) {
+                showToast(message, duration);
+                return;
+            }
+            if (toast._timer) clearTimeout(toast._timer);
+            if (toast._hideTimer) clearTimeout(toast._hideTimer);
+            toast.textContent = '';
+            const span = document.createElement('span');
+            span.textContent = message;
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'reader-toast-action';
+            btn.textContent = actionLabel;
+            btn.addEventListener('click', () => {
+                toast.classList.remove('visible', 'has-action');
+                toast.hidden = true;
+                if (toast._timer) clearTimeout(toast._timer);
+                if (toast._hideTimer) clearTimeout(toast._hideTimer);
+                onAction();
+            }, {once: true});
+            toast.append(span, btn);
+            toast.classList.add('has-action');
+            toast.hidden = false;
+            requestAnimationFrame(() => {
+                toast.classList.add('visible');
+            });
+            toast._timer = setTimeout(() => {
+                toast.classList.remove('visible');
+                toast._hideTimer = setTimeout(() => {
+                    toast.classList.remove('has-action');
+                    toast.hidden = true;
+                }, 250);
+            }, duration);
+        });
     }
 
     // ===== 13.5 浏览器历史与手机侧滑返回手势监听 (SPA 核心路由回退支持) =====
@@ -6750,6 +6847,7 @@
             const showReader = visible => document.body.toggleAttribute('data-reader-ready', visible);
             function endSession(signOut) {
                 readerSessionActive = false;
+                notifyReaderBookContext('bookshelf');
                 readerWorkerClient?.dispose?.();
                 document.querySelector('dialog.review-editor')?.close();
                 showReader(false);

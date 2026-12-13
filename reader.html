@@ -10,10 +10,10 @@
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="lib/openpageflip/openpageflip.css">
     <link rel="stylesheet" href="lib/pageflipopen/pageflipopen.css">
-    <link rel="stylesheet" href="reader.css?v=20261213b">
+    <link rel="stylesheet" href="reader.css?v=20261213g">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📖</text></svg>">
     <link rel="manifest" href="manifest.json">
-    <link rel="preload" as="script" href="reader.js?v=20261213e">
+    <link rel="preload" as="script" href="reader.js?v=20261213g">
     <link rel="modulepreload" href="/lib/reader-account.mjs">
     <link rel="modulepreload" href="/lib/supabase-client.js">
     <link rel="modulepreload" href="/lib/vendor/supabase-js-2.39.0.mjs">
@@ -674,6 +674,18 @@
         <p>每组声景融合三种声音，点击播放后加载。</p>
         <label for="reader-audio-select">伴读声景</label>
         <select id="reader-audio-select"></select>
+        <div id="reader-audio-book" class="reader-audio-book" hidden>
+            <p id="reader-audio-book-label" class="reader-audio-book-label">本书声景记忆</p>
+            <label class="reader-audio-book-toggle">
+                <input type="checkbox" id="reader-audio-book-remember" checked>
+                <span>记住每本书的声音</span>
+            </label>
+            <div class="reader-audio-book-actions">
+                <button type="button" id="reader-audio-book-clear">恢复默认</button>
+                <button type="button" id="reader-audio-book-undo" hidden>撤回切换</button>
+            </div>
+        </div>
+        <button type="button" id="reader-audio-recommend" class="reader-audio-recommend-btn" data-recommend="read">一键推荐当前阅读声景</button>
         <div class="reader-audio-local">
             <span id="reader-audio-local-name">自备音频：未选择（支持上传到私人云端）</span>
             <div class="reader-audio-local-actions">
@@ -731,9 +743,9 @@
     <script src="reader-books.js" defer></script>
     <script src="reader-highlight.js?v=20261213a" defer></script>
     <script src="reader-gesture.js" defer></script>
-    <script src="reader.js?v=20261213e" defer></script>
+    <script src="reader.js?v=20261213g" defer></script>
     <script type="module" src="/focus.js?v=20261213e"></script>
-    <script type="module" src="reader-audio.js?v=20261213d"></script>
+    <script type="module" src="reader-audio.js?v=20261213g"></script>
     <script type="module" src="/lib/app-shell.mjs?v=20261213b"></script>
 </body>
 </html>
