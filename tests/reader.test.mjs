@@ -617,7 +617,7 @@ test('在线阅读器升级：TXT 3D 拟真翻页 (@openpageflip/core) 与 PDF 3
     assert(htmlSource.includes('lib/pageflipopen/pageflipopen.css'), '需引入 pageflipopen 样式文件');
     assert(htmlSource.includes('lib/openpageflip/openpageflip.js'), '需引入 @openpageflip/core 脚本');
     assert(!htmlSource.includes('src="lib/pageflipopen/pageflipopen.js"'), 'pageflipopen 约 1.9 MB，不能在 HTML 里预载');
-    assert(jsSource.includes("script.src = 'lib/pageflipopen/pageflipopen.js'"), '需在进入 PDF 3D 翻页时按需注入 pageflipopen 脚本');
+    assert.match(jsSource, /script\.src = 'lib\/pageflipopen\/pageflipopen\.js\?v=[a-z0-9]+'/i, 'PDF 阅读组件按需加载且随版本更新');
     assert(htmlSource.includes('id="openpageflip-wrap"'), '需包含 @openpageflip 专用容器');
     assert(htmlSource.includes('id="openpageflip-stage"'), '需包含 @openpageflip 舞台挂载节点');
     assert(htmlSource.includes('id="pdf-wrap"'), '需包含 PDF 专用容器');
@@ -640,7 +640,7 @@ test('在线阅读器升级：TXT 3D 拟真翻页 (@openpageflip/core) 与 PDF 3
     assert(jsSource.includes("PageFlipOpen.setPdfWorkerSrc('/pdf.worker.mjs')"), '必须调用 setPdfWorkerSrc 指定本地 worker 路径');
     assert(jsSource.includes('new window.PageFlipOpen('), '必须通过 new PageFlipOpen 初始化 PDF 翻页');
     assert(jsSource.includes("flipDuration: 600"), '需配置 flipDuration 动画时长');
-    assert(jsSource.includes("uint8[0] === 0x25 && uint8[1] === 0x50 && uint8[2] === 0x44 && uint8[3] === 0x46"), '需支持 %PDF 魔数校验');
+    assert(jsSource.includes("String.fromCharCode(...uint8) === '%PDF-'"), '本地 PDF 需识别以连字符结尾的完整五字节文件头');
 
     // 5. 翻页调度联动：nextPage / prevPage / goToPage 自动适配 3D 引擎实例
     assert(jsSource.includes('state.pdfFlipInstance.next()'), 'nextPage 需对接 PDF 实例 next()');

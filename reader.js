@@ -426,7 +426,11 @@
         // 正常路径只写 IndexedDB。同步 JSON 镜像仅保留给没有新版存储的旧环境。
         if (typeof bookDb !== 'undefined' && bookDb) {
             bookDb.saveBook(book).then(ok => {
-                if (ok && book.format === 'pdf' && book.pdfData?.byteLength) book._lazyPdf = true;
+                if (ok && book.format === 'pdf' && book.pdfData?.byteLength && typeof bookDb.loadPdfData === 'function') {
+                    book._lazyPdf = true;
+                    // 已持久化的文档仅保留打开时需要的对象 URL，临时阅读的原件仍留在内存。
+                    if (book._blobUrl || state.currentBook !== book || state.activeView !== 'reader') book.pdfData = null;
+                }
                 if (ok && readerSessionActive) {
                     try { removeBookMirror(book.id); } catch {}
                 }
@@ -2482,7 +2486,7 @@
                 const script = document.createElement('script');
                 script.onload = () => resolve();
                 script.onerror = () => reject(new Error('pageflipopen 脚本加载失败'));
-                script.src = 'lib/pageflipopen/pageflipopen.js';
+                script.src = 'lib/pageflipopen/pageflipopen.js?v=20261213c';
                 document.head.append(script);
             });
             pageFlipOpenLoading.catch(() => { pageFlipOpenLoading = null; });
@@ -2825,7 +2829,7 @@
             console.warn('setPdfWorkerSrc error:', err);
         }
 
-        let pdfSource = book.pdfUrl;
+        let pdfSource = book._blobUrl || book.pdfUrl;
         if (!pdfSource && !book.pdfData && book._lazyPdf && typeof bookDb !== 'undefined' && bookDb) {
             container.innerHTML = '<div style="padding: 60px 20px; text-align: center; color: var(--r-text);"><div style="font-size: 32px; margin-bottom: 16px;">⏳</div><div style="font-size: 16px; font-weight: 500;">正在从本机离线数据库加载 PDF 文档…</div><div style="font-size: 13px; opacity: 0.7; margin-top: 8px;">仅在打开当前 PDF 时按需读取</div></div>';
             ensurePdfLoaded(book).then(data => {
@@ -2839,12 +2843,12 @@
             });
             return;
         }
-        if (!pdfSource && book.pdfData && book._blobUrl) pdfSource = book._blobUrl;
         if (!pdfSource && book.pdfData) {
             try {
                 const blob = new Blob([book.pdfData], { type: 'application/pdf' });
                 pdfSource = URL.createObjectURL(blob);
                 book._blobUrl = pdfSource;
+                if (book._lazyPdf) book.pdfData = null;
             } catch (err) {
                 console.error('Blob creation error:', err);
             }
@@ -4893,6 +4897,9 @@
                             for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
                             book.pdfData = bytes.buffer;
                             delete book.pdfDataBase64;
+                            delete book._blobUrl;
+                            delete book._lazyPdf;
+                            delete book.pdfUrl;
                         } catch (_) {
                             failedCount++;
                             continue;
@@ -5017,6 +5024,7 @@
 
         const reader = new FileReader();
         reader.onload = function (e) {
+            if (!readerSessionActive) { finishImport(); return; }
             const buffer = e.target.result;
             if (!buffer || buffer.byteLength === 0) {
                 finishImport();
@@ -5025,11 +5033,16 @@
             }
 
             // 0. PDF 格式检测与 3D 翻页入库
-            const uint8 = new Uint8Array(buffer.slice(0, 4));
+            const uint8 = new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 5));
             const isPdfExt = file.name.toLowerCase().endsWith('.pdf');
             const isPdfType = file.type === 'application/pdf';
-            const isPdfMagic = (uint8[0] === 0x25 && uint8[1] === 0x50 && uint8[2] === 0x44 && uint8[3] === 0x46); // %PDF
-            if (isPdfExt || isPdfType || isPdfMagic) {
+            const isPdfMagic = String.fromCharCode(...uint8) === '%PDF-';
+            if ((isPdfExt || isPdfType) && !isPdfMagic) {
+                finishImport();
+                showToast('文件缺少有效的 PDF 文件头，请检查下载内容后重新选择。', 4200);
+                return;
+            }
+            if (isPdfMagic) {
                 const bookObj = {
                     id: 'custom_pdf_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
                     title: cleanName || '本地 PDF 文档',
@@ -5106,11 +5119,12 @@
             }
             finalizeImportedBook(parseUploadedFile(file.name, text));
         };
-        reader.onerror = function () {
+        reader.onerror = reader.onabort = () => {
             finishImport();
-            showToast('读取文件失败，请检查文件格式');
+            if (readerSessionActive) showToast('文件未能读完，请重新选择。');
         };
-        reader.readAsArrayBuffer(file);
+        try { reader.readAsArrayBuffer(file); }
+        catch (_) { reader.onerror(); }
     }
 
     // 伴读声音由 reader-audio.js 与全站共用音源管理。

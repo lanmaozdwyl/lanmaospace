@@ -306,6 +306,32 @@ test('PDF 只有在 IndexedDB 完成后才算保存，失败仍可临时阅读',
     assert.deepEqual(results, [true, false]);
 });
 
+test('PDF 仅在持久化成功且可重新读取时释放二进制，临时阅读和打开中的文档不被提前释放', async () => {
+    const {c} = backupFixture();
+    const bytes = new TextEncoder().encode('%PDF-1.4').buffer;
+    let committed = false;
+    c.bookDb = {saveBook: async () => committed, loadPdfData: async () => bytes};
+    const book = {id:'large', title:'大文件', format:'pdf', pdfData:bytes};
+    const save = () => new Promise(resolve => c.saveCustomBook(book, resolve));
+    assert.equal(await save(), false);
+    assert.equal(book.pdfData, bytes);
+    committed = true;
+    c.state.activeView = 'reader';
+    c.state.currentBook = book;
+    assert.equal(await save(), true);
+    assert.equal(book.pdfData, bytes);
+    book._blobUrl = 'blob:test';
+    assert.equal(await save(), true);
+    assert.equal(book.pdfData, null);
+    assert.equal(book._lazyPdf, true);
+    c.state.activeView = 'bookshelf';
+    c.state.currentBook = null;
+    const restored = {id:'copy',format:'pdf',pdfData:bytes};
+    assert.equal(await c.saveOnlineBook(restored), true);
+    assert.equal(restored.pdfData, null);
+    assert.equal(await c.bookDb.loadPdfData(restored.id), bytes);
+});
+
 test('备份合并不同存储位置的书籍，恢复后仍有完整 PDF 正文', async () => {
     const pdf = {id: 'pdf', title: '测试 PDF', format: 'pdf', chapters: [], pdfData: Uint8Array.of(37, 80, 68, 70).buffer};
     const {pdfData, ...pdfMirror} = pdf;

@@ -376,17 +376,18 @@ try {
         assert.equal(await page.evaluate(() => document.activeElement?.id), 'reader-btn-toc');
     });
 
-    async function preparePdf(page, open, mode = 'scroll') {
+    async function preparePdf(page, open, mode = 'scroll', {large = false, seedOnly = false} = {}) {
         await open('/study/');
-        await page.evaluate(async mode => {
+        await page.evaluate(async ({mode, large}) => {
             const {createReaderBookDb} = await import('/lib/reader-book-db.mjs');
             const suffix = ':account:00000000-0000-4000-8000-000000000001';
             const db = createReaderBookDb({dbName: 'lanmao_reader_db_v1' + suffix});
             const pages = Array.from({length: 8}, (_, i) => i + 3);
+            const mediaBox = large ? '4800 6800' : '420 600';
             const objects = [
                 '<< /Type /Catalog /Pages 2 0 R >>',
                 '<< /Type /Pages /Kids [' + pages.map(i => i + ' 0 R').join(' ') + '] /Count 8 >>',
-                ...pages.map(() => '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 420 600] /Resources << >> >>'),
+                ...pages.map(() => '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + mediaBox + '] /Resources << >> >>'),
             ];
             const offsets = [];
             let pdf = '%PDF-1.4\n';
@@ -402,7 +403,8 @@ try {
             const save = (key, value) => localStorage.setItem('lanmao_reader_' + key + suffix, JSON.stringify(value));
             save('settings_v1', {animMode: mode});
             save('book_progress_v2', {paper: {chapterIndex: 2, page: 3, totalPages: 8, mode: 'scroll', scrollRatio: 0}});
-        }, mode);
+        }, {mode, large});
+        if (seedOnly) return;
         await open('/reader.html?book=paper');
         if (mode === 'scroll') {
             await page.locator('#pdf-flipbook-container .reader-load-error button').click();
@@ -425,7 +427,7 @@ try {
         await scenario('PDF retry, scrub, reload and keyboard after ' + mode, 390, async (page, open) => {
             await page.emulateMedia({reducedMotion: 'reduce'});
             if (mode === 'scroll') {
-                await page.route('**/lib/pageflipopen/pageflipopen.js', route => route.abort(), {times: 1});
+                await page.route('**/lib/pageflipopen/pageflipopen.js*', route => route.abort(), {times: 1});
             }
             await preparePdf(page, open, mode);
             const start = {page: 3, chapter: 2, total: 8, label: '第 3 / 8 页', pct: '38%', min: '1', max: '8', current: '3'};
@@ -463,6 +465,160 @@ try {
             assert.equal((await pdfState(page)).pct, '100%');
         });
     }
+
+    async function observePdf(page) {
+        await page.route('**/lib/pageflipopen/pageflipopen.js*', async route => {
+            const response = await route.fetch();
+            const body=await response.text();
+            await route.fulfill({response,body:body + `
+window.PageFlipOpen = class extends window.PageFlipOpen {
+    constructor(...args) {
+        super(...args);
+        window.pdfMeter = {instance:this, loader:this._loader, frames:0};
+        const renderer = this._animator._renderer;
+        const render = renderer.render.bind(renderer);
+        renderer.render = (...a) => {window.pdfMeter.frames++; return render(...a)};
+    }
+};
+`});
+        });
+    }
+    async function meter(page) {
+        return await page.evaluate(() => {
+            const {instance,loader,frames}=window.pdfMeter;
+            const sizes=[...loader._cache.values()].map(t=>[t.image.width,t.image.height]);
+            return {current:instance.currentPage, total:instance.totalPages,frames,cache:sizes.length,
+                pixels:sizes.reduce((n,d)=>n+d[0]*d[1],0),size:sizes[0],
+                pending:loader._pending.size, destroyed:instance._destroyed, documentOpen:!!loader._pdf};
+        });
+    }
+
+    await scenario('delayed PDF texture and rapid navigation',390,async(page,open)=>{
+        await page.emulateMedia({reducedMotion:'reduce'});
+        await observePdf(page);
+        await preparePdf(page,open,'slide');
+        await page.waitForFunction(()=>window.pdfMeter.loader._pending.size===0);
+        await page.evaluate(()=>{
+            const {loader,instance}=window.pdfMeter;
+            const original=loader._renderVirtualPage.bind(loader);
+            loader._renderVirtualPage = async n => {
+                if (n === 8) await new Promise(resolve=>{ window.pdfMeter.resume = resolve; });
+                return original(n);
+            };
+            instance.flipTo(8);
+        });
+        await page.waitForFunction(()=>window.pdfMeter.resume);
+        await page.waitForTimeout(140);
+        await page.evaluate(()=>window.pdfMeter.resume());
+        await page.waitForFunction(()=>window.pdfMeter.loader._cache.has(8)&&window.pdfMeter.instance.currentPage===8);
+        await settleLayout(page);
+        const result=await page.evaluate(()=>{
+            const {loader,instance}=window.pdfMeter;
+            const shown=instance._animator._leftMesh.material.map;
+            return {current:instance.currentPage,blank:!shown,matched:!!shown&&shown===loader._cache.get(8)};
+        });
+
+        assert.equal(result.matched,true);
+    });
+
+    await scenario('oversized PDF, bounded cache and latest navigation', 390, async (page,open)=>{
+        await page.emulateMedia({reducedMotion:'reduce'});
+        await observePdf(page);
+        await preparePdf(page,open,'slide',{large:true});
+        await page.waitForFunction(()=>window.pdfMeter.loader._pending.size===0&&window.pdfMeter.frames>0);
+        await page.waitForTimeout(180);
+        const idle = (await meter(page)).frames;
+        await page.waitForTimeout(400);
+        assert.equal((await meter(page)).frames, idle, '静止时应停止连续 WebGL 绘制');
+        await page.evaluate(async()=>{
+            const {instance,loader}=window.pdfMeter;
+            for (const n of [1,2,3,4,5,6,7,8]) await loader.getTexture(n);
+            instance.flipTo(7);
+            instance.flipTo(1);
+            instance.flipTo(5);
+        });
+        await page.waitForFunction(()=>window.pdfMeter.instance.currentPage===5&&!window.pdfMeter.instance.isAnimating&&window.pdfMeter.loader._pending.size===0);
+        const info=await meter(page);
+
+        assert.ok(info.pixels<=8*1024*1024);
+        assert.ok(info.cache<=6);
+        await page.evaluate(()=>{const {instance}=window.pdfMeter;instance.next();instance.next()});
+        await page.waitForFunction(()=>window.pdfMeter.instance.currentPage===7);
+        assert.equal((await pdfState(page)).page,7);
+    });
+
+    await scenario('wide PDF spread, rotate, close',1024,async(page,open)=>{
+        await page.emulateMedia({reducedMotion:'reduce'});
+        await observePdf(page);
+        await preparePdf(page,open,'slide');
+        await page.waitForFunction(()=>window.pdfMeter.loader._pending.size===0 && window.pdfMeter.frames>0);
+        const renderState=()=>page.evaluate(()=>{
+            const {instance,loader}=window.pdfMeter;
+            const a=instance._animator;
+            const find=mesh=>mesh?.visible ? [...loader._cache].find(([,t])=>t===mesh.material.map)?.[0]||-1:0;
+            return [instance.layout,instance.currentPage,find(a._leftMesh),find(a._rightMesh)];
+        });
+        assert.deepEqual(await renderState(),['double',2,2,3]);
+        await page.evaluate(()=>window.pdfMeter.instance.flipTo(7));
+        await page.waitForFunction(()=>window.pdfMeter.instance.currentPage===6);
+        await settleLayout(page);
+        assert.deepEqual(await renderState(),['double',6,6,7]);
+        await page.setViewportSize({width:410,height:710});
+        await page.waitForFunction(()=>window.pdfMeter.instance.layout==='single'&&window.pdfMeter.loader._pending.size===0);
+        await settleLayout(page);
+        assert.deepEqual(await renderState(),['single',6,6,0]);
+        await page.evaluate(()=>window.pdfMeter.instance.flipTo(5));
+        await page.waitForFunction(()=>window.pdfMeter.instance.currentPage===5);
+        await page.setViewportSize({width:1024,height:818});
+        await page.waitForFunction(()=>window.pdfMeter.instance.layout==='double'&&window.pdfMeter.loader._pending.size===0);
+        await settleLayout(page);
+        assert.deepEqual(await renderState(),['double',4,4,5]);
+        await page.evaluate(()=>window.__lanmaoHandleBack());
+        await page.waitForFunction(()=>window.pdfMeter.instance._destroyed);
+        assert.equal((await meter(page)).cache,0);
+    });
+
+    await scenario('close PDF before worker finishes',390,async(page,open)=>{
+        await observePdf(page);
+        await preparePdf(page,open,'slide',{seedOnly:true});
+        await page.addInitScript(()=>{
+            const C=window.Worker;
+            window.openedWorkers=0;
+            window.Worker = class extends C {
+                constructor(...args){super(...args);window.openedWorkers++;}
+                terminate(){window.openedWorkers--;super.terminate();}
+            };
+        });
+        let unblock;
+        const pause=new Promise(resolve=>{unblock=resolve});
+        await page.route('**/pdf.worker.mjs*',async route=>{await pause;await route.continue()});
+        try {
+            await open('/reader.html?book=paper');
+            await page.waitForFunction(()=>window.pdfMeter&&window.openedWorkers>0);
+            await page.evaluate(()=>window.__lanmaoHandleBack());
+            await page.waitForFunction(()=>window.pdfMeter.instance._destroyed);
+        } finally {unblock()}
+        await page.waitForFunction(()=>window.openedWorkers===0);
+        assert.equal((await meter(page)).documentOpen,false);
+        assert.equal((await meter(page)).cache,0);
+        assert.equal(await page.isVisible('#view-bookshelf'),true);
+    });
+
+    await scenario('file with a misleading PDF name', 360, async(page,open)=>{
+        await open('/reader.html');
+        await page.waitForFunction(()=>document.body.hasAttribute('data-reader-ready')&&window.fixture.stores.includes('books_meta'));
+        await page.locator('#shelf-file-input').setInputFiles({name:'not-a-book.pdf',mimeType:'application/pdf',buffer: Buffer.from('<!doctype html><h1>Not a PDF</h1>')});
+        await page.waitForFunction(()=>document.querySelector('#view-bookshelf').hidden || document.body.textContent.includes('缺少有效的 PDF 文件头'));
+        const count=await page.evaluate(async()=>{
+            const {createReaderBookDb}=await import('/lib/reader-book-db.mjs');
+            const db=createReaderBookDb({dbName:'lanmao_reader_db_v1:account:00000000-0000-4000-8000-000000000001'});
+            return (await db.listBookMeta()).filter(book=>book.format==='pdf').length;
+        });
+
+        assert.equal(count,0);
+        assert.ok(await page.isVisible('#view-bookshelf'));
+        assert.equal(await page.locator('#shelf-file-input').inputValue(), '');
+    });
 
     await scenario('one shared clock and one session on home', 390, async (page, open, go) => {
         await open('/');
