@@ -1,5 +1,5 @@
 import {pendingFocus} from '../lib/core/focus-store.mjs';
-import {attachReviews} from './reviews.mjs?v=20261213e';
+import {attachReviews} from './reviews.mjs?v=20261213f';
 import {studyPlan} from '../lib/study-plan.mjs';
 import {readerAccountKey} from '../lib/reader-account.mjs';
 export {planStudy} from '../lib/study-plan.mjs';

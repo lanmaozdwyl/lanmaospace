@@ -849,6 +849,82 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
         assert.equal(await page.evaluate(() => window.mailCount), 0);
     });
 
+    await scenario('Chinese search, short viewport and keyboard links', 320, async (page, open) => {
+        await open('/');
+        await page.keyboard.press('Control+k');
+        const input = page.locator('#spotlight-input');
+        await input.fill('学习');
+        await page.setViewportSize({width:320,height:290});
+        const ime = await input.evaluate(field => {
+            const modal = document.querySelector('#spotlight-dialog');
+            const key = (key, extra) => field.dispatchEvent(new KeyboardEvent('keydown', {bubbles:true, cancelable:true, key, ...extra}));
+            const start = document.querySelector('.spotlight-item.active');
+            field.dispatchEvent(new CompositionEvent('compositionstart', {bubbles:true}));
+            const ignored = [key('ArrowDown'), key('Enter', {isComposing:true}), key('Enter')];
+            const held = modal.open && start.classList.contains('active');
+            field.dispatchEvent(new CompositionEvent('compositionend', {bubbles:true}));
+            return [held, ...ignored, key('Enter', {keyCode:229}), modal.open];
+        });
+        assert.deepEqual(ime, [true,true,true,true,true,true]);
+        await input.fill('工具');
+        const list = page.locator('#spotlight-results');
+        assert.ok(await list.evaluate(el => { el.scrollTop = 999; return el.scrollTop; }) > 0);
+        await input.fill('翻译');
+        assert.ok(await list.evaluate(el => {
+            const first = el.querySelector('.active').getBoundingClientRect(), box = el.getBoundingClientRect();
+            return el.scrollTop === 0 && first.top >= box.top - 1 && first.bottom <= box.bottom + 1;
+        }));
+        const first = await list.locator('a').first().elementHandle();
+        await input.press('ArrowUp');
+        assert.equal(await list.locator('a').last().evaluate(a => a.classList.contains('active')), true);
+        await list.evaluate(el => { el.style.maxHeight = '105px'; });
+        await page.waitForFunction(() => {
+            const box = document.querySelector('#spotlight-results').getBoundingClientRect();
+            const row = document.querySelector('.spotlight-item.active').getBoundingClientRect();
+            return row.top >= box.top - 1 && row.bottom <= box.bottom + 1;
+        });
+        await list.evaluate(el => { el.style.removeProperty('max-height'); });
+        await input.press('ArrowDown');
+        assert.ok(await first.evaluate(a => a.isConnected && a.classList.contains('active')));
+        for (const [word, link] of [['学习','/study/#focus'], ['学习备份','reader.html'], ['复习卡','/study/#review'], ['番茄钟','/study/#focus'], ['学习计划','/study/#study-plan'], ['复盘','/study/#study-plan']]) {
+            await input.fill(word);
+            assert.equal(await list.locator('a.active').getAttribute('href'), link);
+        }
+        await input.press('Enter');
+        await page.waitForFunction(() => window.__lanmaoShellApi.activeKey === 'study' && location.hash === '#study-plan');
+        assert.equal(await page.locator('#spotlight-dialog').isVisible(), false);
+        await page.frameLocator('iframe[data-shell-pane="study"]').locator('#study-plan').waitFor();
+    });
+
+    await scenario('search from nested home and review empty states', 360, async (page, open, go) => {
+        await open('/study/');
+        await page.locator('#card-manager').waitFor();
+        await go('/');
+        const home = page.frameLocator('iframe[data-shell-pane="home"]');
+        await home.locator('#spotlight-trigger').evaluate(el => el.click());
+        const input = home.locator('#spotlight-input');
+        await input.fill('复习卡');
+        await input.press('Enter');
+        await page.waitForFunction(() => window.__lanmaoShellApi.activeKey === 'study' && location.hash === '#review');
+        const guide = page.locator('#review-guide');
+        await guide.waitFor();
+        assert.match(await guide.innerText(), /提问/);
+        await page.evaluate(() => {
+            const key = 'lanmao_review_card:00000000-0000-4000-8000-000000000001:test';
+            localStorage.setItem(key, JSON.stringify({question:'测试问题', quote:'测试段落', due:'2099-12-30'}));
+            window.dispatchEvent(new Event('lanmao-cards-changed'));
+        });
+        assert.match(await guide.innerText(), /没有到期/);
+        await page.evaluate(() => {
+            const key = 'lanmao_review_card:00000000-0000-4000-8000-000000000001:test';
+            localStorage.setItem(key, JSON.stringify({question:'测试问题', quote:'测试段落', due:'2001-01-01'}));
+            window.dispatchEvent(new Event('lanmao-cards-changed'));
+        });
+        assert.equal(await guide.isVisible(), false);
+        await page.locator('#review-today').click();
+        assert.equal(await page.locator('#review-question').innerText(), '测试问题');
+    });
+
     await scenario('one shared clock and one session on home', 390, async (page, open, go) => {
         await open('/');
         await page.waitForFunction(() => window.__lanmaoFocusHost);

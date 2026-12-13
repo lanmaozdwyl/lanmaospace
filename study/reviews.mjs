@@ -1,7 +1,7 @@
 import {hasFocusProgress} from '../lib/focus.mjs?v=20261213e';
 import {pendingFocus} from '../lib/core/focus-store.mjs';
 import {attachCardManager} from './card-manager.mjs?v=20261203a';
-import {cardPrefix,dueCards,dueAfter,openCardEditor,practiceFor,recordPractice} from '../lib/review-cards.mjs?v=20261203a';
+import {cardPrefix,dueCards,dueAfter,listCards,openCardEditor,practiceFor,recordPractice} from '../lib/review-cards.mjs?v=20261203a';
 
 export function attachReviews(uid, getContext) {
     const el = id => document.getElementById(id);
@@ -39,8 +39,19 @@ export function attachReviews(uid, getContext) {
         }else{forgetAnswer(current);}
         if(draftStatus.textContent!==hint)draftStatus.textContent=hint;
     };
+    const guide = el('review-guide');
     function due() {
-        try { return dueCards(localStorage,uid); } catch { notice('本机复习卡暂时无法读取。'); return []; }
+        guide.hidden = true;
+        try {
+            const cards = dueCards(localStorage,uid);
+            if (!cards.length && location.hash === '#review') {
+                guide.textContent = listCards(localStorage,uid).length
+                    ? '今天没有到期的复习卡。可以在下方「我的复习卡」查看或调整复习日期。'
+                    : '本机还没有可用的复习卡。打开书架，在阅读器的划线列表里点「提问」即可创建。';
+                guide.hidden = false;
+            }
+            return cards;
+        } catch { notice('本机复习卡暂时无法读取。'); return []; }
     }
     function refresh() {
         if (!live) return;
@@ -148,13 +159,17 @@ export function attachReviews(uid, getContext) {
     };
     const onStorage=e=>{if(!e.key || e.key.startsWith(cardPrefix(uid)) || e.key==='lanmao_focus_v3_'+uid)refresh();};
     function schedule(){const next=new Date();next.setHours(24,0,0,0);midnight=setTimeout(()=>{refresh();schedule();},next-Date.now()+50);}
-    const onHash = () => { if (location.hash === '#review') show(due()[0]); };
-    const handlers=[['storage',onStorage],['focus',refresh],['pageshow',refresh],['hashchange',onHash],['lanmao-plan-updated',refresh],['lanmao-cards-changed',refresh]];
+    const onHash = event => {
+        if (event.detail?.key && event.detail.key !== 'study') return;
+        if (location.hash === '#review') show(due()[0]);
+        else guide.hidden = true;
+    };
+    const handlers=[['storage',onStorage],['focus',refresh],['pageshow',refresh],['hashchange',onHash],['lanmao-route-change',onHash],['lanmao-plan-updated',refresh],['lanmao-cards-changed',refresh]];
     for(const [name,fn] of handlers)window.addEventListener(name,fn);
     refresh();schedule();
     if(location.hash==='#review')show(due()[0]);
     return ()=>{
-        live=false;drafts.clear();manager.clear();clearTimeout(midnight);for(const [name,fn] of handlers)window.removeEventListener(name,fn);
+        live=false;drafts.clear();manager.clear();guide.hidden=true;guide.textContent='';clearTimeout(midnight);for(const [name,fn] of handlers)window.removeEventListener(name,fn);
         document.querySelector('dialog.review-editor')?.close();show(null);entry.hidden=true;entry.textContent='';
         delete el('study-actions').dataset.primary;message.textContent='';exportBtn.disabled=true;
     };

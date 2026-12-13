@@ -99,10 +99,12 @@ if ('IntersectionObserver' in window) {
 
     const searchIndex = [
         { title: '首页 · 蓝昴空间', category: '页面', url: '#home', icon: '🏠', keywords: 'home shouye lanmao' },
-        { title: '阅读器 · 打开书架与本地阅读', category: '阅读', url: 'reader.html', icon: '📖', keywords: 'reader yuedu shujia epub txt pdf mobi 书架' },
+        { title: '阅读器 · 打开书架与本地阅读', category: '阅读', url: 'reader.html', icon: '📖', keywords: 'reader yuedu shujia txt pdf md 书架 学习备份 书架备份 恢复书架 存储与备份' },
         { title: '蓝昴工具箱 · 15+常用在线工具总入口', category: '工具', url: 'tools/index.html', icon: '🧰', keywords: 'tools gongju 工具箱 工具站 效率' },
         { title: '自然声音 · 溪流/小雨/中雨/大雨/木鱼/钟声/海浪/鸟鸣', category: '伴读', url: '/study/#ambient', icon: '🎧', keywords: 'ambient baixiaosheng 白噪音 声音 冥想 放松' },
-        { title: '学习空间 · 番茄钟、目标和复盘', category: '专注', url: '/study/', icon: '🍅', keywords: 'focus fanqiezhong pomodoro timer 倒计时 计时器' },
+        { title: '学习空间 · 番茄钟', category: '专注', url: '/study/#focus', icon: '🍅', keywords: 'focus fanqiezhong pomodoro timer 倒计时 计时器' },
+        { title: '学习计划 · 今日目标与复盘', category: '学习', url: '/study/#study-plan', icon: '📋', keywords: '学习空间 学习目标 今日计划 学习助手 plan 复盘记录' },
+        { title: '复习卡 · 今日复习', category: '学习', url: '/study/#review', icon: '🗂️', keywords: '学习空间 待复习 闪卡 记忆卡 提问 review' },
         { title: '成员空间 · 个人主页与动态', category: '个人', url: 'space.html', icon: '🪐', keywords: 'space kongjian 社区 动态 广场' },
         { title: '店主备忘录 · 加密私人笔记', category: '个人', url: 'memo.html', icon: '📝', keywords: 'memo biji 笔记 备忘录 密码' },
         { title: '账号安全 · 密码与登录管理', category: '个人', url: 'account.html', icon: '🛡️', keywords: 'account zhanghao mima 密码 安全 邮箱 修改密码' },
@@ -131,7 +133,7 @@ if ('IntersectionObserver' in window) {
     const clearButton = document.getElementById('spotlight-clear');
     let returnFocus = null;
     let selectedIndex = 0;
-    let currentResults = [];
+    let composing = false;
 
     function escapeHtml(str) {
         return String(str || '').replace(/[&<>"']/g, c => ({
@@ -144,7 +146,8 @@ if ('IntersectionObserver' in window) {
     }
 
     function renderResults(results, queryText) {
-        currentResults = results;
+        input.removeAttribute('aria-describedby');
+        list.scrollTop = 0;
         list.innerHTML = '';
         if (results.length === 0) {
             const safeQuery = escapeHtml(queryText || input.value.trim());
@@ -173,6 +176,8 @@ if ('IntersectionObserver' in window) {
         }
         results.forEach((item, idx) => {
             const a = document.createElement('a');
+            a.id = 'spotlight-result-' + idx;
+            if (idx === selectedIndex) input.setAttribute('aria-describedby', a.id);
             a.className = 'spotlight-item' + (idx === selectedIndex ? ' active' : '');
             a.href = item.url;
             if (item.url.startsWith('http')) {
@@ -203,14 +208,30 @@ if ('IntersectionObserver' in window) {
             renderResults(searchIndex.slice(0, 8), '');
             return;
         }
-        const filtered = searchIndex.filter(item => {
-            const titleMatch = item.title.toLowerCase().includes(normalized);
-            const catMatch = item.category.toLowerCase().includes(normalized);
-            const kwMatch = item.keywords && item.keywords.toLowerCase().includes(normalized);
-            return titleMatch || catMatch || kwMatch;
-        });
+        const direct = [];
+        const aliases = [];
+        for (const item of searchIndex) {
+            if (item.title.toLowerCase().includes(normalized) || item.category.toLowerCase().includes(normalized)) {
+                direct.push(item);
+            } else if (item.keywords?.toLowerCase().includes(normalized)) {
+                aliases.push(item);
+            }
+        }
+        const filtered = direct.concat(aliases);
         renderResults(filtered, trimmed);
     }
+
+    // 软键盘的高度可能晚于按键事件更新，只调整列表，不滚动外层页面。
+    function revealSelection() {
+        if (!dialog.open || document.activeElement !== input) return;
+        const selected = list.querySelector('.spotlight-item.active');
+        if (!selected) return;
+        const row = selected.getBoundingClientRect();
+        const box = list.getBoundingClientRect();
+        if (row.top < box.top || row.height > box.height) list.scrollTop += row.top - box.top;
+        else if (row.bottom > box.bottom) list.scrollTop += row.bottom - box.bottom;
+    }
+    const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(revealSelection) : null;
 
     function openSpotlight() {
         if (dialog.open) return;
@@ -219,6 +240,7 @@ if ('IntersectionObserver' in window) {
         returnFocus = focused && focused !== document.body && !focused.closest('dialog') && focused.getClientRects().length
             ? focused : (mobileTrigger?.getClientRects().length ? mobileTrigger : trigger);
         dialog.showModal();
+        resize?.observe(list);
         input.value = '';
         search('');
         input.focus({preventScroll:true});
@@ -236,6 +258,8 @@ if ('IntersectionObserver' in window) {
     });
 
     dialog.addEventListener('close', () => {
+        if (dialog.open) return;
+        resize?.disconnect();
         const target = returnFocus?.getClientRects().length ? returnFocus : trigger;
         target?.focus({preventScroll:true});
     });
@@ -245,6 +269,8 @@ if ('IntersectionObserver' in window) {
     }
 
     document.addEventListener('keydown', e => {
+        // 中文输入期间，回车、方向键和 Esc 都应留给输入法处理。
+        if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || (e.target === input && composing)) return;
         if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
             e.preventDefault();
             if (dialog.open) closeSpotlight();
@@ -254,40 +280,36 @@ if ('IntersectionObserver' in window) {
                 e.preventDefault();
                 input.value = '';
                 search('');
-            } else if (e.key === 'ArrowDown') {
+            } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                const links = list.querySelectorAll('.spotlight-item');
+                if (!links.length) return;
                 e.preventDefault();
-                if (currentResults.length > 0) {
-                    selectedIndex = (selectedIndex + 1) % currentResults.length;
-                    renderResults(currentResults, input.value.trim());
-                    list.querySelector('.spotlight-item.active')?.scrollIntoView({block:'nearest'});
-                }
-            } else if (e.key === 'ArrowUp') {
-                e.preventDefault();
-                if (currentResults.length > 0) {
-                    selectedIndex = (selectedIndex - 1 + currentResults.length) % currentResults.length;
-                    renderResults(currentResults, input.value.trim());
-                    list.querySelector('.spotlight-item.active')?.scrollIntoView({block:'nearest'});
-                }
+                links[selectedIndex].classList.remove('active');
+                const step = e.key === 'ArrowDown' ? 1 : -1;
+                selectedIndex = (selectedIndex + step + links.length) % links.length;
+                const selected = links[selectedIndex];
+                selected.classList.add('active');
+                input.setAttribute('aria-describedby', selected.id);
+                revealSelection();
             } else if (e.key === 'Enter') {
-                if (currentResults.length > 0 && currentResults[selectedIndex]) {
-                    e.preventDefault();
-                    const target = currentResults[selectedIndex];
-                    closeSpotlight();
-                    if (target.url.startsWith('http')) {
-                        window.open(target.url, '_blank', 'noopener,noreferrer');
-                    } else if (target.url.startsWith('#')) {
-                        location.hash = target.url;
-                    } else if (typeof window.__lanmaoShellNavigate === 'function' && window.__lanmaoShellNavigate(target.url)) {
-                        // 由常驻 App Shell 接管零刷新切换
-                    } else {
-                        location.href = target.url;
-                    }
-                }
+                const selected = list.querySelector('.spotlight-item.active');
+                if (!selected) return;
+                e.preventDefault();
+                // 点击和回车走同一条路，保留下载、外链和子页面的导航行为。
+                selected.click();
             }
         }
     });
 
-    input.addEventListener('input', e => search(e.target.value));
+    input.addEventListener('compositionstart', () => { composing = true; });
+    input.addEventListener('compositionend', () => {
+        composing = false;
+        search(input.value);
+    });
+    input.addEventListener('blur', () => { composing = false; });
+    input.addEventListener('input', e => {
+        if (!composing && !e.isComposing) search(input.value);
+    });
     dialog.addEventListener('click', e => {
         if (e.target !== dialog) return;
         const box = dialog.getBoundingClientRect();
