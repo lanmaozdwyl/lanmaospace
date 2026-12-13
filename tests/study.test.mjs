@@ -246,3 +246,51 @@ test('review practice keeps original questions, undated legacy answers and five 
     assert.equal(practiceFor(card).kind,'explain');
     assert.deepEqual(card.history.map(row=>row.answer),['1','2','3','4','5']);
 });
+
+test('旧记录损坏不阻止找回当前账号的有效草稿或查看更早的起点',async()=>{
+    const prefix='lanmao_study_notes_v1_a_';
+    const storage=new Map([[prefix+'2026-11-25','bad'],[prefix+'2026-11-24',JSON.stringify({goal:'',review:'',next:'阅读第二章'})]]);
+    const original=await fixture('a',storage);
+    original.input('review','待整理');
+    const next=await fixture('a',storage);
+    assert.equal(next.node('study-draft').hidden,false);
+    assert.match(next.node('study-previous-next').textContent,/阅读第二章/);
+    assert.equal(next.node('study-history-next').textContent,'无法读取');
+    next.click('study-restore');
+    await next.save();
+    assert.equal(JSON.parse(storage.get(prefix+dayAt(now))).review,'待整理');
+    assert.equal(storage.get(prefix+'2026-11-25'),'bad');
+});
+test('当天损坏时空白提交不会覆盖原记录，重新填写后保留原文并按账号导出',async()=>{
+    const {exportLearning}=await import('../lib/study-backup.mjs');
+    const key='lanmao_study_notes_v1_a_'+dayAt(now);
+    const damaged='{"goal":"未完成';
+    const storage=new Map([[key,damaged]]);
+    const page=await fixture('a',storage);
+    assert.match(page.status.textContent,/无法读取/);
+    await page.save();
+    assert.equal(storage.get(key),damaged);
+    page.input('goal','新计划');
+    await page.save();
+    assert.equal(JSON.parse(storage.get(key)).goal,'新计划');
+    assert.match(page.status.textContent,/单独保留/);
+    const wrapper={get length(){return storage.size;},key:i=>[...storage.keys()][i],getItem:k=>storage.get(k)??null};
+    const rows=exportLearning(wrapper,'a');
+    assert.deepEqual(rows.filter(row=>row.raw),[{type:'note',id:dayAt(now),raw:damaged}]);
+    assert.equal(rows.find(row=>row.value).value.goal,'新计划');
+    assert.equal(exportLearning(wrapper,'b').length,0);
+});
+test('不能保留原始记录或读取存储时，停止替换和备份，不误报成功',async()=>{
+    const {exportLearning}=await import('../lib/study-backup.mjs');
+    const key='lanmao_study_notes_v1_a_'+dayAt(now);
+    const storage=new Map([[key,'{old']]);
+    const set=storage.set.bind(storage);
+    storage.set=(k,v)=>{if(k.startsWith('lanmao_study_recovery_v1_'))throw Error('full');return set(k,v);};
+    const page=await fixture('a',storage);
+    page.input('review','先保留');
+    await page.save();
+    assert.equal(storage.get(key),'{old');
+    assert.match(page.status.textContent,/保存失败/);
+    assert.equal(page.elements.review.value,'先保留');
+    assert.throws(()=>exportLearning({length:1,key:()=>key,getItem:()=>{throw Error('blocked');}},'a'),/blocked/);
+});

@@ -22,7 +22,7 @@ function fixture(){
  const ctx=vm.createContext({
   document:{getElementById:get,querySelectorAll:()=>[...items.values()].filter(el=>el.id.includes('password'))},
   window:{location:{origin:'https://lanmaospace-app.pages.dev',search:'',hash:'',replace(){}}},
-  URL,URLSearchParams,validateNewPassword,fixtureClient:client,
+  URL,URLSearchParams,TextEncoder,crypto:globalThis.crypto,validateNewPassword,fixtureClient:client,
   localStorage:localStorageMock,
   setInterval,clearInterval,setTimeout,clearTimeout,Date,
   console:{warn(){}}
@@ -140,7 +140,9 @@ test('登录页：忘记密码 60 秒动态倒计时冷却与本地记忆防刷�
     assert.equal(f.calls.length, 1, '冷却期间严禁重复请求');
 
     // 验证持久化本地冷却时间戳
-    const saved = f.storage.get('lanmao_auth_forgot_cooldown_user%40example.com');
+    const [storedKey,saved] = [...f.storage.entries()][0];
+    assert.match(storedKey,/^lanmao_auth_forgot_cooldown_v2_[a-f0-9]{64}$/);
+    assert.ok(!storedKey.includes(encodeURIComponent(emailInput.value.toLowerCase())));
     assert(saved, '必须持久化存储当前邮箱的冷却截止时间戳');
     assert(Number(saved) > Date.now());
 
@@ -196,4 +198,58 @@ test('登录与认证页移动端人机工程学：返回首页入口导航、44
     // 3. 安全区适配与 viewport-fit=cover 元标签完整性
     assert(loginHtml.includes('viewport-fit=cover'), 'login.html 必须配置 viewport-fit=cover 否则 iOS safe-area 变量将失效归零');
     assert(memoCss.includes('safe-area-inset-top'), 'memo-shell 必须在窄屏下适配刘海屏安全区避让');
+});
+
+test('重置邮件按地址恢复剩余时间，旧键只迁移剩余时长，不把邮箱写入新键', async () => {
+    const f = fixture();
+    const email = 'old@example.invalid';
+    const oldKey = 'lanmao_auth_forgot_cooldown_' + encodeURIComponent(email);
+    f.get('forgot-email').value = email;
+    const due = String(Date.now() + 42000);
+    f.storage.set(oldKey, due);
+    try {
+        await vm.runInContext('restoreForgotCooldown()', f.ctx);
+        assert.equal(f.get('forgot-button').disabled, true);
+        assert.equal(f.storage.has(oldKey), false);
+        const [[key,deadline]] = f.storage;
+        assert.match(key, /^lanmao_auth_forgot_cooldown_v2_[a-f0-9]{64}$/);
+        assert.equal(deadline, due);
+        f.get('forgot-email').value = 'other@example.invalid';
+        await vm.runInContext('restoreForgotCooldown()', f.ctx);
+        assert.equal(f.get('forgot-button').disabled, false);
+        f.get('forgot-email').value = email.toUpperCase();
+        await f.get('forgot-form').handlers.submit({preventDefault() {}});
+        assert.equal(f.calls.length, 0);
+        assert.equal(f.get('forgot-button').disabled, true);
+    } finally { vm.runInContext('stopForgotCooldown()', f.ctx); }
+});
+
+test('无法持久化时仍阻止同一页面重复发送，切换邮箱后延迟响应不影响新输入', async () => {
+    const f = fixture();
+    const email = f.get('forgot-email');
+    const submit = () => f.get('forgot-form').handlers.submit({preventDefault() {}});
+    let finish;
+    let begin;
+    const waiting = new Promise(resolve => { begin = resolve; });
+    f.ctx.localStorage.setItem = () => { throw Error('quota'); };
+    f.ctx.fixtureClient.auth.resetPasswordForEmail = async () => {
+        f.calls.push({type:'resetPassword'});
+        begin();
+        return new Promise(resolve => { finish = resolve; });
+    };
+    try {
+        email.value = 'initial@example.invalid';
+        const request = submit();
+        await waiting;
+        email.value = 'another@example.invalid';
+        finish({});
+        await request;
+        assert.equal(f.get('forgot-button').disabled, false);
+        assert.equal(f.get('forgot-status').textContent,'');
+        email.value = 'initial@example.invalid';
+        await submit();
+        assert.equal(f.calls.length, 1);
+        assert.equal(f.get('forgot-button').disabled, true);
+        assert.equal(f.storage.size, 0);
+    } finally { vm.runInContext('stopForgotCooldown()', f.ctx); }
 });

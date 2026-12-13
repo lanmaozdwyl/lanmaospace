@@ -3986,7 +3986,7 @@
         }
     }
 
-    const loadLearningBackup = () => import('./lib/study-backup.mjs');
+    const loadLearningBackup = () => import('./lib/study-backup.mjs?v=20261213e');
     // ===== 9.6 在线开源书库搜索与一键导入 =====
     function initOnlineBookSearch() {
         const drawer = document.getElementById('drawer-online-search');
@@ -4688,7 +4688,10 @@
         if (!legacy) {
             const {exportLearning} = await loadLearningBackup();
             if (!readerSessionActive) throw Error('Reader session ended');
-            payload.learning = exportLearning(window.localStorage,readerUserId);
+            const rows = exportLearning(window.localStorage,readerUserId);
+            payload.learning = rows.filter(row => !Object.hasOwn(row, 'raw'));
+            const recovery = rows.filter(row => Object.hasOwn(row, 'raw'));
+            if (recovery.length) payload.learningRecovery = recovery;
         }
         const jsonStr = JSON.stringify(payload, null, 2);
         if (!readerSessionActive) throw Error('Reader session ended');
@@ -4710,7 +4713,10 @@
         const summary = legacy
             ? `旧书架备份已开始下载（${safeCustomBooks.length} 本自定义书籍）。下载后用「恢复书架备份」导入当前账号。`
             : `书架备份已导出（${safeCustomBooks.length} 本自定义书籍）。`;
-        showToast(missingPdfCount ? `${summary}另有 ${missingPdfCount} 本 PDF 缺少正文，请保留或重新导入原文件。` : summary, 4800);
+        const warnings = [];
+        if (missingPdfCount) warnings.push(`另有 ${missingPdfCount} 本 PDF 缺少正文，请保留或重新导入原文件。`);
+        if (payload.learningRecovery?.length) warnings.push(`${payload.learningRecovery.length} 项异常学习记录已按原文单独保留，不会自动恢复。`);
+        showToast(summary + warnings.join(' '), warnings.length ? 8000 : 4800);
     }
 
     function readLegacyBooks() {
@@ -4870,7 +4876,9 @@
                 if (!Array.isArray(learning)) throw Error('Invalid learning backup');
                 const count = map => Object.values(map || {}).reduce((n,v)=>n+(Array.isArray(v)?v.length:0),0);
                 const cards = learning.filter(row=>row?.type==='card').length;
-                const preview = '备份内有 '+data.customBooks.length+' 本自定义书、'+count(data.highlights)+' 条划线、'+count(data.bookmarks)+' 个书签、'+cards+' 张复习卡及 '+(learning.length-cards)+' 项学习记录。重复卡片和同日复盘保留本机版本；阅读进度取较新记录，排版采用备份设置。恢复到当前账号？';
+                const recoveryCount = Array.isArray(data.learningRecovery) ? data.learningRecovery.length : 0;
+                const recoveryNote = recoveryCount ? `另有 ${recoveryCount} 项异常学习记录仅保留在备份文件中，请保留原文件。` : '';
+                const preview = '备份内有 '+data.customBooks.length+' 本自定义书、'+count(data.highlights)+' 条划线、'+count(data.bookmarks)+' 个书签、'+cards+' 张复习卡及 '+(learning.length-cards)+' 项学习记录。'+recoveryNote+'重复卡片和同日复盘保留本机版本。阅读进度取较新记录，排版采用备份设置。恢复到当前账号？';
                 if (!window.confirm(preview)) return;
                 const backupModule = learning.length ? await loadLearningBackup() : null;
                 if (!readerSessionActive) return;
@@ -4955,6 +4963,7 @@
                 renderBookshelfGrid();
                 updateBookshelfHero();
                 const summary = [`已保存 ${restoredCount} 本书。`];
+                if (recoveryNote) summary.push(recoveryNote);
                 if(learningResult)summary.push('学习资料新增 '+learningResult.added+' 项，保留本机 '+learningResult.kept+' 项。');
                 if (failedCount) summary.push(`${failedCount} 本未能保存。`);
                 if (unsaved.length) summary.push(`${unsaved.join('、')}未能写入本机。`);

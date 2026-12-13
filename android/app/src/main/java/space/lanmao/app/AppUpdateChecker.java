@@ -19,8 +19,6 @@ import java.lang.ref.WeakReference;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -28,7 +26,7 @@ import org.json.JSONObject;
 public final class AppUpdateChecker {
     public static final String LIVE_VERSION_URL = "https://lanmaospace-app.pages.dev/config/version.json";
     public static final String GITHUB_LATEST_RELEASE_URL = "https://api.github.com/repos/lanmaozdwyl/lanmaospace/releases/latest";
-    public static final String DEFAULT_APK_DOWNLOAD_URL = "https://lanmaospace-app.pages.dev/lanmaospace.apk";
+    public static final String DEFAULT_APK_DOWNLOAD_URL = AppUpdatePolicy.SITE_APK;
     public static final String CHANNEL_UPDATE = "lanmao_app_update";
     public static final int UPDATE_NOTIFICATION_ID = 4203;
 
@@ -43,117 +41,27 @@ public final class AppUpdateChecker {
 
     private static final AtomicBoolean CHECKING = new AtomicBoolean(false);
     private static volatile long lastAutoAttemptMs = 0L;
+    private static WeakReference<MainActivity> manualRequester = new WeakReference<>(null);
     private static WeakReference<AlertDialog> activeDialogRef = new WeakReference<>(null);
 
     private AppUpdateChecker() {
     }
 
-    public static final class UpdateResult {
-        public final boolean liveOk;
-        public final boolean githubOk;
-        public final String installedVersion;
-        public final String bundledWebVersion;
-        public final String remoteWebVersion;
-        public final String androidMinVersion;
-        public final String remoteApkVersion;
-        public final String downloadUrl;
-        public final String releaseNotes;
-        public final boolean hasNewerApk;
-        public final boolean hasNewerWeb;
-        public final boolean forceUpdate;
-        public final boolean hasUpdate;
-        public final String versionKey;
-
-        public UpdateResult(
-                boolean liveOk,
-                boolean githubOk,
-                String installedVersion,
-                String bundledWebVersion,
-                String remoteWebVersion,
-                String androidMinVersion,
-                String remoteApkVersion,
-                String downloadUrl,
-                String releaseNotes,
-                boolean hasNewerApk,
-                boolean hasNewerWeb,
-                boolean forceUpdate,
-                boolean hasUpdate,
-                String versionKey
-        ) {
-            this.liveOk = liveOk;
-            this.githubOk = githubOk;
-            this.installedVersion = installedVersion;
-            this.bundledWebVersion = bundledWebVersion;
-            this.remoteWebVersion = remoteWebVersion;
-            this.androidMinVersion = androidMinVersion;
-            this.remoteApkVersion = remoteApkVersion;
-            this.downloadUrl = downloadUrl;
-            this.releaseNotes = releaseNotes;
-            this.hasNewerApk = hasNewerApk;
-            this.hasNewerWeb = hasNewerWeb;
-            this.forceUpdate = forceUpdate;
-            this.hasUpdate = hasUpdate;
-            this.versionKey = versionKey;
-        }
-    }
-
     public static String normalizeVersion(String raw) {
-        if (raw == null) return "";
-        String trimmed = raw.trim();
-        while (trimmed.startsWith("v") || trimmed.startsWith("V")) {
-            trimmed = trimmed.substring(1).trim();
-        }
-        return trimmed;
+        return AppUpdatePolicy.normalizeVersion(raw);
     }
 
-    private static List<Long> parseVersionParts(String version) {
-        List<Long> parts = new ArrayList<>();
-        String clean = normalizeVersion(version);
-        if (clean.isEmpty()) return parts;
-        StringBuilder current = new StringBuilder();
-        for (int i = 0; i < clean.length(); i++) {
-            char c = clean.charAt(i);
-            if (c >= '0' && c <= '9') {
-                current.append(c);
-            } else if (current.length() > 0) {
-                try {
-                    parts.add(Long.parseLong(current.toString()));
-                } catch (NumberFormatException ignored) {
-                    parts.add(0L);
-                }
-                current.setLength(0);
-            }
-        }
-        if (current.length() > 0) {
-            try {
-                parts.add(Long.parseLong(current.toString()));
-            } catch (NumberFormatException ignored) {
-                parts.add(0L);
-            }
-        }
-        return parts;
-    }
-
-    public static int compareVersion(String v1, String v2) {
-        List<Long> p1 = parseVersionParts(v1);
-        List<Long> p2 = parseVersionParts(v2);
-        int len = Math.max(p1.size(), p2.size());
-        for (int i = 0; i < len; i++) {
-            long n1 = i < p1.size() ? p1.get(i) : 0L;
-            long n2 = i < p2.size() ? p2.get(i) : 0L;
-            if (n1 != n2) return n1 > n2 ? 1 : -1;
-        }
-        return 0;
+    public static int compareVersion(String a, String b) {
+        return AppUpdatePolicy.compareVersion(a, b);
     }
 
     public static String getInstalledVersionName(Context context) {
         try {
-            if (context == null) return "1.3.0";
+            if (context == null) return "";
             PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
-            String name = normalizeVersion(info != null ? info.versionName : null);
-            return name.isEmpty() ? "1.3.0" : name;
+            return normalizeVersion(info != null ? info.versionName : null);
         } catch (Throwable ignored) {
-            return "1.3.0";
+            return "";
         }
     }
 
@@ -183,7 +91,7 @@ public final class AppUpdateChecker {
                     "应用版本更新提醒",
                     NotificationManager.IMPORTANCE_DEFAULT
             );
-            channel.setDescription("有新版本安装包或网页资源发布时推送更新通知");
+            channel.setDescription("有可下载的新版安卓安装包时提醒");
             nm.createNotificationChannel(channel);
         } catch (Throwable ignored) {
         }
@@ -209,62 +117,47 @@ public final class AppUpdateChecker {
 
             if (!manual) {
                 long lastSuccess = prefs.getLong(PREF_LAST_AUTO_CHECK_MS, 0L);
-                if (now - lastSuccess < AUTO_CHECK_INTERVAL_MS) return;
-                if (now - lastAutoAttemptMs < AUTO_ATTEMPT_DEBOUNCE_MS) return;
+                if (now >= lastSuccess && now - lastSuccess < AUTO_CHECK_INTERVAL_MS) return;
+                if (now >= lastAutoAttemptMs && now - lastAutoAttemptMs < AUTO_ATTEMPT_DEBOUNCE_MS) return;
             }
 
+            // All entry points run on the activity thread. A tap during startup joins
+            // the existing request and still receives a manual result.
+            if (manual) manualRequester = new WeakReference<>(activity);
             if (!CHECKING.compareAndSet(false, true)) {
-                if (manual) {
-                    activity.runOnUiThread(() -> {
-                        try {
-                            Toast.makeText(activity, "正在检查新版本，请稍候…", Toast.LENGTH_SHORT).show();
-                        } catch (Throwable ignored) {
-                        }
-                    });
-                }
+                if (manual) Toast.makeText(activity, "正在检查新版本，请稍候…", Toast.LENGTH_SHORT).show();
                 return;
             }
-
-            if (!manual) {
-                lastAutoAttemptMs = now;
-            } else {
-                activity.runOnUiThread(() -> {
-                    try {
-                        Toast.makeText(activity, "正在检查新版本…", Toast.LENGTH_SHORT).show();
-                    } catch (Throwable ignored) {
-                    }
-                });
-            }
-
-            final String installedVersion = getInstalledVersionName(appCtx);
-            final String bundledWebVersion = readBundledWebVersion(appCtx);
-
+            lastAutoAttemptMs = now;
+            if (manual) Toast.makeText(activity, "正在检查新版本…", Toast.LENGTH_SHORT).show();
             Thread worker = new Thread(() -> {
+                AppUpdatePolicy decision = null;
                 try {
-                    UpdateResult result = fetchUpdateStatus(installedVersion, bundledWebVersion);
-                    if (!manual && (result.liveOk || result.githubOk)) {
+                    decision = fetchUpdateStatus(getInstalledVersionName(appCtx), readBundledWebVersion(appCtx));
+                    if (decision.complete) {
                         prefs.edit().putLong(PREF_LAST_AUTO_CHECK_MS, System.currentTimeMillis()).apply();
                     }
-                    activity.runOnUiThread(() -> handleUpdateResult(activity, prefs, result, manual));
                 } catch (Throwable ignored) {
-                    if (manual) {
-                        activity.runOnUiThread(() -> {
-                            try {
-                                if (!activity.isFinishing() && !activity.isDestroyed()) {
-                                    Toast.makeText(activity, "检查更新失败，请确认网络连接后重试。", Toast.LENGTH_LONG).show();
-                                }
-                            } catch (Throwable ignored2) {
-                            }
-                        });
-                    }
-                } finally {
-                    CHECKING.set(false);
+                    // Do not count a failed or partial check as a successful half-hour check.
                 }
+                final AppUpdatePolicy result = decision;
+                activity.runOnUiThread(() -> {
+                    CHECKING.set(false);
+                    MainActivity requested = manualRequester.get();
+                    manualRequester.clear();
+                    MainActivity target = requested != null ? requested : activity;
+                    if (target.isFinishing() || target.isDestroyed()) return;
+                    if (result != null) handleUpdateResult(target, prefs, result, manual || requested != null);
+                    else if (manual || requested != null) {
+                        Toast.makeText(target, "检查更新失败，请确认网络连接后重试。", Toast.LENGTH_LONG).show();
+                    }
+                });
             }, "lanmao-update-checker");
             worker.setDaemon(true);
             worker.start();
         } catch (Throwable ignored) {
             CHECKING.set(false);
+            manualRequester.clear();
         }
     }
 
@@ -312,20 +205,6 @@ public final class AppUpdateChecker {
         }
     }
 
-    private static String safeHttpsUrl(String candidate) {
-        if (candidate == null) return "";
-        String trimmed = candidate.trim();
-        if (trimmed.isEmpty()) return "";
-        try {
-            Uri uri = Uri.parse(trimmed);
-            if ("https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null && !uri.getHost().isEmpty()) {
-                return trimmed;
-            }
-        } catch (Throwable ignored) {
-        }
-        return "";
-    }
-
     private static String cleanReleaseNotes(String raw) {
         if (raw == null) return "";
         String text = raw.replace("\r\n", "\n").trim();
@@ -335,90 +214,38 @@ public final class AppUpdateChecker {
         return text;
     }
 
-    private static UpdateResult fetchUpdateStatus(String installedVersion, String bundledWebVersion) {
-        String liveUrl = LIVE_VERSION_URL + "?t=" + System.currentTimeMillis();
-        JSONObject liveJson = fetchJson(liveUrl, "application/json");
-        JSONObject ghJson = fetchJson(GITHUB_LATEST_RELEASE_URL, "application/vnd.github+json");
-
-        boolean liveOk = liveJson != null;
-        boolean githubOk = ghJson != null;
-
-        String remoteWebVersion = liveOk ? liveJson.optString("webVersion", "").trim() : "";
-        String androidMinVersion = liveOk ? normalizeVersion(liveJson.optString("androidMinVersion", "")) : "";
-        String configApkVersion = liveOk ? normalizeVersion(liveJson.optString("androidLatestVersion", "")) : "";
-        String configApkUrl = liveOk ? safeHttpsUrl(liveJson.optString("apkUrl", "")) : "";
-        String configNotes = liveOk ? cleanReleaseNotes(liveJson.optString("releaseNotes", "")) : "";
-
-        String ghVersion = githubOk ? normalizeVersion(ghJson.optString("tag_name", "")) : "";
-        String ghNotes = githubOk ? cleanReleaseNotes(ghJson.optString("body", "")) : "";
-        String ghApkUrl = "";
-        if (githubOk) {
-            JSONArray assets = ghJson.optJSONArray("assets");
-            if (assets != null) {
-                for (int i = 0; i < assets.length(); i++) {
-                    JSONObject asset = assets.optJSONObject(i);
-                    if (asset == null) continue;
-                    String name = asset.optString("name", "");
-                    if (name.endsWith(".apk")) {
-                        ghApkUrl = safeHttpsUrl(asset.optString("browser_download_url", ""));
-                        if (!ghApkUrl.isEmpty()) break;
-                    }
+    private static AppUpdatePolicy fetchUpdateStatus(String installedVersion, String bundledWebVersion) {
+        JSONObject live = fetchJson(LIVE_VERSION_URL + "?t=" + System.currentTimeMillis(), "application/json");
+        JSONObject release = fetchJson(GITHUB_LATEST_RELEASE_URL, "application/vnd.github+json");
+        String version = "", url = "", notes = "";
+        if (release != null && !release.optBoolean("draft") && !release.optBoolean("prerelease")) {
+            version = normalizeVersion(release.optString("tag_name", ""));
+            notes = cleanReleaseNotes(release.optString("body", ""));
+            JSONArray assets = release.optJSONArray("assets");
+            for (int i = 0; assets != null && i < assets.length(); i++) {
+                JSONObject asset = assets.optJSONObject(i);
+                if (asset == null || !"lanmaospace.apk".equals(asset.optString("name"))
+                        || !"uploaded".equals(asset.optString("state")) || asset.optLong("size") <= 0) continue;
+                String candidate = asset.optString("browser_download_url", "");
+                if (AppUpdatePolicy.isReleaseFile(version, candidate)) {
+                    url = candidate;
+                    break;
                 }
             }
         }
-
-        String remoteApkVersion = configApkVersion;
-        if (!ghVersion.isEmpty() && (remoteApkVersion.isEmpty() || compareVersion(ghVersion, remoteApkVersion) > 0)) {
-            remoteApkVersion = ghVersion;
-        }
-
-        String downloadUrl = !configApkUrl.isEmpty()
-                ? configApkUrl
-                : (!ghApkUrl.isEmpty() ? ghApkUrl : DEFAULT_APK_DOWNLOAD_URL);
-        String releaseNotes = !configNotes.isEmpty() ? configNotes : ghNotes;
-
-        boolean hasNewerApk = !remoteApkVersion.isEmpty() && compareVersion(remoteApkVersion, installedVersion) > 0;
-        boolean forceUpdate = !androidMinVersion.isEmpty() && compareVersion(androidMinVersion, installedVersion) > 0;
-        boolean hasNewerWeb = !remoteWebVersion.isEmpty()
-                && !bundledWebVersion.isEmpty()
-                && !remoteWebVersion.equals(bundledWebVersion)
-                && compareVersion(remoteWebVersion, bundledWebVersion) > 0;
-
-        boolean hasUpdate = hasNewerApk || forceUpdate || hasNewerWeb;
-        String versionKey = hasNewerApk && !remoteApkVersion.isEmpty()
-                ? ("apk:" + remoteApkVersion)
-                : ("web:" + remoteWebVersion);
-
-        return new UpdateResult(
-                liveOk,
-                githubOk,
-                installedVersion,
-                bundledWebVersion,
-                remoteWebVersion,
-                androidMinVersion,
-                remoteApkVersion,
-                downloadUrl,
-                releaseNotes,
-                hasNewerApk,
-                hasNewerWeb,
-                forceUpdate,
-                hasUpdate,
-                versionKey
-        );
+        if (live == null) live = new JSONObject();
+        return new AppUpdatePolicy(installedVersion, bundledWebVersion,
+                live.optString("webVersion", "").trim(), live.optString("androidMinVersion", ""),
+                live.optString("androidLatestVersion", ""), live.optString("apkUrl", DEFAULT_APK_DOWNLOAD_URL).trim(),
+                cleanReleaseNotes(live.optString("releaseNotes", "")), version, url, notes);
     }
 
-    private static void handleUpdateResult(MainActivity activity, SharedPreferences prefs, UpdateResult result, boolean manual) {
+    private static void handleUpdateResult(MainActivity activity, SharedPreferences prefs, AppUpdatePolicy result, boolean manual) {
         try {
             if (activity.isFinishing() || activity.isDestroyed()) return;
 
             if (!result.hasUpdate) {
-                if (manual) {
-                    if (!result.liveOk && !result.githubOk) {
-                        Toast.makeText(activity, "检查更新失败，请确认网络连接后重试。", Toast.LENGTH_LONG).show();
-                    } else {
-                        Toast.makeText(activity, "当前已是最新版本（v" + result.installedVersion + "）", Toast.LENGTH_SHORT).show();
-                    }
-                }
+                if (manual) Toast.makeText(activity, result.status, Toast.LENGTH_LONG).show();
                 return;
             }
 
@@ -429,13 +256,13 @@ public final class AppUpdateChecker {
                 }
             }
 
-            postUpdateNotification(activity, prefs, result, manual);
+            if (!manual) postUpdateNotification(activity, prefs, result, false);
             showUpdateDialog(activity, prefs, result, manual);
         } catch (Throwable ignored) {
         }
     }
 
-    public static void postUpdateNotification(Context context, SharedPreferences prefs, UpdateResult result, boolean manual) {
+    public static void postUpdateNotification(Context context, SharedPreferences prefs, AppUpdatePolicy result, boolean manual) {
         try {
             if (context == null || result == null || !result.hasUpdate) return;
             if (!manual && prefs != null) {
@@ -446,12 +273,8 @@ public final class AppUpdateChecker {
             }
 
             ensureUpdateChannel(context);
-            String title = result.hasNewerApk && !result.remoteApkVersion.isEmpty()
-                    ? "发现蓝昴空间新版本 v" + result.remoteApkVersion
-                    : "发现蓝昴空间内容更新";
-            String summary = result.hasNewerApk && !result.remoteApkVersion.isEmpty()
-                    ? "当前 v" + result.installedVersion + " → 最新 v" + result.remoteApkVersion + "，点击下载安装更新"
-                    : "线上资源已更新至 " + result.remoteWebVersion + "，点击下载最新安装包";
+            String title = "发现蓝昴空间新版本 v" + result.remoteApkVersion;
+            String summary = "当前 v" + result.installedVersion + " → 最新 v" + result.remoteApkVersion + "，点击下载安装更新";
 
             Notification.Builder builder = Build.VERSION.SDK_INT >= 26
                     ? new Notification.Builder(context, CHANNEL_UPDATE)
@@ -490,25 +313,15 @@ public final class AppUpdateChecker {
         }
     }
 
-    public static void showUpdateDialog(final MainActivity activity, final SharedPreferences prefs, final UpdateResult result, final boolean manual) {
+    public static void showUpdateDialog(final MainActivity activity, final SharedPreferences prefs, final AppUpdatePolicy result, final boolean manual) {
         try {
-            if (activity == null || activity.isFinishing() || activity.isDestroyed() || result == null) return;
+            if (activity == null || activity.isFinishing() || activity.isDestroyed() || result == null || !result.hasUpdate) return;
             dismissDialog();
 
-            String title;
-            if (result.forceUpdate) {
-                title = "需要升级到最新版本";
-            } else if (result.hasNewerApk && !result.remoteApkVersion.isEmpty()) {
-                title = "发现新版本 v" + result.remoteApkVersion;
-            } else {
-                title = "发现蓝昴空间更新";
-            }
-
+            String title = result.forceUpdate ? "需要升级到最新版本" : "发现新版本 v" + result.remoteApkVersion;
             StringBuilder msg = new StringBuilder();
             msg.append("当前版本：v").append(result.installedVersion);
-            if (result.hasNewerApk && !result.remoteApkVersion.isEmpty()) {
-                msg.append("\n最新版本：v").append(result.remoteApkVersion);
-            }
+            msg.append("\n最新版本：v").append(result.remoteApkVersion);
             if (!result.remoteWebVersion.isEmpty()) {
                 msg.append("\n线上资源：").append(result.remoteWebVersion);
             }
@@ -546,6 +359,8 @@ public final class AppUpdateChecker {
                     builder.setNeutralButton("忽略此版本", (d, w) -> {
                         try {
                             prefs.edit().putString(PREF_IGNORED_VERSION, result.versionKey).apply();
+                            NotificationManager nm = (NotificationManager) activity.getSystemService(Context.NOTIFICATION_SERVICE);
+                            if (nm != null) nm.cancel(UPDATE_NOTIFICATION_ID);
                         } catch (Throwable ignored) {
                         }
                     });

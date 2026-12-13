@@ -1,5 +1,5 @@
 import {getCachedSession, getSupabase} from '../lib/supabase-client.js';
-import {attachStudyHelper} from './helper.mjs?v=20261203a';
+import {attachStudyHelper} from './helper.mjs?v=20261213e';
 import {dayAt} from '../lib/focus.mjs';
 import {readerAccountKey, READER_PROGRESS_KEY} from '../lib/reader-account.mjs';
 
@@ -33,6 +33,7 @@ async function initStudyNotes() {
     let dirty = false;
     let busy = false;
     let baseline;
+    let unreadable = null;
     let conflictingNames = [];
     const prefix = `lanmao_study_notes_v1_${userId}_`;
     const readerProgress = readerAccountKey(READER_PROGRESS_KEY, userId);
@@ -71,7 +72,10 @@ async function initStudyNotes() {
             try {
                 if (localStorage.getItem(candidate.key) !== candidate.raw) return findDraft();
                 if (action === 'restore') {
+                    const raw = localStorage.getItem(prefix + candidate.data.day);
                     day = candidate.data.day;
+                    unreadable = null;
+                    try { decode(raw); } catch { unreadable = raw; }
                     baseline = candidate.data.base;
                     for (const n of names) form.elements[n].value = candidate.data.values[n];
                     dirty = true;
@@ -93,10 +97,13 @@ async function initStudyNotes() {
         document.getElementById('study-focus-read').href = continueReading.href;
         continueReading.textContent = canResume ? '继续阅读 ↗' : '打开书架 ↗';
     }
-    function read(date) {
-        const raw = JSON.parse(localStorage.getItem(prefix + date)) ?? {};
-        return Object.fromEntries(names.map(name => [name, typeof raw[name] === 'string' ? raw[name].slice(0, limits[name]) : '']));
+    function decode(raw) {
+        const value = raw === null ? {} : JSON.parse(raw);
+        if (!value || typeof value !== 'object' || Array.isArray(value) ||
+            names.some(name => name in value && typeof value[name] !== 'string')) throw Error('Invalid study record');
+        return Object.fromEntries(names.map(name => [name, (value[name] || '').slice(0, limits[name])]));
     }
+    function read(date) { return decode(localStorage.getItem(prefix + date)); }
     function fill(record) {
         for (const name of names) form.elements[name].value = record[name];
         baseline = record;
@@ -135,21 +142,36 @@ async function initStudyNotes() {
         historyDay.value = dates.includes(selected) ? selected : dates[0];
         history.hidden = false;
         showHistory();
-        const next = read(dates[0]).next;
-        if (next) {
-            previousNext.textContent = `${dates[0]} 留下的下一步\n${next}`;
-            previousNext.hidden = false;
+        for (const date of dates) {
+            let next;
+            try { next = read(date).next; } catch { continue; }
+            if (next) {
+                previousNext.textContent = `${date} 留下的下一步\n${next}`;
+                previousNext.hidden = false;
+            }
+            break;
         }
     }
     function load() {
+        unreadable = null;
         try {
-            fill(read(day));
-            refreshHistory();
-            findDraft();
-            status.textContent = `${day} · 记录仅在此浏览器保存`;
+            const raw = localStorage.getItem(prefix + day);
+            try {
+                fill(decode(raw));
+                status.textContent = `${day} · 记录仅在此浏览器保存`;
+            } catch {
+                unreadable = raw;
+                fill(decode(null));
+                status.textContent = '当天记录无法读取。重新填写并保存时会先在本机保留原始内容。';
+            }
         } catch {
-            status.textContent = '暂时无法读取本机记录。';
+            fill(decode(null));
+            baseline = null;
+            status.textContent = '暂时无法读取本机记录。请检查浏览器存储权限。';
         }
+        // A damaged history item must not prevent recovery of an unrelated draft.
+        try { refreshHistory(); } catch { history.hidden = previousNext.hidden = true; }
+        try { findDraft(); } catch { draftBox.hidden = true; }
     }
     function syncStudyDay() {
         const today = dayAt(Date.now());
@@ -193,14 +215,17 @@ async function initStudyNotes() {
     });
     form.addEventListener('submit', async event => {
         event.preventDefault();
-        if (fields.disabled || busy || !baseline) return;
+        if (fields.disabled || busy) return;
         syncStudyDay();
         busy = true;
         const key = prefix + day;
         let savedDay = '';
         function save() {
             if (fields.disabled) return;
-            const latest = read(day);
+            const raw = localStorage.getItem(key);
+            const recovering = raw !== null && raw === unreadable;
+            const latest = recovering ? decode(null) : decode(raw);
+            if (!baseline) baseline = decode(null);
             const changes = names.filter(name => form.elements[name].value.trim() !== baseline[name]);
             const collisions = changes.filter(name => latest[name] !== baseline[name] &&
                 latest[name] !== form.elements[name].value.trim());
@@ -213,12 +238,26 @@ async function initStudyNotes() {
                 return;
             }
             for (const name of changes) latest[name] = form.elements[name].value.trim().slice(0, limits[name]);
+            if (recovering) {
+                if (!changes.length) {
+                    status.textContent = '没有新内容，未改动无法读取的原记录。';
+                    return;
+                }
+                // Never overwrite the only copy. Keep the recovery record out of normal history.
+                const backupKey = 'lanmao_study_recovery_v1_' + userId + ':' + day + ':' + activeDraft.slice(draftPrefix.length);
+                localStorage.setItem(backupKey, raw);
+            }
             localStorage.setItem(key, JSON.stringify(latest));
-            localStorage.removeItem(activeDraft);
+            unreadable = null;
             fill(latest);
-            findDraft();
             savedDay = day;
-            status.textContent = `已保存 ${day} 的学习记录。`;
+            status.textContent = recovering ? '已保存新记录，原始内容已单独保留在本机。' : `已保存 ${day} 的学习记录。`;
+            try {
+                localStorage.removeItem(activeDraft);
+                findDraft();
+            } catch {
+                status.textContent += ' 草稿暂未清理。';
+            }
         }
         try {
             if (navigator.locks) await navigator.locks.request(key, save);
@@ -237,6 +276,8 @@ async function initStudyNotes() {
     });
     window.addEventListener('storage', event => {
         if (event.key === readerProgress || event.key === null) updateReadingLink();
+        if (dirty || busy || fields.disabled) return;
+        if (event.key === null || event.key?.startsWith(prefix)) load();
     });
 
     client.auth.onAuthStateChange((event, session) => {
@@ -244,7 +285,7 @@ async function initStudyNotes() {
             fields.disabled = true;
             clearHelper();
             draftBox.hidden = true;
-            candidate = null;
+            candidate = baseline = unreadable = null;
             updateReadingLink();
             form.reset();
             previousNext.hidden = conflict.hidden = history.hidden = useSaved.hidden = true;

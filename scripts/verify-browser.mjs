@@ -705,6 +705,150 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
         assert.equal(await area.locator('.mix-track input').last().inputValue(), '23');
     });
 
+    await scenario('pause and resume across panes when clock storage is full', 390, async (page, open, go) => {
+        await open('/');
+        await page.waitForFunction(() => window.__lanmaoFocusHost);
+        await page.evaluate(() => {
+            const set = Storage.prototype.setItem;
+            window.allowClockWrites = () => { Storage.prototype.setItem = set; };
+            Storage.prototype.setItem = function (key, value) {
+                if (key.startsWith('lanmao_focus_v3_')) throw new DOMException('Full', 'QuotaExceededError');
+                return set.call(this, key, value);
+            };
+        });
+        await page.locator('#focus-main-start').click();
+        await page.waitForFunction(() => window.__lanmaoFocusHost.getSnapshot().unsaved);
+        assert.equal(await page.locator('.home-primary-action').getAttribute('href'), '/study/#focus');
+        await go('/study/#focus');
+        const area = page.frameLocator('iframe[data-shell-pane="study"]');
+        await area.locator('#focus-main-start').click();
+        await page.waitForFunction(() => !window.__lanmaoFocusHost.getSnapshot().state.isRunning);
+        assert.match(await area.locator('#focus-storage-status').textContent(), /暂时无法保存/);
+        await page.evaluate(() => window.allowClockWrites());
+        await area.locator('#focus-main-start').click();
+        await page.waitForFunction(() => {
+            const {state, key, unsaved} = window.__lanmaoFocusHost.getSnapshot();
+            return !unsaved && state.isRunning && JSON.parse(localStorage.getItem(key)).endTime === state.endTime;
+        });
+        const end = await page.evaluate(() => window.__lanmaoFocusHost.getSnapshot().state.endTime);
+        await page.reload();
+        await page.waitForFunction(() => window.__lanmaoFocusHost);
+        assert.equal(await page.evaluate(() => window.__lanmaoFocusHost.getSnapshot().state.endTime), end);
+    });
+
+    await scenario('resume paused focus despite bad book history', 320, async (page, open, go) => {
+        await page.addInitScript(() => {
+            const uid = '00000000-0000-4000-8000-000000000001';
+            localStorage.setItem('lanmao_focus_v3_' + uid, JSON.stringify({mode:'focus', isRunning:false, remainingSeconds:750}));
+            localStorage.setItem('lanmao_reader_progress_v1:account:' + uid, '{broken');
+        });
+        await open('/');
+        await page.waitForFunction(() => window.__lanmaoFocusHost);
+        const cta = page.locator('.home-primary-action');
+        assert.equal(await cta.getAttribute('href'), '/study/#focus');
+        assert.match(await cta.textContent(), /继续专注/);
+        await go('/study/');
+        const pane = page.frameLocator('iframe[data-shell-pane="study"]');
+        await pane.locator('#study-fields:enabled').waitFor({state:'attached'});
+        assert.equal(await pane.locator('#study-actions').getAttribute('data-primary'), 'clock');
+        assert.equal(await pane.locator('#focus-main-timer').textContent(), '12:30');
+    });
+
+    await scenario('recover draft, export original damaged note and reimport intact notes', 390, async (page, open) => {
+        const user = '00000000-0000-4000-8000-000000000001';
+        const prefix = 'lanmao_study_notes_v1_' + user + '_';
+        await open('/study/');
+        await page.waitForFunction(() => !document.querySelector('#study-fields').disabled);
+        await page.evaluate(({user,prefix}) => {
+            const base = {goal:'',review:'',next:''};
+            localStorage.setItem(prefix + '2020-01-01', '{broken');
+            localStorage.setItem('lanmao_study_draft_v1_' + user + ':' + crypto.randomUUID(),
+                JSON.stringify({day:'2020-01-02',base,values:{...base,goal:'保留的复习计划'},time:1}));
+        }, {user,prefix});
+        await page.reload();
+        await page.waitForFunction(() => !document.querySelector('#study-draft').hidden);
+        await page.locator('#study-restore').click();
+        assert.equal(await page.locator('#study-goal').inputValue(), '保留的复习计划');
+        await page.locator('#study-form').evaluate(form => form.requestSubmit());
+        await page.waitForFunction(key => Boolean(localStorage.getItem(key)), prefix + '2020-01-02');
+        await open('/reader.html');
+        await page.waitForFunction(() => document.body.hasAttribute('data-reader-ready') && window.fixture.stores.includes('books_meta'));
+        const [file] = await Promise.all([
+            page.waitForEvent('download'),
+            page.locator('#shelf-btn-export-backup').evaluate(el => el.click()),
+        ]);
+        const chunks = [];
+        for await (const chunk of await file.createReadStream()) chunks.push(chunk);
+        const buffer = Buffer.concat(chunks);
+        const data = JSON.parse(buffer.toString('utf8'));
+        assert.equal(data.learning.find(row => row.type === 'note').value.goal, '保留的复习计划');
+        assert.deepEqual(data.learningRecovery, [{type:'note',id:'2020-01-01',raw:'{broken'}]);
+        await page.evaluate(prefix => {
+            localStorage.removeItem(prefix + '2020-01-01');
+            localStorage.removeItem(prefix + '2020-01-02');
+        },prefix);
+        let confirmation;
+        page.once('dialog', async dialog => { confirmation = dialog.message(); await dialog.accept(); });
+        await page.setInputFiles('#shelf-backup-file-input', {name:'restore.json',mimeType:'application/json',buffer});
+        await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.goal === '保留的复习计划', prefix + '2020-01-02');
+        assert.match(confirmation, /1 项异常学习记录/);
+        assert.equal(await page.evaluate(key => localStorage.getItem(key),prefix + '2020-01-01'), null);
+    });
+
+    await scenario('mail controls survive back navigation and ignore stale addresses', 360, async page => {
+        await page.route('**/lib/vendor/supabase-js-2.39.0.mjs*', route => route.fulfill({
+            contentType:'application/javascript',
+            body:`export function createClient(){
+                window.mailCount=0;
+                return {auth:{
+                    getSession:async()=>({data:{session:location.search==='?case=valid' ? {user:{id:'fixture'}} : null}}),
+                    onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}}),
+                    resetPasswordForEmail:async()=>{window.mailCount++;return {}},
+                    signUp:async()=>({data:{session:null}}),
+                    resend:async()=>{window.mailCount++;return {}}
+                }};
+            }`,
+        }));
+        await page.goto(origin+'/login.html');
+        await page.waitForFunction(() => window.mailCount === 0);
+        await page.locator('#go-forgot').click();
+        await page.locator('#forgot-email').fill('demo@example.invalid');
+        await page.locator('#forgot-button').click();
+        await page.waitForFunction(() => window.mailCount === 1 && document.querySelector('#forgot-button').textContent.includes('秒'));
+        const keys = await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('lanmao_auth_forgot_cooldown_')));
+        assert.equal(keys.length, 1);
+        assert.match(keys[0], /^lanmao_auth_forgot_cooldown_v2_[a-f0-9]{64}$/);
+        await page.evaluate(() => {
+            window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted:true}));
+            const now = Date.now;
+            Date.now = () => now()+64000;
+            window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}));
+        });
+        await page.waitForFunction(() => !document.querySelector('#forgot-button').disabled);
+        assert.equal(await page.evaluate(key => localStorage.getItem(key), keys[0]), null);
+        await page.locator('#forgot-back').click();
+        await page.locator('#go-register').click();
+        await page.evaluate(() => {
+            const form = document.getElementById('register-form');
+            document.querySelector('#register-email').value = 'first@example.invalid';
+            const simulated = crypto.randomUUID().replaceAll('-','').slice(0,12)+'A0';
+            for (const el of form.querySelectorAll('[data-password-field]')) el.value = simulated;
+            form.requestSubmit();
+        });
+        await page.locator('#resend-confirm').waitFor({state:'visible'});
+        await page.locator('#register-email').fill('second@example.invalid');
+        assert.equal(await page.locator('#resend-confirm').isVisible(), false);
+        await page.locator('#resend-confirm').evaluate(el => el.click());
+        assert.equal(await page.evaluate(() => window.mailCount), 1);
+        await page.goto(origin+'/login.html?case=reset#type=recovery');
+        await page.locator('#forgot-panel').waitFor({state:'visible'});
+        assert.match(await page.locator('#forgot-status').textContent(), /过期/);
+        assert.equal(await page.locator('#recovery-panel').isVisible(), false);
+        await page.goto(origin+'/login.html?case=valid#type=recovery');
+        await page.locator('#recovery-panel').waitFor({state:'visible'});
+        assert.equal(await page.evaluate(() => window.mailCount), 0);
+    });
+
     await scenario('one shared clock and one session on home', 390, async (page, open, go) => {
         await open('/');
         await page.waitForFunction(() => window.__lanmaoFocusHost);

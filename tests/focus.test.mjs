@@ -321,3 +321,60 @@ test('番茄钟按需启动单一定时器：空闲不空转，同源子框架�
  for (const fn of childWinListeners.get('lanmao-pane-visibility') || []) fn({ detail: { active: true } });
  assert.notEqual(childTimerEls['pomodoro-timer'].textContent, 'stale', '恢复可见后立即同步最新倒计时');
 });
+
+test('完整计划结束后可直接开始普通番茄钟或重置，保留复习窗口和统计',()=>{
+    const plan={topic:'复习',mode:'review',minutes:5};
+    let s=changeFocus(freshFocus(now),{type:'start-plan',plan},now).state;
+    while(s.plan.index<s.plan.steps.length-1) s=changeFocus(s,'next',s.endTime).state;
+    const end=s.endTime;
+    const done=changeFocus(s,'tick',end).state;
+    const resumed=readFocus(JSON.stringify(done),end);
+    for(const action of ['toggle','next','reset']){
+        const result=changeFocus(resumed,action,end+1000).state;
+        assert.equal(result.remainingSeconds,MODES.focus);
+        assert.equal(result.plan,undefined);
+        assert.equal(result.isRunning,action!=='reset');
+        assert.equal(result.completedCount,1);
+        assert.equal(result.totalMinutes,5);
+        assert.equal(result.reviewWindow.end,end);
+    }
+    const partial={...done,reviewWindow:undefined};
+    assert.ok(readFocus(JSON.stringify(partial),end).reviewWindow);
+});
+
+test('专注中途出现只读存储，保留暂停进度，写入恢复后不覆盖其他标签页的新计时',async()=>{
+    const storage=new Map(), listeners={};
+    const key='lanmao_focus_v3_test';
+    let clock=now, failRead=false, failWrite=false;
+    const doc={getElementById:()=>null,querySelectorAll:()=>[],addEventListener(){}};
+    const win={dispatchEvent(){},addEventListener(k,f){listeners[k]=f;}};
+    const code=readFileSync(new URL('../focus.js',import.meta.url),'utf8').replace(/^import .*;\s*$/gm,'');
+    vm.runInNewContext(code,{window:win,document:doc,MODES,freshFocus,readFocus,reconcileFocus,changeFocus,CustomEvent:class{},
+        Date:{now:()=>clock},navigator:{},setInterval(){},localStorage:{
+            getItem(k){if(failRead)throw Error('unavailable');return storage.get(k)??null;},
+            setItem(k,v){if(failWrite)throw Error('quota');storage.set(k,v);}},
+        getSupabase:async()=>({auth:{getSession:async()=>({data:{session:{user:{id:'test'}}}}),onAuthStateChange(){}}})});
+    await win.__lanmaoFocusReady;
+    const host=win.__lanmaoFocusHost;
+    failWrite=true;
+    await host.mutate('toggle');
+    clock+=30000;
+    await host.mutate('toggle');
+    assert.equal(host.getSnapshot().state.remainingSeconds,1470);
+    assert.equal(host.getSnapshot().state.isRunning,false);
+    assert.equal(host.getSnapshot().unsaved,true);
+    failRead=true;failWrite=false;
+    await host.mutate('toggle');
+    assert.equal(JSON.parse(storage.get(key)).isRunning,false);
+    failRead=false;
+    clock+=30000;
+    await host.mutate('toggle');
+    assert.equal(JSON.parse(storage.get(key)).remainingSeconds,1440);
+    assert.equal(host.getSnapshot().unsaved,false);
+    failWrite=true;
+    await host.mutate('toggle');
+    storage.set(key,JSON.stringify({...freshFocus(clock),remainingSeconds:600}));
+    listeners.storage({key});
+    assert.equal(host.getSnapshot().state.remainingSeconds,600);
+    assert.equal(host.getSnapshot().unsaved,false);
+});

@@ -20,133 +20,116 @@ let pendingConfirmEmail = "";
 const STORAGE_PREFIX_FORGOT_COOLDOWN = 'lanmao_auth_forgot_cooldown_';
 const STORAGE_KEY_RESEND_COOLDOWN = 'lanmao_auth_resend_cooldown';
 
-let forgotCooldownTimer = null;
-let resendCooldownTimer = null;
+const mailCooldownMs = 60000;
+const deadlines = new Map();
 let forgotBusy = false;
 let resendBusy = false;
+let suspended = false;
+let forgotRefresh = 0;
 
 function setButtonText(btn, text) {
     if (!btn) return;
-    const span = btn.querySelector ? btn.querySelector('span') : null;
+    const span = btn.querySelector?.('span');
     if (span) span.textContent = text;
     else btn.textContent = text;
 }
 
-function stopForgotCooldown(resetText = true) {
-    if (forgotCooldownTimer) {
-        clearInterval(forgotCooldownTimer);
-        forgotCooldownTimer = null;
-    }
-    const btn = $("forgot-button");
-    if (btn && resetText) {
-        setButtonText(btn, '发送重置邮件');
-        if (!forgotBusy) btn.disabled = false;
+function forgotEmail() { return $("forgot-email").value.trim().toLowerCase(); }
+function registerEmail() { return $("register-email").value.trim().toLowerCase(); }
+
+// Retain only a short-lived deadline in storage. Without Web Crypto use memory
+// only. The digest avoids putting a readable email in the storage key.
+async function forgotKey(email) {
+    if (!email) return STORAGE_PREFIX_FORGOT_COOLDOWN + 'global';
+    try {
+        const data = new TextEncoder().encode('lanmao-forgot:' + email);
+        const digest = await globalThis.crypto.subtle.digest('SHA-256', data);
+        const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+        return STORAGE_PREFIX_FORGOT_COOLDOWN + 'v2_' + hex;
+    } catch {
+        return 'memory:' + email;
     }
 }
 
-function startForgotCooldown(remainingSec, totalExpireMs, email) {
-    stopForgotCooldown(false);
-    const expireMs = totalExpireMs || (Date.now() + remainingSec * 1000);
-    const storageKey = STORAGE_PREFIX_FORGOT_COOLDOWN + (email ? encodeURIComponent(email) : 'global');
-    try {
-        if (typeof localStorage !== 'undefined') localStorage.setItem(storageKey, String(expireMs));
-    } catch {}
-    const btn = $("forgot-button");
-    function tick() {
-        const now = Date.now();
-        const left = Math.max(0, Math.ceil((expireMs - now) / 1000));
-        if (left <= 0) {
-            try {
-                if (typeof localStorage !== 'undefined') localStorage.removeItem(storageKey);
-            } catch {}
-            stopForgotCooldown(true);
-        } else {
-            if (btn) {
-                setButtonText(btn, left + ' 秒后可重新发送');
-                btn.disabled = true;
-            }
+function rememberDeadline(key, expires) {
+    deadlines.set(key, expires);
+    if (key.startsWith('memory:')) return;
+    try { localStorage.setItem(key, String(expires)); } catch {}
+}
+
+function readDeadline(key) {
+    const now = Date.now();
+    const valid = value => value > now && value <= now + mailCooldownMs;
+    let expiry = deadlines.get(key) || 0;
+    if (!valid(expiry)) { deadlines.delete(key); expiry = 0; }
+    if (!key.startsWith('memory:')) {
+        try {
+            const raw = localStorage.getItem(key);
+            if (valid(Number(raw))) expiry = Math.max(expiry, Number(raw));
+            else if (raw !== null && localStorage.getItem(key) === raw) localStorage.removeItem(key);
+        } catch {}
+    }
+    return expiry;
+}
+
+function forgotDeadline(email, key) {
+    const legacy = STORAGE_PREFIX_FORGOT_COOLDOWN + (email ? encodeURIComponent(email) : 'global');
+    const saved = readDeadline(key);
+    const previous = email ? readDeadline(legacy) : 0;
+    if (previous) {
+        rememberDeadline(key, Math.max(saved, previous));
+        try { localStorage.removeItem(legacy); } catch {}
+    }
+    return Math.max(saved, previous, readDeadline(STORAGE_PREFIX_FORGOT_COOLDOWN + 'global'));
+}
+
+function createCooldown(buttonId, label, busy) {
+    let timer = null;
+    function stop(reset = true) {
+        if (timer !== null) clearInterval(timer);
+        timer = null;
+        if (reset && !busy()) {
+            const button = $(buttonId);
+            setButtonText(button, label);
+            button.disabled = false;
         }
     }
-    tick();
-    forgotCooldownTimer = setInterval(tick, 1000);
-}
-
-function restoreForgotCooldown() {
-    const inputEmail = $("forgot-email")?.value?.trim()?.toLowerCase() || '';
-    const storageKey = STORAGE_PREFIX_FORGOT_COOLDOWN + (inputEmail ? encodeURIComponent(inputEmail) : 'global');
-    try {
-        if (typeof localStorage === 'undefined') return;
-        const saved = localStorage.getItem(storageKey) || localStorage.getItem(STORAGE_PREFIX_FORGOT_COOLDOWN + 'global');
-        if (saved) {
-            const expireMs = Number(saved);
-            const left = Math.max(0, Math.ceil((expireMs - Date.now()) / 1000));
-            if (left > 0 && left <= 60) {
-                startForgotCooldown(left, expireMs, inputEmail);
-            } else {
-                localStorage.removeItem(storageKey);
-                stopForgotCooldown(true);
+    function show(key, expires) {
+        stop(false);
+        if (suspended) return;
+        if (expires <= Date.now()) { stop(); return; }
+        const button = $(buttonId);
+        function tick() {
+            const seconds = Math.ceil((expires - Date.now()) / 1000);
+            if (seconds <= 0 || seconds > 60) {
+                readDeadline(key);
+                stop();
+                return;
             }
-        } else {
-            stopForgotCooldown(true);
+            setButtonText(button, seconds + ' 秒后可重新发送');
+            button.disabled = true;
         }
-    } catch {}
+        timer = setInterval(tick, 1000);
+        tick();
+    }
+    return {stop, show};
 }
 
-function stopResendCooldown(resetText = true) {
-    if (resendCooldownTimer) {
-        clearInterval(resendCooldownTimer);
-        resendCooldownTimer = null;
-    }
-    const btn = $("resend-confirm");
-    if (btn && resetText) {
-        setButtonText(btn, '重新发送确认邮件');
-        if (!resendBusy) btn.disabled = false;
-    }
-}
+const forgotClock = createCooldown('forgot-button', '发送重置邮件', () => forgotBusy);
+const resendClock = createCooldown('resend-confirm', '重新发送确认邮件', () => resendBusy);
+const stopForgotCooldown = forgotClock.stop;
+const stopResendCooldown = resendClock.stop;
 
-function startResendCooldown(remainingSec, totalExpireMs) {
-    stopResendCooldown(false);
-    const expireMs = totalExpireMs || (Date.now() + remainingSec * 1000);
-    try {
-        if (typeof localStorage !== 'undefined') localStorage.setItem(STORAGE_KEY_RESEND_COOLDOWN, String(expireMs));
-    } catch {}
-    const btn = $("resend-confirm");
-    function tick() {
-        const now = Date.now();
-        const left = Math.max(0, Math.ceil((expireMs - now) / 1000));
-        if (left <= 0) {
-            try {
-                if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEY_RESEND_COOLDOWN);
-            } catch {}
-            stopResendCooldown(true);
-        } else {
-            if (btn) {
-                setButtonText(btn, left + ' 秒后可重新发送');
-                btn.disabled = true;
-            }
-        }
-    }
-    tick();
-    resendCooldownTimer = setInterval(tick, 1000);
+async function restoreForgotCooldown() {
+    const generation = ++forgotRefresh;
+    const email = forgotEmail();
+    const key = await forgotKey(email);
+    if (generation !== forgotRefresh || email !== forgotEmail() || suspended || forgotBusy) return;
+    forgotClock.show(key, forgotDeadline(email, key));
 }
 
 function restoreResendCooldown() {
-    try {
-        if (typeof localStorage === 'undefined') return;
-        const saved = localStorage.getItem(STORAGE_KEY_RESEND_COOLDOWN);
-        if (saved) {
-            const expireMs = Number(saved);
-            const left = Math.max(0, Math.ceil((expireMs - Date.now()) / 1000));
-            if (left > 0 && left <= 60) {
-                startResendCooldown(left, expireMs);
-            } else {
-                localStorage.removeItem(STORAGE_KEY_RESEND_COOLDOWN);
-                stopResendCooldown(true);
-            }
-        } else {
-            stopResendCooldown(true);
-        }
-    } catch {}
+    if (!resendBusy) resendClock.show(STORAGE_KEY_RESEND_COOLDOWN, readDeadline(STORAGE_KEY_RESEND_COOLDOWN));
 }
 
 function showOnly(name) {
@@ -309,6 +292,7 @@ $("register-form").addEventListener("submit", async (event) => {
             return;
         }
         // 没直接给登录态：一般是开了邮箱确认，等用户点邮件里的链接。
+        if (registerEmail() !== email.toLowerCase()) return;
         pendingConfirmEmail = email;
         $("resend-confirm").hidden = false;
         $("register-status").textContent =
@@ -325,66 +309,67 @@ $("register-form").addEventListener("submit", async (event) => {
     }
 });
 
+$("register-email").addEventListener("input", () => {
+    if (pendingConfirmEmail && registerEmail() !== pendingConfirmEmail.toLowerCase()) {
+        pendingConfirmEmail = "";
+        $("resend-confirm").hidden = true;
+        $("register-status").textContent = "";
+    }
+});
+
 $("resend-confirm").addEventListener("click", async () => {
-    if (!pendingConfirmEmail || resendBusy || resendCooldownTimer) return;
-    const button = $("resend-confirm");
+    const email = pendingConfirmEmail;
+    if (!email || email.toLowerCase() !== registerEmail() || resendBusy) return;
+    if (readDeadline(STORAGE_KEY_RESEND_COOLDOWN)) return restoreResendCooldown();
     resendBusy = true;
+    stopResendCooldown(false);
+    const button = $("resend-confirm");
     button.disabled = true;
     setButtonText(button, '正在重新发送…');
     $("register-status").textContent = "正在重新发送确认邮件…";
     try {
         const { error } = await supabase.auth.resend({
             type: "signup",
-            email: pendingConfirmEmail,
+            email,
             options: { emailRedirectTo: `${window.location.origin}/login.html` }
         });
         if (error) throw error;
-        $("register-status").textContent = "确认邮件已重新发送，请去邮箱里查看。";
-        startResendCooldown(60);
+        rememberDeadline(STORAGE_KEY_RESEND_COOLDOWN, Date.now() + mailCooldownMs);
+        if (email === pendingConfirmEmail) $("register-status").textContent = "确认邮件已重新发送，请去邮箱里查看。";
     } catch (error) {
-        console.warn("认证请求未完成，请查看页面提示。");
-        $("register-status").textContent = authErrorMessage(error);
-        stopResendCooldown(true);
+        if (email === pendingConfirmEmail) $("register-status").textContent = authErrorMessage(error);
     } finally {
         resendBusy = false;
-        if (!resendCooldownTimer) {
-            button.disabled = false;
-            setButtonText(button, '重新发送确认邮件');
-        }
+        restoreResendCooldown();
     }
 });
 
 $("forgot-form").addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (forgotBusy || forgotCooldownTimer) return;
-    const button = $("forgot-button");
-    const email = $("forgot-email").value.trim().toLowerCase();
-    if (!email) return;
-
+    const email = forgotEmail();
+    if (!email || forgotBusy) return;
     forgotBusy = true;
+    stopForgotCooldown(false);
+    const button = $("forgot-button");
     button.disabled = true;
-    setButtonText(button, '正在请求发送…');
-    $("forgot-status").textContent = "";
     try {
+        const key = await forgotKey(email);
+        if (email !== forgotEmail() || forgotDeadline(email, key)) return;
+        setButtonText(button, '正在请求发送…');
+        $("forgot-status").textContent = "";
         const { error } = await supabase.auth.resetPasswordForEmail(
             email,
             { redirectTo: `${window.location.origin}/login.html` }
         );
         if (error) throw error;
-        $("forgot-status").textContent =
+        rememberDeadline(key, Date.now() + mailCooldownMs);
+        if (email === forgotEmail()) $("forgot-status").textContent =
             "如果这个邮箱注册过，重置密码的邮件已经发出，请去邮箱里点链接回来设置新密码。";
-        startForgotCooldown(60, null, email);
     } catch (error) {
-        console.warn("认证请求未完成，请查看页面提示。");
-        $("forgot-status").textContent = authErrorMessage(error);
-        stopForgotCooldown(true);
+        if (email === forgotEmail()) $("forgot-status").textContent = authErrorMessage(error);
     } finally {
-        clearPasswordInputs();
         forgotBusy = false;
-        if (!forgotCooldownTimer) {
-            button.disabled = false;
-            setButtonText(button, '发送重置邮件');
-        }
+        await restoreForgotCooldown();
     }
 });
 
@@ -419,14 +404,27 @@ async function init() {
     initPasswordToggles();
     if (typeof window !== 'undefined') {
         window.addEventListener('pagehide', () => {
+            suspended = true;
+            ++forgotRefresh;
             stopForgotCooldown(false);
             stopResendCooldown(false);
+            clearPasswordInputs();
+        });
+        window.addEventListener('pageshow', event => {
+            if (!event.persisted) return;
+            suspended = false;
+            restoreForgotCooldown();
+            restoreResendCooldown();
+        });
+        window.addEventListener('storage', event => {
+            if (!event.key || event.key.startsWith(STORAGE_PREFIX_FORGOT_COOLDOWN)) restoreForgotCooldown();
+            if (!event.key || event.key === STORAGE_KEY_RESEND_COOLDOWN) restoreResendCooldown();
         });
     }
-    const forgotEmailInput = $("forgot-email");
-    if (forgotEmailInput) {
-        forgotEmailInput.addEventListener("input", restoreForgotCooldown);
-    }
+    $("forgot-email").addEventListener("input", () => {
+        $("forgot-status").textContent = "";
+        restoreForgotCooldown();
+    });
     restoreForgotCooldown();
     restoreResendCooldown();
 
@@ -447,6 +445,12 @@ async function init() {
     try {
         const { data, error } = await supabase.auth.getSession();
         if (error) throw error;
+        if (isRecovery && !data.session) {
+            $("forgot-status").textContent = "重置链接无效或已经过期，请重新申请重置邮件。";
+            showOnly("forgot");
+            $("forgot-email").focus();
+            return;
+        }
         if (isRecovery) {
             showOnly("recovery");
             $("recovery-password").focus();
@@ -455,6 +459,9 @@ async function init() {
         if (data.session) {
             goNext();
             return;
+        }
+        if (new URLSearchParams(window.location.hash.slice(1)).get("error_code") === "otp_expired") {
+            $("login-status").textContent = "邮件链接已过期，请重新申请邮件或返回登录。";
         }
     } catch (error) {
         console.warn("认证请求未完成，请查看页面提示。");

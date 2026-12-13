@@ -1,3 +1,5 @@
+import {hasFocusProgress} from '../lib/focus.mjs?v=20261213e';
+import {pendingFocus} from '../lib/core/focus-store.mjs';
 import {attachCardManager} from './card-manager.mjs?v=20261203a';
 import {cardPrefix,dueCards,dueAfter,openCardEditor,practiceFor,recordPractice} from '../lib/review-cards.mjs?v=20261203a';
 
@@ -45,8 +47,9 @@ export function attachReviews(uid, getContext) {
         manager.render();
         const cards = due();
         let clock;
-        try { clock=JSON.parse(localStorage.getItem('lanmao_focus_v3_'+uid)); } catch {}
-        el('study-actions').dataset.primary = clock?.isRunning || (clock?.plan && !clock.reviewWindow) ? 'clock' : cards.length ? 'review' : 'reader';
+        const key = 'lanmao_focus_v3_'+uid;
+        try { clock=pendingFocus(key) || JSON.parse(localStorage.getItem(key)); } catch {}
+        el('study-actions').dataset.primary = hasFocusProgress(clock) ? 'clock' : cards.length ? 'review' : 'reader';
         entry.hidden = !cards.length;
         entry.textContent = '复习今天的 ' + cards.length + ' 个问题';
         if (current) {

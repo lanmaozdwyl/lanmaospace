@@ -1,4 +1,5 @@
-import {attachReviews} from './reviews.mjs?v=20261203a';
+import {pendingFocus} from '../lib/core/focus-store.mjs';
+import {attachReviews} from './reviews.mjs?v=20261213e';
 import {studyPlan} from '../lib/study-plan.mjs';
 import {readerAccountKey} from '../lib/reader-account.mjs';
 export {planStudy} from '../lib/study-plan.mjs';
@@ -14,6 +15,10 @@ export function attachStudyHelper(goal, uid) {
     const marksKey = readerAccountKey('lanmao_reader_highlights_v1', uid);
     let draft, marks = [], previousList = '';
     function read(key) {
+        if (key === clockKey) {
+            const pending = pendingFocus(key);
+            if (pending) return pending;
+        }
         try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
     }
     function selectQuote() {
