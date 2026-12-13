@@ -407,3 +407,24 @@ test('Android v1.3 原生底栏、多 WebView 保活与本地优先资源解析�
     const mobileNavJs = read('mobile-nav.js');
     assert.ok(mobileNavJs.includes('LanmaoAndroidApp\\/') && mobileNavJs.includes('lanmao-native-tabs'), 'mobile-nav.js 必须识别原生 App UA');
 });
+
+test('Android v1.3 支持远端版本更新检测、系统更新通知推送与更多菜单手动检查入口', () => {
+    const updater = read('android/app/src/main/java/space/lanmao/app/AppUpdateChecker.java');
+    assert.ok(updater.includes('compareVersion'), '必须提供语义化版本号对比逻辑');
+    assert.ok(updater.includes('LIVE_VERSION_URL') && updater.includes('https://lanmaospace-app.pages.dev/config/version.json'), '必须检测线上 version.json');
+    assert.ok(updater.includes('GITHUB_LATEST_RELEASE_URL') && updater.includes('releases/latest'), '必须检测 GitHub 最新 Release');
+    assert.ok(updater.includes('CHANNEL_UPDATE') && updater.includes('NotificationChannel'), '必须创建应用更新系统通知渠道');
+    assert.ok(updater.includes('checkForUpdates'), '必须提供 checkForUpdates 检查入口');
+    assert.ok(updater.includes('showUpdateDialog'), '必须提供应用内更新提示弹窗');
+    assert.ok(updater.includes('postUpdateNotification'), '必须提供系统通知栏更新推送');
+    assert.ok(updater.includes('ACTION_VIEW') && updater.includes('DEFAULT_APK_DOWNLOAD_URL'), '必须支持一键跳转下载最新签名 APK');
+    assert.match(updater, /checkForUpdates[\s\S]*catch\s*\(Throwable/, 'checkForUpdates 必须捕获 Throwable 兜底');
+    assert.match(updater, /postUpdateNotification[\s\S]*catch\s*\(Throwable/, 'postUpdateNotification 必须捕获 Throwable 兜底');
+
+    const mainActivity = read('android/app/src/main/java/space/lanmao/app/MainActivity.java');
+    assert.ok(mainActivity.includes('检查版本更新'), '更多菜单必须提供“检查版本更新”入口');
+    assert.ok(mainActivity.includes('AppUpdateChecker.checkForUpdates(this,false)'), 'MainActivity 启动与恢复时应触发节流自动更新检测');
+    assert.ok(mainActivity.includes('AppUpdateChecker.checkForUpdates(this,true)'), '点击“检查版本更新”应触发立即检测');
+    assert.ok(mainActivity.includes('AppUpdateChecker.dismissDialog()'), 'onDestroy 必须安全关闭更新弹窗避免窗口泄漏');
+});
+

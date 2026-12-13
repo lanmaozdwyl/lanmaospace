@@ -20,6 +20,10 @@
 5. **动态深浅色系统栏与返回键层级**：
    - `native-bridge.js` 监听 `data-theme`、`data-reader-theme` 与系统 `prefers-color-scheme`，实时把实际页面背景色与深浅模式回传 `MainActivity` 调整状态栏、导航栏与原生底栏色彩及图标亮度。
    - 系统返回键按顺序关闭：原生“更多”弹窗 -> 网页弹窗 `dialog` -> 专注禅定模式 -> 悬浮番茄钟 -> 阅读抽屉 -> 阅读正文返回书架 -> 当前标签历史后退 -> 返回首页标签 / 退出应用。
+6. **版本更新检测与推送提醒（`AppUpdateChecker`）**：
+   - 由于 v1.3 采用 Local-First 本地优先内置网页与音频运行时，`MainActivity` 在启动与回到前台时会在后台静默轮询 `https://lanmaospace-app.pages.dev/config/version.json` 与 GitHub 最新 Release（自动检测间隔至少 30 分钟；若已忽略当前版本则不再自动弹窗，低于 `androidMinVersion` 时强制提示升级）。
+   - 检测到新版签名 APK 或线上资源版本更新时，在系统通知栏推送更新提醒通知（`lanmao_app_update` 渠道，同一版本不重复打扰），并弹出应用内更新提示弹窗支持一键跳转下载覆盖安装。
+   - 原生“更多”菜单提供「检查版本更新」手动入口，展示当前安装版本号并立即检查最新版本状态。
 
 ## 本地打包前置命令
 ```powershell

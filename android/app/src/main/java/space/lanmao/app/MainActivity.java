@@ -84,6 +84,8 @@ public class MainActivity extends Activity {
  private static volatile boolean crashHandlerInstalled=false;
 
  public static boolean isForeground(){return foreground;}
+ boolean isCurrentDark(){return currentDark;}
+ private String getAppVersionName(){return AppUpdateChecker.getInstalledVersionName(this);}
 
  private static final class Api30 {
   static boolean setLightBars(Window window,boolean dark){
@@ -784,6 +786,10 @@ public class MainActivity extends Activity {
     WebView current=activeWebView();
     if(current!=null)current.reload();
    });
+   addMoreRow(list,"检查版本更新","当前版本 v"+getAppVersionName()+" · 点击检测并下载最新安装包",titleColor,mutedColor,dividerColor,rippleColor,true,()->{
+    dialog.dismiss();
+    AppUpdateChecker.checkForUpdates(this,true);
+   });
    addMoreRow(list,"退出当前登录",null,dangerColor,mutedColor,dividerColor,rippleColor,false,()->{
     dialog.dismiss();
     WebView current=activeWebView();
@@ -871,6 +877,7 @@ public class MainActivity extends Activity {
   registerPauseReceiver();
   selectTab(TAB_HOME);
   showLastCrashIfAny();
+  AppUpdateChecker.checkForUpdates(this,false);
  }
 
  private void injectAssetScript(WebView view,String assetName,String errorNotice){
@@ -1052,6 +1059,7 @@ public class MainActivity extends Activity {
     current.evaluateJavascript("window.LanmaoNativeBridge&&window.LanmaoNativeBridge.syncTheme()",null);
    }
   }catch(Throwable ignored){}
+  AppUpdateChecker.checkForUpdates(this,false);
  }
 
  @Override protected void onPause(){
@@ -1158,6 +1166,7 @@ public class MainActivity extends Activity {
 
  @Override protected void onDestroy(){
   foreground=false;
+  AppUpdateChecker.dismissDialog();
   if(moreDialog!=null&&moreDialog.isShowing()){
    try{moreDialog.dismiss();}catch(Throwable ignored){}
   }
