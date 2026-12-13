@@ -1,10 +1,12 @@
 import {connectAmbientSession} from './lib/ambient-session.mjs';
-import {attachMixer} from './lib/ambient-mixer.mjs?v=20261213f';
+import {attachMixer} from './lib/ambient-mixer.mjs?v=20261213h';
 import {sceneNames} from './lib/ambient-scenes.mjs?v=20261209c';
 import {createAmbientCloudStore, formatBytes} from './lib/ambient-cloud.mjs?v=20261212f';
 import {attachAmbientCloudPanel} from './lib/ambient-cloud-ui.mjs?v=20261212f';
-import {AMBIENT_SOUNDS, AmbientPlayer, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume, sleepFadeFactor} from './lib/ambient.mjs?v=20261213e';
+import {AMBIENT_SOUNDS, AmbientPlayer, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume, sleepFadeFactor} from './lib/ambient.mjs?v=20261213h';
 import {recommendSoundscape} from './lib/ambient-recommend.mjs?v=20261213f';
+import {attachAmbientVisual} from './lib/ambient-visual.mjs?v=20261213h';
+import {formatPanLabel, formatDepthLabel} from './lib/ambient-spatial.mjs?v=20261213h';
 
 const play = document.getElementById('ambient-master-play');
 if (play) {
@@ -12,6 +14,7 @@ if (play) {
     const cards = [...document.querySelectorAll('.ambient-sound-card')];
     const timers = [...document.querySelectorAll('.ambient-timer-pill')];
     const mixEl = byId('ambient-mix');
+    const visualCtrl = typeof attachAmbientVisual === 'function' ? attachAmbientVisual(mixEl?.querySelector?.('[data-visual-canvas]')) : null;
     const SCENE_NAMES = typeof sceneNames !== 'undefined' ? sceneNames : {};
     const SCENE_KEYS = Object.keys(SCENE_NAMES);
     const STORAGE_KEY_AMBIENT_SYNC = 'lanmao_ambient_sync_v1';
@@ -198,8 +201,25 @@ if (play) {
             const landscapeSub = mixEl.querySelector('[data-landscape-sub]');
             const recommendNoteEl = mixEl.querySelector('[data-recommend-note]');
             const recommendBtns = [...(mixEl.querySelectorAll?.('[data-recommend]') || [])];
+            const spatialEl = mixEl.querySelector('[data-spatial]');
+            const visualEl = mixEl.querySelector('[data-visual]');
+            const spatialPanel = mixEl.querySelector('[data-spatial-panel]');
+            const spatialResetBtn = mixEl.querySelector('[data-spatial-reset]');
+            const spatialRows = [...(mixEl.querySelectorAll?.('[data-spatial-track]') || [])].map(row => ({
+                pan: row.querySelector('[data-pan]'),
+                panLabel: row.querySelector('[data-pan-label]'),
+                depth: row.querySelector('[data-depth]'),
+                depthLabel: row.querySelector('[data-depth-label]'),
+            }));
             arcEl?.addEventListener('change', () => parentHost.setMixOptions?.({focusArc: arcEl.checked}));
             weatherEl?.addEventListener('change', () => parentHost.setMixOptions?.({weather: weatherEl.checked}));
+            spatialEl?.addEventListener('change', () => parentHost.setMixOptions?.({spatial: spatialEl.checked}));
+            visualEl?.addEventListener('change', () => parentHost.setMixOptions?.({visual: visualEl.checked}));
+            spatialResetBtn?.addEventListener('click', () => parentHost.resetSpatial?.());
+            spatialRows.forEach((row, index) => {
+                row.pan?.addEventListener('input', () => parentHost.setTrackSpatial?.(index, Number(row.pan.value) / 100, undefined));
+                row.depth?.addEventListener('input', () => parentHost.setTrackSpatial?.(index, undefined, Number(row.depth.value) / 100));
+            });
             weatherFastBtn?.addEventListener('click', () => parentHost.setMixOptions?.({weatherFast: !(latestSnap.mix?.weatherFast)}));
             weatherNextBtn?.addEventListener('click', () => parentHost.advanceWeatherStage?.());
             for (const btn of recommendBtns) {
@@ -255,6 +275,22 @@ if (play) {
                 if (recommendNoteEl) {
                     recommendNoteEl.textContent = mix.recommendNote || '按学习场景与当前时段组合，随时可微调';
                 }
+                const spatialOn = Boolean(mix.spatial);
+                if (spatialEl) spatialEl.checked = spatialOn;
+                if (visualEl) visualEl.checked = mix.visual !== false;
+                if (spatialPanel) spatialPanel.hidden = !spatialOn;
+                if (Array.isArray(mix.spatialTracks)) {
+                    spatialRows.forEach((row, idx) => {
+                        const slot = mix.spatialTracks[idx];
+                        if (!slot) return;
+                        const panPct = Math.round((Number(slot.pan) || 0) * 100);
+                        const depthPct = Math.round((Number(slot.depth) || 0) * 100);
+                        if (row.pan && Number(row.pan.value) !== panPct) row.pan.value = String(panPct);
+                        if (row.panLabel) row.panLabel.textContent = typeof formatPanLabel === 'function' ? formatPanLabel(slot.pan) : `${panPct}%`;
+                        if (row.depth && Number(row.depth.value) !== depthPct) row.depth.value = String(depthPct);
+                        if (row.depthLabel) row.depthLabel.textContent = typeof formatDepthLabel === 'function' ? formatDepthLabel(slot.depth) : `${depthPct}%`;
+                    });
+                }
                 mixEl.dataset.tone = snap.id;
                 if (Array.isArray(mix.tracks)) {
                     const used = new Set([snap.id, ...mix.tracks.map(t => t.id)]);
@@ -307,6 +343,7 @@ if (play) {
             syncTimerPills(snap.timerSeconds || 0);
             if (typeof snap.pomodoroSync === 'boolean') syncAmbientSyncUI(snap.pomodoroSync);
             cloud.syncButtons();
+            visualCtrl?.update?.(snap);
         }
 
         const unsubscribe = parentHost.subscribe(applySnapshot);
@@ -350,6 +387,7 @@ if (play) {
             if (event.code === 'Space' || event.key === ' ') parentHost.unlock?.();
         });
         window.addEventListener('pagehide', () => {
+            visualCtrl?.destroy?.();
             unbind?.();
             unsubscribe?.();
             cloud.destroy?.();
@@ -418,8 +456,9 @@ if (play) {
         }
 
         function emitHostSnapshot() {
-            if (!subscribers.size) return;
             const snap = getSnapshot();
+            visualCtrl?.update?.(snap);
+            if (!subscribers.size) return;
             for (const fn of subscribers) {
                 try { fn(snap); } catch {}
             }
@@ -639,6 +678,7 @@ if (play) {
         window.addEventListener('pagehide', () => {
             clearTimer();
             startedByFocus = false;
+            visualCtrl?.destroy?.();
             publishNativeAmbient(false, '');
             cloudControl?.destroy?.();
             player.dispose();
@@ -797,6 +837,12 @@ if (play) {
             },
             setMixOptions(opts) {
                 mixer?.setOptions?.(opts);
+            },
+            setTrackSpatial(index, pan, depth) {
+                mixer?.setTrackSpatial?.(index, pan, depth);
+            },
+            resetSpatial() {
+                mixer?.resetSpatial?.();
             },
             applyPreset(preset, playAfter = true) {
                 startedByFocus = false;

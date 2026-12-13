@@ -1,13 +1,13 @@
 import {sceneLayers, sceneNames} from './lib/ambient-scenes.mjs?v=20261209c';
-import {ReaderScene} from './lib/reader-scene.mjs?v=20261213e';
-import {attachMixer} from './lib/ambient-mixer.mjs?v=20261213f';
+import {ReaderScene} from './lib/reader-scene.mjs?v=20261213h';
+import {attachMixer} from './lib/ambient-mixer.mjs?v=20261213h';
 import {connectAmbientSession} from './lib/ambient-session.mjs';
 import {installViewport} from './lib/viewport.mjs';
 installViewport();
 import {createAmbientCloudStore, formatBytes} from './lib/ambient-cloud.mjs?v=20261212f';
 import {attachAmbientCloudPanel} from './lib/ambient-cloud-ui.mjs?v=20261212f';
-import {AMBIENT_SOUNDS, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261213e';
-import {getBookSound, saveBookSound, removeBookSound, readBookSoundPrefs, saveBookSoundPrefs} from './lib/book-soundscape.mjs?v=20261213f';
+import {AMBIENT_SOUNDS, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume} from './lib/ambient.mjs?v=20261213h';
+import {getBookSound, saveBookSound, removeBookSound, readBookSoundPrefs, saveBookSoundPrefs} from './lib/book-soundscape.mjs?v=20261213h';
 import {recommendSoundscape} from './lib/ambient-recommend.mjs?v=20261213f';
 const byId = id => document.getElementById(id);
 const trigger = byId('reader-toggle-noise');
@@ -727,6 +727,8 @@ if (panel) {
             },
             setMixTrack(index, id, level) { player.mixer?.setTrack(index, id, level); },
             setMixOptions(opts) { player.mixer?.setOptions(opts); },
+            setTrackSpatial(index, pan, depth) { player.mixer?.setTrackSpatial?.(index, pan, depth); },
+            resetSpatial() { player.mixer?.resetSpatial?.(); },
             advanceWeatherStage() { return player.mixer?.advanceWeatherStage?.() ?? null; },
             applyPreset(preset, playAfter = true) {
                 if (!preset || typeof preset !== 'object') return null;

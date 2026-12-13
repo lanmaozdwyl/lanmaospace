@@ -265,7 +265,7 @@
                 <!-- 声音卡片网格 -->
                 <details class="ambient-mix" id="ambient-mix" open>
                     <summary>调配我的声景<span aria-hidden="true">⌄</span></summary>
-                    <div class="mix-landscape"><span>当前声景</span><strong data-main-title>山间溪流</strong><small class="mix-landscape-sub" data-landscape-sub hidden></small><button type="button" data-mix-play aria-label="播放声景">播放</button></div>
+                    <div class="mix-landscape"><canvas class="mix-visual-canvas" data-visual-canvas aria-hidden="true"></canvas><span>当前声景</span><strong data-main-title>山间溪流</strong><small class="mix-landscape-sub" data-landscape-sub hidden></small><button type="button" data-mix-play aria-label="播放声景">播放</button></div>
                     <div class="mix-recommend" aria-label="智能场景推荐">
                         <div class="mix-recommend-head">
                             <span class="mix-recommend-title">智能场景推荐</span>
@@ -292,8 +292,23 @@
                     <details class="mix-fine"><summary>微调声景</summary>
                     <div class="mix-track"><label>背景声 1<select><option value="">不叠加</option></select></label><label><span>相对音量 <b data-level>55%</b></span><input type="range" min="0" max="100" value="55"></label></div>
                     <div class="mix-track"><label>背景声 2<select><option value="">不叠加</option></select></label><label><span>相对音量 <b data-level>30%</b></span><input type="range" min="0" max="100" value="30"></label></div>
-                    <div class="mix-options"><label><input type="checkbox" data-drift checked><span>自然起伏<small>各层声音缓慢靠近、退远</small></span></label><label><input type="checkbox" data-alpha><span>α 双耳节拍 · 10 Hz<small>戴立体声耳机，在播放中开关对比</small></span></label><label><input type="checkbox" data-focus-arc><span>专注渐变<small data-arc-note>专注时配乐渐远，结束前慢慢回归</small></span></label><label><input type="checkbox" data-weather><span>动态天气<small data-weather-note>雨势、风声与鸟鸣随时间自然演变</small></span></label></div>
+                    <div class="mix-options"><label><input type="checkbox" data-drift checked><span>自然起伏<small>各层声音缓慢靠近、退远</small></span></label><label><input type="checkbox" data-alpha><span>α 双耳节拍 · 10 Hz<small>戴立体声耳机，在播放中开关对比</small></span></label><label><input type="checkbox" data-focus-arc><span>专注渐变<small data-arc-note>专注时配乐渐远，结束前慢慢回归</small></span></label><label><input type="checkbox" data-weather><span>动态天气<small data-weather-note>雨势、风声与鸟鸣随时间自然演变</small></span></label><label><input type="checkbox" data-spatial><span>空间音效<small>模拟伴奏左右方位与远近层次（戴耳机更明显）</small></span></label><label><input type="checkbox" data-visual checked><span>声景可视化<small>极简动态雨滴、篝火与海浪背景，切后台自动休眠</small></span></label></div>
                     <div class="mix-weather-bar" data-weather-bar hidden><div class="mix-weather-head"><span class="mix-weather-stage" data-weather-stage></span><div class="mix-weather-actions"><button type="button" data-weather-fast aria-pressed="false">缩时试听 60s</button><button type="button" data-weather-next>下一阶段</button></div></div><div class="mix-weather-track" aria-hidden="true"><div class="mix-weather-fill" data-weather-fill></div></div></div>
+                    <div class="mix-spatial-panel" data-spatial-panel hidden>
+                        <div class="mix-spatial-head"><span>空间方位微调</span><button type="button" class="mix-spatial-reset" data-spatial-reset>恢复默认方位</button></div>
+                        <div class="mix-spatial-grid">
+                            <div class="mix-spatial-card" data-spatial-track="0">
+                                <strong>背景声 1 方位</strong>
+                                <label><span>左右声像 <b data-pan-label>偏左 45%</b></span><input type="range" min="-100" max="100" value="-45" data-pan aria-label="背景声 1 左右方位"></label>
+                                <label><span>远近距离 <b data-depth-label>适中</b></span><input type="range" min="0" max="100" value="35" data-depth aria-label="背景声 1 远近距离"></label>
+                            </div>
+                            <div class="mix-spatial-card" data-spatial-track="1">
+                                <strong>背景声 2 方位</strong>
+                                <label><span>左右声像 <b data-pan-label>偏右 45%</b></span><input type="range" min="-100" max="100" value="45" data-pan aria-label="背景声 2 左右方位"></label>
+                                <label><span>远近距离 <b data-depth-label>适中</b></span><input type="range" min="0" max="100" value="45" data-depth aria-label="背景声 2 远近距离"></label>
+                            </div>
+                        </div>
+                    </div>
                     <details class="mix-research"><summary>关于 α 试听</summary><p>左耳 220 Hz，右耳 230 Hz，频率差为 10 Hz。对专注的研究结果有限，可按自己的听感选择。<a href="https://pubmed.ncbi.nlm.nih.gov/35655482/" target="_blank" rel="noopener">查看实验研究 ↗</a></p></details>
                     <div class="mix-save"><input data-mix-name maxlength="32" aria-label="收藏名称" placeholder="给这组声景起个名字"><button type="button" data-save-mix>收藏声景</button></div>
                     </details><span role="status"></span>
@@ -488,7 +503,7 @@
     <script src="/memo-config.js" defer></script>
     <script type="module" src="/auth-guard.js"></script>
     <script type="module" src="/mobile-nav.js"></script>
-    <script type="module" src="/ambient.js?v=20261213g"></script>
+    <script type="module" src="/ambient.js?v=20261213h"></script>
     <script type="module" src="/focus.js?v=20261213e"></script>
     <script type="module" src="/study/study.js?v=20261213g"></script>
     <script type="module" src="/lib/app-shell.mjs?v=20261213b"></script>

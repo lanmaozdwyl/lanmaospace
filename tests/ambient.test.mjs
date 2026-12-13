@@ -6,6 +6,8 @@ import {createHash} from 'node:crypto';
 import {AMBIENT_SOUNDS, AmbientPlayer, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume, sleepFadeFactor} from '../lib/ambient.mjs';
 import {WEATHER_PROFILES, WEATHER_NORMAL_CYCLE_SEC, WEATHER_FAST_CYCLE_SEC, weatherProfileFor, weatherEnvelope, nextWeatherStageOffset, driftFactor, createWindGustNode} from '../lib/ambient-weather.mjs';
 import {recommendSoundscape, listScenarioRecommendations, timeBucket, STUDY_SCENARIOS} from '../lib/ambient-recommend.mjs';
+import {clampPan, clampDepth, spatialFilterFrequency, spatialDistanceGain, spatialDriftPan, defaultSpatialForScene, formatPanLabel, formatDepthLabel} from '../lib/ambient-spatial.mjs';
+import {resolveVisualTheme, attachAmbientVisual} from '../lib/ambient-visual.mjs';
 import {attachAmbientCloudPanel} from '../lib/ambient-cloud-ui.mjs';
 import {resetClient} from '../lib/supabase-client.js';
 const tick=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
@@ -51,6 +53,9 @@ function uiFixture(o = {}){
   createAmbientCloudStore: o.cloudStore || (() => ({load: async () => ({signedIn: false, ready: true, tracks: [], quota: null}), subscribeAuth: async () => () => {}, clearCache: async () => {}})),
   attachAmbientCloudPanel,
   recommendSoundscape,
+  attachAmbientVisual,
+  formatPanLabel,
+  formatDepthLabel,
   formatBytes: b => `${b} B`,
   readAmbientPreferences: () => readAmbientPreferences(localStorage),
   saveAmbientSound: id => saveAmbientSound(id, localStorage),
@@ -918,4 +923,304 @@ test('attachMixer applyPreset 与 applyRecommendation 原子应用声景、同�
         Object.assign(globalThis, savedGlobals);
         delete globalThis.Option;
     }
+});
+
+test('lib/ambient-spatial.mjs 映射声像、距离截止频率与增益并在 AmbientPlayer 中安全接入/降级', async () => {
+    assert.equal(clampPan(-1.6), -1);
+    assert.equal(clampPan(1.8), 1);
+    assert.equal(clampDepth(-0.5), 0);
+    assert.equal(clampDepth(2), 1);
+    assert.equal(spatialFilterFrequency(0), 20000);
+    assert.equal(spatialFilterFrequency(1), 1400);
+    assert.ok(spatialFilterFrequency(0.5) > 1400 && spatialFilterFrequency(0.5) < 20000);
+    assert.equal(spatialDistanceGain(0), 1);
+    assert.ok(Math.abs(spatialDistanceGain(1) - 0.62) < 1e-6);
+    assert.notEqual(spatialDriftPan(-0.4, 0, 17), -0.4);
+    assert.equal(formatPanLabel(0.02), '正中');
+    assert.equal(formatPanLabel(-0.45), '偏左 45%');
+    assert.equal(formatPanLabel(0.6), '偏右 60%');
+    assert.equal(formatDepthLabel(0.1), '近处');
+    assert.equal(formatDepthLabel(0.45), '适中');
+    assert.equal(formatDepthLabel(0.85), '远处');
+    for (const id of ['campfire', 'night-train', 'soft-fan', 'stream', 'waves', 'summer-coast', 'rain-medium', 'rain-heavy', 'pink-noise']) {
+        const slots = defaultSpatialForScene(id);
+        assert.equal(slots.length, 2);
+        assert.ok(slots[0].pan >= -1 && slots[0].pan <= 1 && slots[1].depth >= 0 && slots[1].depth <= 1);
+    }
+
+    // 完整 Web Audio 节点（含 BiquadFilter 与 StereoPanner）与无空间节点精简上下文双兼容
+    const param = (v = 0) => ({value: v, setValueAtTime(x) { this.value = x; }, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime(x) { this.value = x; }});
+    let filterNode = null;
+    let pannerNode = null;
+    const richCtx = {
+        currentTime: 0,
+        state: 'running',
+        destination: {},
+        resume: () => Promise.resolve(),
+        decodeAudioData: () => Promise.resolve({duration: 40}),
+        createGain: () => ({gain: param(1), connect() {}, disconnect() {}}),
+        createBiquadFilter: () => (filterNode = {type: '', Q: param(0), frequency: param(20000), connect() {}, disconnect() {}}),
+        createStereoPanner: () => (pannerNode = {pan: param(0), connect() {}, disconnect() {}}),
+        createBufferSource: () => ({buffer: null, loop: false, connect() {}, disconnect() {}, start() {}, stop() {}}),
+    };
+    const richPlayer = new AmbientPlayer({
+        createContext: () => richCtx,
+        fetchAudio: async () => ({ok: true, arrayBuffer: async () => new ArrayBuffer(4)}),
+    });
+    await richPlayer.play('stream');
+    richPlayer.setSpatial(-0.65, 1, 0.1);
+    assert.equal(pannerNode.pan.value, -0.65);
+    assert.equal(filterNode.type, 'lowpass');
+    assert.equal(filterNode.frequency.value, 1400);
+    richPlayer.dispose();
+
+    // 无 createBiquadFilter/createStereoPanner 时（如精简 mock）仍不抛错
+    const basic = fixture();
+    await basic.player.play('stream');
+    basic.player.setSpatial(0.4, 0.5);
+    assert.equal(basic.player.pan, 0.4);
+    assert.equal(basic.player.depth, 0.5);
+    basic.player.dispose();
+});
+
+test('attachMixer 空间音效开关、声像滑块、重置与可视化状态持久化及收藏恢复', async () => {
+    const {attachMixer} = await import('../lib/ambient-mixer.mjs');
+    const savedGlobals = {
+        Option: globalThis.Option,
+        window: globalThis.window,
+        document: globalThis.document,
+        localStorage: globalThis.localStorage,
+        fetch: globalThis.fetch,
+    };
+    const storage = new Map();
+    const localStore = {
+        getItem: k => storage.has(k) ? storage.get(k) : null,
+        setItem: (k, v) => storage.set(k, String(v)),
+        removeItem: k => storage.delete(k),
+    };
+    const makeNode = (extras = {}) => ({
+        value: '', checked: false, hidden: false, disabled: false, textContent: '',
+        dataset: {}, attrs: {}, events: {}, children: [], style: {}, options: [],
+        add(opt) { this.options.push(opt); },
+        addEventListener(k, fn) { this.events[k] = fn; },
+        setAttribute(k, v) { this.attrs[k] = v; },
+        append(...x) { this.children.push(...x); },
+        replaceChildren(...x) { this.children = [...x]; },
+        focus() {},
+        ...extras,
+    });
+    const hostEls = new Map([
+        ['[data-drift]', makeNode({checked: false})],
+        ['[data-alpha]', makeNode({checked: false})],
+        ['[data-focus-arc]', makeNode({checked: false})],
+        ['[data-arc-note]', makeNode()],
+        ['[data-weather]', makeNode({checked: false})],
+        ['[data-weather-note]', makeNode()],
+        ['[data-weather-bar]', makeNode({hidden: true})],
+        ['[data-weather-stage]', makeNode()],
+        ['[data-weather-fill]', makeNode()],
+        ['[data-weather-fast]', makeNode()],
+        ['[data-weather-next]', makeNode()],
+        ['[data-landscape-sub]', makeNode({hidden: true})],
+        ['[data-recommend-note]', makeNode()],
+        ['[data-spatial]', makeNode({checked: false})],
+        ['[data-visual]', makeNode({checked: true})],
+        ['[data-spatial-panel]', makeNode({hidden: true})],
+        ['[data-spatial-reset]', makeNode()],
+        ['[role=status]', makeNode()],
+        ['[data-mix-play]', makeNode()],
+        ['[data-main-title]', makeNode()],
+        ['[data-favorites]', makeNode()],
+        ['[data-mix-name]', makeNode()],
+        ['[data-save-mix]', makeNode()],
+    ]);
+    const trackRows = [0, 1].map(() => {
+        const select = makeNode();
+        const level = makeNode({value: '40'});
+        const readout = makeNode();
+        return {
+            querySelector(sel) {
+                if (sel === 'select') return select;
+                if (sel === 'input') return level;
+                if (sel === '[data-level]') return readout;
+                return null;
+            },
+        };
+    });
+    const spatialRows = [0, 1].map(() => {
+        const pan = makeNode({value: '0'});
+        const panLabel = makeNode();
+        const depth = makeNode({value: '35'});
+        const depthLabel = makeNode();
+        return {
+            pan, panLabel, depth, depthLabel,
+            querySelector(sel) {
+                if (sel === '[data-pan]') return pan;
+                if (sel === '[data-pan-label]') return panLabel;
+                if (sel === '[data-depth]') return depth;
+                if (sel === '[data-depth-label]') return depthLabel;
+                return null;
+            },
+        };
+    });
+    const host = {
+        isConnected: true,
+        dataset: {},
+        querySelector: sel => hostEls.get(sel) || null,
+        querySelectorAll(sel) {
+            if (sel === '.mix-track') return trackRows;
+            if (sel === '[data-spatial-track]') return spatialRows;
+            return [];
+        },
+    };
+    const param = (v = 0) => ({value: v, setValueAtTime(x) { this.value = x; }, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime(x) { this.value = x; }});
+    const ctx = {
+        currentTime: 0, state: 'running', sampleRate: 32000, destination: {},
+        resume: () => Promise.resolve(),
+        decodeAudioData: () => Promise.resolve({duration: 46}),
+        createBiquadFilter: () => ({type: '', Q: param(0), frequency: param(20000), connect() {}, disconnect() {}}),
+        createStereoPanner: () => ({pan: param(0), connect() {}, disconnect() {}}),
+        createGain: () => ({gain: param(1), connect() {}, disconnect() {}}),
+        createBufferSource: () => ({buffer: null, loop: false, connect() {}, disconnect() {}, start() {}, stop() {}}),
+    };
+    const fakeClient = {
+        auth: {
+            onAuthStateChange: () => ({data: {subscription: {unsubscribe() {}}}}),
+            getSession: async () => ({data: {session: {user: {id: 'u-spatial'}}}}),
+        },
+    };
+    const mockAnon = 'test-anon-key-0123456789abcdef';
+    const fakeWindow = {
+        location: {origin: 'https://test.local'},
+        addEventListener() {},
+        matchMedia: () => ({matches: false}),
+        LANMAO_MEMO_CONFIG: {url: 'https://test.supabase.co', anonKey: mockAnon},
+        __lanmaoSupabaseHost: {url: 'https://test.supabase.co', anonKey: mockAnon, client: fakeClient},
+    };
+    fakeWindow.top = fakeWindow;
+
+    let mixer;
+    try {
+        resetClient();
+        globalThis.Option = function(text, value) { return {text, value, disabled: false}; };
+        globalThis.window = fakeWindow;
+        globalThis.document = {getElementById: () => null, createElement: tag => makeNode({tag})};
+        globalThis.localStorage = localStore;
+        globalThis.fetch = async () => ({ok: true, headers: new Map(), arrayBuffer: async () => new ArrayBuffer(8)});
+
+        const main = new AmbientPlayer({createContext: () => ctx, onState: () => mixer?.sync()});
+        const c1 = new AmbientPlayer({createContext: () => ctx});
+        const c2 = new AmbientPlayer({createContext: () => ctx});
+        mixer = attachMixer(host, main, id => main.play(id), [c1, c2]);
+        await tick();
+
+        mixer.applyScene('campfire', true);
+        await tick();
+        assert.equal(mixer.getSnapshot().spatial, false);
+        assert.equal(hostEls.get('[data-spatial-panel]').hidden, true);
+        assert.equal(c1.pan, 0);
+
+        // 开启空间音效后，套用场景默认方位，主音保持中心偏近，伴奏产生声像与远近过滤
+        mixer.setOptions({spatial: true, visual: false});
+        await tick();
+        assert.equal(hostEls.get('[data-spatial-panel]').hidden, false);
+        assert.equal(mixer.getSnapshot().spatial, true);
+        assert.equal(mixer.getSnapshot().visual, false);
+        assert.equal(main.pan, 0);
+        const campfireDefault = defaultSpatialForScene('campfire');
+        assert.equal(c1.pan, campfireDefault[0].pan);
+        assert.equal(c2.pan, campfireDefault[1].pan);
+        assert.equal(spatialRows[0].panLabel.textContent, formatPanLabel(campfireDefault[0].pan));
+
+        // 拖动声像滑块，随后点击恢复默认方位
+        spatialRows[0].pan.value = '-80';
+        spatialRows[0].pan.events.input();
+        assert.equal(c1.pan, -0.8);
+        assert.equal(spatialRows[0].panLabel.textContent, '偏左 80%');
+
+        hostEls.get('[data-spatial-reset]').events.click();
+        assert.equal(c1.pan, campfireDefault[0].pan);
+
+        // 收藏保留 spatial/visual/spatialTracks，关闭后点击收藏可恢复
+        hostEls.get('[data-mix-name]').value = '立体篝火';
+        hostEls.get('[data-save-mix]').events.click();
+        const saved = JSON.parse(storage.get('lanmao_mix_favorites_v1:user:u-spatial'));
+        assert.equal(saved[0].spatial, true);
+        assert.equal(saved[0].visual, false);
+
+        mixer.setOptions({spatial: false, visual: true});
+        assert.equal(c1.pan, 0);
+        hostEls.get('[data-favorites]').children[0].children[0].events.click();
+        await tick();
+        assert.equal(mixer.getSnapshot().spatial, true);
+        assert.equal(mixer.getSnapshot().visual, false);
+    } finally {
+        mixer?.dispose();
+        resetClient();
+        Object.assign(globalThis, savedGlobals);
+        delete globalThis.Option;
+    }
+});
+
+test('lib/ambient-visual.mjs 解析全场景可视化主题并尊重减弱动画与隐藏标签页节能停绘', () => {
+    assert.equal(resolveVisualTheme({state: 'paused', id: 'campfire', mix: {visual: true}}).active, false);
+    assert.equal(resolveVisualTheme({state: 'playing', id: 'campfire', mix: {visual: false}}).active, false);
+    assert.equal(resolveVisualTheme({state: 'playing', id: 'campfire', mix: {visual: true}}).kind, 'fire');
+    assert.equal(resolveVisualTheme({state: 'playing', id: 'rain-heavy', mix: {tracks: [{id: 'campfire', level: 50}]}}).embers, true);
+    assert.equal(resolveVisualTheme({state: 'playing', id: 'waves', mix: {}}).kind, 'waves');
+    assert.equal(resolveVisualTheme({state: 'playing', id: 'forest', mix: {}}).kind, 'forest');
+    assert.equal(resolveVisualTheme({state: 'playing', id: 'wooden-fish', mix: {}}).kind, 'zen');
+    assert.equal(resolveVisualTheme({state: 'playing', id: 'pink-noise', mix: {}}).kind, 'calm');
+    const lightStage = resolveVisualTheme({state: 'playing', id: 'stream', mix: {weatherStage: '林间过雨 · 林间细雨'}});
+    const heavyTrain = resolveVisualTheme({state: 'playing', id: 'night-train', mix: {weatherStage: '过云雨势 · 大雨如注'}});
+    assert.equal(lightStage.kind, 'rain');
+    assert.equal(lightStage.intensity, 0.36);
+    assert.equal(heavyTrain.kind, 'train-rain');
+    assert.equal(heavyTrain.intensity, 0.92);
+
+    // attachAmbientVisual：正常标签页激活 rAF，隐藏标签页自动停绘，恢复可见后重开，减弱动画只画一帧
+    let draws = 0;
+    let clears = 0;
+    const rafQueue = new Map();
+    let rafSeq = 0;
+    const docListeners = {};
+    const fakeDoc = {
+        hidden: false,
+        addEventListener(k, fn) { docListeners[k] = fn; },
+        removeEventListener(k) { delete docListeners[k]; },
+    };
+    let reduced = false;
+    const fakeWin = {
+        devicePixelRatio: 1,
+        matchMedia: () => ({matches: reduced}),
+        requestAnimationFrame(fn) { const id = ++rafSeq; rafQueue.set(id, fn); return id; },
+        cancelAnimationFrame(id) { rafQueue.delete(id); },
+    };
+    const fakeCtx = {
+        clearRect() { clears++; },
+        beginPath() {}, moveTo() {}, lineTo() {}, stroke() { draws++; },
+        arc() {}, fill() { draws++; }, ellipse() {}, setTransform() {},
+    };
+    const fakeCanvas = {width: 300, height: 110, clientWidth: 300, clientHeight: 110, getContext: () => fakeCtx};
+    const ctrl = attachAmbientVisual(fakeCanvas, {win: fakeWin, doc: fakeDoc});
+    ctrl.update({state: 'playing', id: 'rain-medium', mix: {visual: true}});
+    assert.equal(ctrl.isRunning(), true);
+    assert.ok(draws > 0);
+
+    fakeDoc.hidden = true;
+    docListeners.visibilitychange();
+    assert.equal(ctrl.isRunning(), false);
+
+    fakeDoc.hidden = false;
+    docListeners.visibilitychange();
+    assert.equal(ctrl.isRunning(), true);
+
+    reduced = true;
+    ctrl.update({state: 'playing', id: 'campfire', mix: {visual: true}});
+    assert.equal(ctrl.isRunning(), false);
+
+    ctrl.update({state: 'paused', id: 'campfire', mix: {visual: true}});
+    assert.ok(clears > 0);
+    ctrl.destroy();
+    assert.equal(docListeners.visibilitychange, undefined);
 });

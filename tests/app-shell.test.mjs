@@ -16,6 +16,8 @@ import {sceneNames, sceneLayers} from '../lib/ambient-scenes.mjs';
 import {attachAmbientCloudPanel} from '../lib/ambient-cloud-ui.mjs';
 import {getBookSound, saveBookSound, removeBookSound, readBookSoundPrefs, saveBookSoundPrefs} from '../lib/book-soundscape.mjs';
 import {recommendSoundscape} from '../lib/ambient-recommend.mjs';
+import {attachAmbientVisual} from '../lib/ambient-visual.mjs';
+import {formatPanLabel, formatDepthLabel} from '../lib/ambient-spatial.mjs';
 
 const tick = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 
@@ -519,6 +521,8 @@ test('子框架内 ambient.js 与 reader-audio.js 自动代理至顶层唯一伴
         setVolume(v) { hostCalls.push(['volume', v]); snap = {...snap, volume: v}; emit(); },
         toggleMute() { hostCalls.push(['toggleMute']); },
         setMixOptions(opts) { hostCalls.push(['setMixOptions', opts]); snap = {...snap, mix: {...snap.mix, ...opts}}; emit(); },
+        setTrackSpatial(index, pan, depth) { hostCalls.push(['setTrackSpatial', index, pan, depth]); },
+        resetSpatial() { hostCalls.push(['resetSpatial']); },
         advanceWeatherStage() { hostCalls.push(['advanceWeatherStage']); return '林间过雨 · 林间细雨'; },
         applyPreset(preset, playAfter = true) {
             hostCalls.push(['applyPreset', preset?.main || preset?.sceneId, playAfter]);
@@ -642,6 +646,28 @@ test('子框架内 ambient.js 与 reader-audio.js 自动代理至顶层唯一伴
                 })();
                 return [btn];
             }
+            if (id === 'ambient-mix' && sel.includes('data-spatial-track')) {
+                const row0 = studyEls.get('mix:spatial-row:0') || (() => {
+                    const panEl = makeStudyNode('mix:spatial-pan:0');
+                    const panLabelEl = makeStudyNode('mix:spatial-pan-label:0');
+                    const depthEl = makeStudyNode('mix:spatial-depth:0');
+                    const depthLabelEl = makeStudyNode('mix:spatial-depth-label:0');
+                    const row = {
+                        querySelector(sub) {
+                            if (sub === '[data-pan]') return panEl;
+                            if (sub === '[data-pan-label]') return panLabelEl;
+                            if (sub === '[data-depth]') return depthEl;
+                            if (sub === '[data-depth-label]') return depthLabelEl;
+                            return null;
+                        },
+                    };
+                    studyEls.set('mix:spatial-row:0', row);
+                    studyEls.set('mix:spatial-pan:0', panEl);
+                    studyEls.set('mix:spatial-depth:0', depthEl);
+                    return row;
+                })();
+                return [row0];
+            }
             return [];
         },
         focus() {},
@@ -666,6 +692,9 @@ test('子框架内 ambient.js 与 reader-audio.js 自动代理至顶层唯一伴
         createAmbientCloudStore: () => ({load: async () => ({signedIn: false, ready: true, tracks: [], quota: null}), subscribeAuth: async () => () => {}, clearCache: async () => {}}),
         attachAmbientCloudPanel,
         recommendSoundscape,
+        attachAmbientVisual,
+        formatPanLabel,
+        formatDepthLabel,
         formatBytes: b => `${b} B`,
         readAmbientPreferences: () => ({sound: 'stream', volume: 40}),
         saveAmbientSound() {},
@@ -686,6 +715,19 @@ test('子框架内 ambient.js 与 reader-audio.js 自动代理至顶层唯一伴
     assert.deepEqual(hostCalls.at(-1), ['advanceWeatherStage']);
     studyEls.get('mix:recommend:review').events.click();
     assert.deepEqual(hostCalls.at(-1), ['applyRecommendation', 'review', true]);
+    studyEls.get('mix:[data-spatial]').checked = true;
+    studyEls.get('mix:[data-spatial]').events.change();
+    assert.equal(hostCalls.at(-1)[0], 'setMixOptions');
+    assert.equal(hostCalls.at(-1)[1]?.spatial, true);
+    studyEls.get('mix:spatial-pan:0').value = '-60';
+    studyEls.get('mix:spatial-pan:0').events.input();
+    assert.deepEqual(hostCalls.at(-1), ['setTrackSpatial', 0, -0.6, undefined]);
+    studyEls.get('mix:[data-spatial-reset]').events.click();
+    assert.deepEqual(hostCalls.at(-1), ['resetSpatial']);
+    studyEls.get('mix:[data-visual]').checked = false;
+    studyEls.get('mix:[data-visual]').events.change();
+    assert.equal(hostCalls.at(-1)[0], 'setMixOptions');
+    assert.equal(hostCalls.at(-1)[1]?.visual, false);
     studyEvents.pagehide();
     assert.equal(hostCalls.some(c => c[0] === 'dispose'), false);
 });

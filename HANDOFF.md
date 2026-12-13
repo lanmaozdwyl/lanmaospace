@@ -1,3 +1,8 @@
+# 2026-12-13 声景可视化与空间音效（Phase 3）
+
+- 新增纯空间映射模块 `lib/ambient-spatial.mjs` 并在 `AmbientPlayer`（`lib/ambient.mjs`）的音频图谱中按能力渐进串联低通滤波器（`BiquadFilterNode` 模拟距离空气吸收，1400 Hz–20000 Hz）与立体声声像节点（`StereoPannerNode`）。在首页和学习空间「微调声景」中可随时开关「空间音效」，内置 9 组声景的默认方位预设，支持独立调节两层伴奏的左右方位与远近距离并随混音收藏保存。
+- 新增极简可视化模块 `lib/ambient-visual.mjs`，在 `.mix-landscape` 底层按当前声景与动态天气阶段绘制低对比度雨滴、车窗光影、篝火火星、波浪、林间光斑或禅意涟漪（30fps 节流，支持独立开关；页面切后台自动休眠、触发 `prefers-reduced-motion` 仅绘静帧），统一升级版本号至 `?v=20261213h`（`webVersion: 2026-12-13.8`）。
+
 # 2026-12-13 书籍专属声景与智能场景推荐（Phase 2）
 
 - 新增纯存储模块 `lib/book-soundscape.mjs`，按账号后缀（`lanmao_reader_book_sound_v1:account:<uid>` 与 `lanmao_reader_book_sound_prefs_v1:account:<uid>`）记住每本书的伴读声景、2 层混音与天气/专注渐变/自然起伏开关。开书若处于暂停状态仅静默预选，不自动播放；若正在播放内置声景则平滑切换并发出带「撤回」按钮的轻量提示；若正在播放自备本地或云端音频则绝不打断。删除自定义书籍同步清理关联配置，书架完整备份导出/导入支持 `bookSounds` 按 `updatedAt` 合并。

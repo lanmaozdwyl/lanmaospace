@@ -4019,7 +4019,7 @@
     }
 
     const loadLearningBackup = () => import('./lib/study-backup.mjs?v=20261213e');
-    const loadBookSoundscape = () => import('./lib/book-soundscape.mjs?v=20261213f');
+    const loadBookSoundscape = () => import('./lib/book-soundscape.mjs?v=20261213h');
     // ===== 9.6 在线开源书库搜索与一键导入 =====
     function initOnlineBookSearch() {
         const drawer = document.getElementById('drawer-online-search');

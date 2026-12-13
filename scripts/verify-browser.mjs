@@ -1153,6 +1153,20 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
         await page.click('#reader-audio-book-clear');
         assert.equal(await page.isDisabled('#reader-audio-book-clear'), true);
     });
+
+    await scenario('ambient visual canvas and spatial audio controls', 390, async (page, open) => {
+        await open('/study/');
+        const canvasCount = await page.locator('#ambient-mix [data-visual-canvas]').count();
+        assert.equal(canvasCount, 1);
+        await page.locator('#ambient-mix [data-spatial]').evaluate(el => el.click());
+        await page.waitForFunction(() => !document.querySelector('#ambient-mix [data-spatial-panel]')?.hidden);
+        await page.locator('#ambient-mix [data-spatial-track="0"] [data-pan]').evaluate(el => {
+            el.value = '-75';
+            el.dispatchEvent(new Event('input', {bubbles: true}));
+        });
+        assert.match(await page.locator('#ambient-mix [data-spatial-track="0"] [data-pan-label]').textContent(), /偏左 75%/);
+        await page.locator('#ambient-mix [data-spatial-reset]').evaluate(el => el.click());
+    });
 } finally {
     try { await browser?.close(); } finally { server.kill(); }
 }

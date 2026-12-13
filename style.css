@@ -5960,3 +5960,112 @@ body.home-simple .mix-recommend {
     cursor: pointer;
 }
 
+/* ==========================================================================
+   Phase 3 · 声景可视化画布 & 空间音效面板
+   ========================================================================== */
+.mix-visual-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 0;
+}
+
+.mix-landscape > :not(.mix-visual-canvas) {
+    position: relative;
+    z-index: 1;
+}
+
+.mix-spatial-panel {
+    margin-top: 10px;
+    padding: 12px;
+    border: 1px solid #597063;
+    border-radius: 12px;
+    background: #263934;
+    display: grid;
+    gap: 10px;
+}
+
+.mix-spatial-panel[hidden] {
+    display: none;
+}
+
+.mix-spatial-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.mix-spatial-head span {
+    font-size: .86rem;
+    font-weight: 600;
+    color: var(--mix-ink);
+}
+
+.mix-spatial-reset {
+    min-height: 36px;
+    padding: 0 12px;
+    border: 1px solid #65766a;
+    border-radius: 10px;
+    background: #30433e;
+    color: #fff2df;
+    font: inherit;
+    font-size: .8rem;
+    cursor: pointer;
+}
+
+.mix-spatial-reset:hover {
+    background: #40564c;
+}
+
+.mix-spatial-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.mix-spatial-card {
+    padding: 10px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(0, 0, 0, 0.14);
+    display: grid;
+    gap: 8px;
+}
+
+.mix-spatial-card strong {
+    font-size: .82rem;
+    color: var(--mix-ink);
+}
+
+.mix-spatial-card label {
+    display: grid;
+    gap: 4px;
+    font-size: .78rem;
+    color: var(--mix-muted);
+}
+
+.mix-spatial-card label span {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.mix-spatial-card b {
+    color: var(--mix-gold);
+    font-weight: 600;
+}
+
+.mix-spatial-card input[type="range"] {
+    width: 100%;
+    min-width: 0;
+}
+
+@media (max-width: 600px) {
+    .mix-spatial-grid {
+        grid-template-columns: 1fr;
+    }
+}
