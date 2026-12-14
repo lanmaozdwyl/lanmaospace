@@ -15,7 +15,7 @@
     <meta name="twitter:description" content="蓝昴空间：读几页书，听一会儿自然声，专注眼前的事。">
     <title>Lanmao Space | 蓝昴空间</title>
     <link rel="preconnect" href="https://kyhhzaftsyakibdisiqj.supabase.co" crossorigin>
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=20261214a">
     <link rel="stylesheet" href="auth.css">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐱</text></svg>">
 <link rel="stylesheet" href="motion.css">    <link rel="manifest" href="manifest.json">
@@ -27,16 +27,17 @@
     <link rel="apple-touch-icon" href="images/icon-192.png">
     <meta property="og:image" content="https://lanmaospace-app.pages.dev/images/og-cover.png">
     <meta name="twitter:image" content="https://lanmaospace-app.pages.dev/images/og-cover.png">
-<link rel="stylesheet" href="/mobile.css">    <link rel="modulepreload" href="/lib/supabase-client.js">
+<link rel="stylesheet" href="/mobile.css?v=20261214a">    <link rel="modulepreload" href="/lib/supabase-client.js">
     <link rel="modulepreload" href="/lib/vendor/supabase-js-2.39.0.mjs">
+<script src="/lib/browser-basics.js?v=20261214a" defer></script>
 </head>
 <body class="home-simple">
     <div class="reading-progress" id="reading-progress" aria-hidden="true"></div>
     <a href="#main-content" class="skip-link">跳到主要内容</a>
     <nav class="navbar" id="navbar">
         <div class="nav-container">
-            <a href="#home" class="nav-logo">
-                <span class="logo-icon" aria-hidden="true">🐱</span>
+            <a href="#home" class="nav-logo" aria-label="蓝昴空间首页">
+                <svg width="27" height="27" aria-hidden="true" class="lm-icon brand-mark"><use href="/images/lanmao-icons.svg#cat"/></svg>
                 <span class="logo-text">Lanmao Space</span>
             </a>
             <div class="nav-links" id="nav-links">
@@ -55,7 +56,41 @@
                         <button type="button" data-signout>退出登录</button>
                     </div>
                 </details>
-                <button type="button" class="nav-link spotlight-trigger-btn" id="spotlight-trigger" aria-label="搜索本站 (Ctrl+K)" title="搜索本站 (Ctrl+K)"><span aria-hidden="true">🔍</span></button>
+            </div>
+            <div class="home-nav-tools">
+                <!-- Academic Pomodoro Focus Widget -->
+                <aside class="pomodoro-widget" id="pomodoro-widget" aria-label="学术专注计时器">
+                    <button type="button" class="pomodoro-toggle-btn" id="pomodoro-toggle" aria-expanded="false" aria-controls="pomodoro-panel" title="专注计时">
+                        <svg width="18" height="18" aria-hidden="true" class="lm-icon pomodoro-icon"><use href="/images/lanmao-icons.svg#clock"/></svg>
+                        <span class="pomodoro-badge" id="pomodoro-mini-time">25:00</span>
+                    </button>
+                    <div class="pomodoro-panel" id="pomodoro-panel" hidden>
+                        <div class="pomodoro-panel-header">
+                            <span class="pomodoro-panel-title">专注计时</span>
+                            <div class="pomodoro-panel-actions">
+                                <button type="button" class="pomodoro-sound-btn" id="pomodoro-sound-toggle" aria-label="提示音开关" title="提示音开启/关闭 (快捷键 M)">🔔</button>
+                                <button type="button" class="pomodoro-panel-close" id="pomodoro-close" aria-label="收起面板">✕</button>
+                            </div>
+                        </div>
+                        <div class="pomodoro-modes">
+                            <button type="button" class="pomodoro-mode-btn active" data-time="1500" id="mode-focus">专注 25 分钟</button>
+                            <button type="button" class="pomodoro-mode-btn" data-time="300" id="mode-break">短休 5 分钟</button>
+                        </div>
+                        <div class="pomodoro-clock">
+                            <span class="pomodoro-timer" id="pomodoro-timer">25:00</span>
+                            <span class="pomodoro-status" id="pomodoro-status">专注时间，保持独立思考</span>
+                        </div>
+                        <div class="pomodoro-next-wrap" id="pomodoro-next-wrap" hidden>
+                            <button type="button" class="pomodoro-next-btn" id="pomodoro-next-btn">☕ 开始 5m 小憩 ↗</button>
+                        </div>
+                        <div class="pomodoro-controls">
+                            <button type="button" class="pomodoro-act-btn pomodoro-act-primary" id="pomodoro-start">开始专注</button>
+                            <button type="button" class="pomodoro-act-btn" id="pomodoro-reset">重置</button>
+                            <button type="button" class="pomodoro-act-btn pomodoro-act-ambient" id="pomodoro-ambient-toggle" title="伴读声音联动开关" aria-pressed="true">🎧 伴读联动: 开</button>
+                        </div>
+                    </div>
+                </aside>
+                <button type="button" class="nav-link spotlight-trigger-btn" id="spotlight-trigger" aria-label="搜索本站 (Ctrl+K)" title="搜索本站 (Ctrl+K)"><svg width="19" height="19" aria-hidden="true" class="lm-icon"><use href="/images/lanmao-icons.svg#search"/></svg></button>
                 <button type="button" class="nav-link theme-toggle-btn" id="theme-toggle" aria-label="切换至暗色模式" title="切换暗色/亮色模式"><span aria-hidden="true">🌙</span></button>
             </div>
             <button class="nav-toggle" id="nav-toggle" aria-label="打开导航菜单" aria-expanded="false" aria-controls="nav-links">
@@ -68,22 +103,14 @@
     <main>
     <section class="hero" id="home">
         <div id="main-content" tabindex="-1"></div>
-        <div class="hero-bg">
-            <div class="hero-orb orb-1"></div>
-            <div class="hero-orb orb-2"></div>
-            <div class="hero-orb orb-3"></div>
-        </div>
+        <div class="hero-bg" aria-hidden="true"></div>
         <div class="hero-content">
-            <div class="hero-eyebrow" id="greeting">你好呀</div>
-            <h1 class="hero-title">
-                蓝昴空间<br><span class="gradient-text">阅读 · 专注 · 记录</span>
-            </h1>
-            <p class="hero-subtitle">
-                读几页书，听一会儿自然声。<br>把时间留给眼前的事。<br>三步上手：打开一本书，选一种自然声，按下专注钟。
-            </p>
+            <div class="hero-eyebrow"><span id="greeting">你好呀</span><time id="home-date"></time></div>
+            <h1 class="hero-title">蓝昴空间</h1>
+            <p class="hero-subtitle">读几页书，听一会儿自然声。</p>
             <div class="home-hero-actions">
-                <a href="reader.html" class="hero-cta home-primary-action">打开阅读器 <span aria-hidden="true">↗</span></a>
-                <a href="/study/" class="hero-cta home-secondary-action">进入学习空间 <span aria-hidden="true">→</span></a>
+                <a href="reader.html" class="hero-cta home-primary-action"><span data-action-name>打开阅读器</span> <span aria-hidden="true">↗</span></a>
+                <a href="/study/" class="hero-cta home-secondary-action"><span data-action-name>学习空间</span> <svg width="16" height="16" aria-hidden="true" class="lm-icon"><use href="/images/lanmao-icons.svg#next"/></svg></a>
             </div>
         </div>
     </section>
@@ -93,8 +120,8 @@
     <section class="section section-light" id="ambient" aria-labelledby="ambient-title">
         <div class="container">
             <div class="section-header fade-up">
-                <h2 class="section-title" id="ambient-title"><span aria-hidden="true">🎧</span> 沉浸伴读白噪声</h2>
-                <p class="section-desc">自然实录与柔和木鱼 · 轻声陪伴阅读 · 选择后才加载音频</p>
+                <h2 class="section-title" id="ambient-title">自然声音</h2>
+                <p class="section-desc">挑一种声音陪你读书，按下播放后开始。</p>
             </div>
 
             <div class="ambient-card fade-up">
@@ -374,26 +401,27 @@
     <section class="section section-light" id="focus" aria-labelledby="focus-title">
         <div class="container">
             <div class="section-header fade-up">
-                <h2 class="section-title" id="focus-title"><span aria-hidden="true">🍅</span> 学术专注番茄钟</h2>
-                <p class="section-desc">25 分钟沉浸阅读与研究，5 分钟小憩放松 · 当前账号在本机独立保存</p>
+                <h2 class="section-title" id="focus-title">专注计时</h2>
+                <p class="section-desc">选择一段时间，专心做一件事。</p>
             </div>
 
             <div class="focus-card fade-up">
                 <button type="button" class="focus-zen-close-btn" id="focus-zen-close" aria-label="退出禅定模式 (按 Esc 退出)" title="退出禅定模式 (按 Esc 退出)">✕</button>
-                <div class="focus-modes" role="tablist" aria-label="专注模式切换">
-                    <button type="button" class="focus-mode-btn active" data-time="1500" data-mode="focus">🍅 25m 深度专注</button>
-                    <button type="button" class="focus-mode-btn" data-time="300" data-mode="short-break">☕ 5m 短暂小憩</button>
-                    <button type="button" class="focus-mode-btn" data-time="900" data-mode="long-break">🌿 15m 深度长休</button>
+                <div class="focus-modes" role="group" aria-label="专注模式切换">
+                    <button type="button" class="focus-mode-btn active" data-time="1500" data-mode="focus"><span>专注</span> <span class="mode-duration">25 分钟</span></button>
+                    <button type="button" class="focus-mode-btn" data-time="300" data-mode="short-break"><span>短休</span> <span class="mode-duration">5 分钟</span></button>
+                    <button type="button" class="focus-mode-btn" data-time="900" data-mode="long-break"><span>长休</span> <span class="mode-duration">15 分钟</span></button>
                 </div>
 
                 <div class="focus-display-wrap">
-                    <div class="focus-circle-progress" aria-hidden="true">
-                        <svg viewBox="0 0 240 240" class="focus-svg">
+                    <div class="focus-circle-progress">
+                        <svg viewBox="0 0 240 240" class="focus-svg" aria-hidden="true">
+                            <circle class="focus-ticks" cx="120" cy="120" r="115" fill="none" pathLength="60" stroke-dasharray=".11 .89"></circle>
                             <circle class="focus-circle-bg" cx="120" cy="120" r="104"></circle>
                             <circle class="focus-circle-bar" id="focus-progress-circle" cx="120" cy="120" r="104"></circle>
                         </svg>
                         <div class="focus-center-text">
-                            <span class="focus-timer-text" id="focus-main-timer">25:00</span>
+                            <span class="focus-timer-text" id="focus-main-timer" role="timer" aria-label="剩余时间">25:00</span>
                             <span class="focus-status-text" id="focus-main-status">准备开启专注</span>
                         </div>
                     </div>
@@ -415,13 +443,13 @@
                         <span>重置</span>
                     </button>
                     <button type="button" class="focus-btn focus-btn-icon" id="focus-sound-toggle" aria-label="提示音开关" title="提示音开启/关闭 (快捷键 M)">
-                        <span id="focus-sound-icon" aria-hidden="true">🔔</span>
+                        <span id="focus-sound-icon" aria-hidden="true" hidden>🔔</span><svg width="20" height="20" aria-hidden="true" class="lm-icon"><use href="/images/lanmao-icons.svg#bell"/></svg>
                     </button>
                     <button type="button" class="focus-btn focus-btn-icon" id="focus-ambient-toggle" aria-label="伴读白噪音联动开关" title="伴读声音联动开关 (专注自动播放/休息静音)" aria-pressed="true">
-                        <span id="focus-ambient-icon" aria-hidden="true">🎧</span>
+                        <span id="focus-ambient-icon" aria-hidden="true" hidden>🎧</span><svg width="20" height="20" aria-hidden="true" class="lm-icon"><use href="/images/lanmao-icons.svg#phones"/></svg>
                     </button>
                     <button type="button" class="focus-btn focus-btn-icon" id="focus-zen-toggle" aria-label="全屏禅定沉浸模式" title="全屏禅定沉浸模式 (快捷键 Z)">
-                        <span id="focus-zen-icon" aria-hidden="true">⛶</span>
+                        <span id="focus-zen-icon" aria-hidden="true" hidden>⛶</span><svg width="20" height="20" aria-hidden="true" class="lm-icon"><use href="/images/lanmao-icons.svg#expand"/></svg>
                     </button>
                 </div>
 
@@ -577,16 +605,16 @@
     <script src="memo-config.js" defer></script>
     <script type="module" src="auth-guard.js"></script>
     <script type="module" src="guestbook.js"></script>
-    <script type="module" src="guestbook-admin.js"></script>
-    <script src="script.js?v=20261213j" defer></script>
+    <script type="module" src="guestbook-admin.js?v=20261214a"></script>
+    <script src="script.js?v=20261214a" defer></script>
     <script type="module" src="ambient.js?v=20261213i"></script>
 <script src="motion.js" defer></script>
     <!-- Apple Spotlight Search Dialog -->
     <dialog id="spotlight-dialog" class="spotlight-modal" aria-label="全局快速搜索">
         <div class="spotlight-shell">
             <div class="spotlight-searchbox">
-                <span class="spotlight-icon" aria-hidden="true">🔍</span>
-                <input type="search" id="spotlight-input" placeholder="搜索学习功能、工具或账号设置…" aria-label="搜索本站" aria-controls="spotlight-results" enterkeyhint="search" autocomplete="off" spellcheck="false">
+                <span class="spotlight-icon" aria-hidden="true"><svg width="20" height="20" aria-hidden="true" class="lm-icon"><use href="/images/lanmao-icons.svg#search"/></svg></span>
+                <input type="search" id="spotlight-input" placeholder="搜索本站…" aria-label="搜索本站" aria-controls="spotlight-results" enterkeyhint="search" autocomplete="off" spellcheck="false">
                 <button type="button" class="spotlight-clear" id="spotlight-clear" aria-label="清空输入" hidden>✕</button>
                 <button type="button" class="spotlight-close" id="spotlight-close" aria-label="关闭搜索">关闭</button>
             </div>
@@ -600,39 +628,7 @@
         </div>
     </dialog>
 
-    <!-- Academic Pomodoro Focus Widget -->
-    <aside class="pomodoro-widget" id="pomodoro-widget" aria-label="学术专注计时器">
-        <button type="button" class="pomodoro-toggle-btn" id="pomodoro-toggle" aria-expanded="false" title="学术专注番茄钟">
-            <span class="pomodoro-icon" aria-hidden="true">🍅</span>
-            <span class="pomodoro-badge" id="pomodoro-mini-time">25:00</span>
-        </button>
-        <div class="pomodoro-panel" id="pomodoro-panel" hidden>
-            <div class="pomodoro-panel-header">
-                <span class="pomodoro-panel-title">🍅 学术专注钟</span>
-                <div class="pomodoro-panel-actions">
-                    <button type="button" class="pomodoro-sound-btn" id="pomodoro-sound-toggle" aria-label="提示音开关" title="提示音开启/关闭 (快捷键 M)">🔔</button>
-                    <button type="button" class="pomodoro-panel-close" id="pomodoro-close" aria-label="收起面板">✕</button>
-                </div>
-            </div>
-            <div class="pomodoro-modes">
-                <button type="button" class="pomodoro-mode-btn active" data-time="1500" id="mode-focus">25m 深度专注</button>
-                <button type="button" class="pomodoro-mode-btn" data-time="300" id="mode-break">5m 短暂小憩</button>
-            </div>
-            <div class="pomodoro-clock">
-                <span class="pomodoro-timer" id="pomodoro-timer">25:00</span>
-                <span class="pomodoro-status" id="pomodoro-status">专注时间，保持独立思考</span>
-            </div>
-            <div class="pomodoro-next-wrap" id="pomodoro-next-wrap" hidden>
-                <button type="button" class="pomodoro-next-btn" id="pomodoro-next-btn">☕ 开始 5m 小憩 ↗</button>
-            </div>
-            <div class="pomodoro-controls">
-                <button type="button" class="pomodoro-act-btn pomodoro-act-primary" id="pomodoro-start">开始专注</button>
-                <button type="button" class="pomodoro-act-btn" id="pomodoro-reset">重置</button>
-                <button type="button" class="pomodoro-act-btn pomodoro-act-ambient" id="pomodoro-ambient-toggle" title="伴读声音联动开关" aria-pressed="true">🎧 伴读联动: 开</button>
-            </div>
-        </div>
-    </aside>
 
-<script type="module" src="/lib/home-study.mjs?v=20261213e"></script><script type="module" src="/mobile-nav.js"></script><script type="module" src="/focus.js?v=20261213e"></script><script type="module" src="/lib/app-shell.mjs?v=20261213b"></script></body>
+<script type="module" src="/lib/home-study.mjs?v=20261214a"></script><script type="module" src="/mobile-nav.js?v=20261214a"></script><script type="module" src="/focus.js?v=20261213e"></script><script type="module" src="/lib/app-shell.mjs?v=20261214a"></script></body>
 </html>
 

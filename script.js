@@ -56,8 +56,37 @@ backToTop.addEventListener('click', () => {
     window.scrollTo({ top: 0, behavior: reducedMotion.matches ? 'instant' : 'smooth' });
 });
 
-const hour = new Date().getHours();
-document.getElementById('greeting').textContent = hour < 6 ? '夜深了' : hour < 12 ? '早上好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好';
+function updateGreeting() {
+    const now = new Date();
+    const hour = now.getHours();
+    document.getElementById('greeting').textContent = hour < 6 ? '夜深了' : hour < 12 ? '早上好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好';
+    const date = document.getElementById('home-date');
+    if (!date) return;
+    date.dateTime = [now.getFullYear(), now.getMonth()+1, now.getDate()].map(n => String(n).padStart(2,'0')).join('-');
+    date.textContent = now.toLocaleDateString('zh-CN', {month:'long', day:'numeric'}) + '  ' + now.toLocaleDateString('zh-CN', {weekday:'long'});
+}
+updateGreeting();
+window.addEventListener('pageshow', updateGreeting);
+window.addEventListener('lanmao-pane-visibility', updateGreeting);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) updateGreeting(); });
+
+// 弹层关闭时不触碰计时状态，Tab 离开顶栏或切换页面时收好面板。
+const timerWidget = document.getElementById('pomodoro-widget');
+const timerPanel = document.getElementById('pomodoro-panel');
+const timerToggle = document.getElementById('pomodoro-toggle');
+function dismissTimer(event) {
+    if (!timerPanel || timerPanel.hidden || (event.type !== 'lanmao-pane-visibility' && timerWidget.contains(event.target))) return;
+    document.getElementById('pomodoro-close')?.click();
+}
+document.addEventListener('click', dismissTimer);
+document.addEventListener('focusin', dismissTimer);
+window.addEventListener('lanmao-pane-visibility', dismissTimer);
+timerWidget?.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !timerPanel.hidden) timerToggle.focus({preventScroll: true});
+});
+document.getElementById('pomodoro-close')?.addEventListener('click', () => {
+    if (timerPanel.contains(document.activeElement)) timerToggle.focus({preventScroll: true});
+});
 
 // 默认内容可见；所有 fade-up 元素统一注册，避免父容器永久透明。
 if ('IntersectionObserver' in window) {
@@ -97,36 +126,37 @@ if ('IntersectionObserver' in window) {
 
     if (!dialog || !input || !list) return;
 
+    const categoryIcons = {页面:'home', 阅读:'book', 工具:'grid', 伴读:'phones', 专注:'clock', 学习:'pages', 个人:'person', 交流:'dots', 客户端:'next'};
     const searchIndex = [
-        { title: '首页 · 蓝昴空间', category: '页面', url: '#home', icon: '🏠', keywords: 'home shouye lanmao' },
-        { title: '阅读器 · 打开书架与本地阅读', category: '阅读', url: 'reader.html', icon: '📖', keywords: 'reader yuedu shujia txt pdf md 书架 学习备份 书架备份 恢复书架 存储与备份' },
-        { title: '蓝昴工具箱 · 15+常用在线工具总入口', category: '工具', url: 'tools/index.html', icon: '🧰', keywords: 'tools gongju 工具箱 工具站 效率' },
-        { title: '自然声音 · 溪流/小雨/中雨/大雨/木鱼/钟声/海浪/鸟鸣', category: '伴读', url: '/study/#ambient', icon: '🎧', keywords: 'ambient baixiaosheng 白噪音 声音 冥想 放松' },
-        { title: '学习空间 · 番茄钟', category: '专注', url: '/study/#focus', icon: '🍅', keywords: 'focus fanqiezhong pomodoro timer 倒计时 计时器' },
-        { title: '学习计划 · 今日目标与复盘', category: '学习', url: '/study/#study-plan', icon: '📋', keywords: '学习空间 学习目标 今日计划 学习助手 plan 复盘记录' },
-        { title: '复习卡 · 今日复习', category: '学习', url: '/study/#review', icon: '🗂️', keywords: '学习空间 待复习 闪卡 记忆卡 提问 review' },
-        { title: '成员空间 · 个人主页与动态', category: '个人', url: 'space.html', icon: '🪐', keywords: 'space kongjian 社区 动态 广场' },
-        { title: '店主备忘录 · 加密私人笔记', category: '个人', url: 'memo.html', icon: '📝', keywords: 'memo biji 笔记 备忘录 密码' },
-        { title: '账号安全 · 密码与登录管理', category: '个人', url: 'account.html', icon: '🛡️', keywords: 'account zhanghao mima 密码 安全 邮箱 修改密码' },
-        { title: '留言板 · 交流与反馈', category: '交流', url: '#contact', icon: '💬', keywords: 'contact liuyan 反馈 留言 建议' },
-        { title: '设置头像 · 自定义个人形象', category: '个人', url: 'profile.html', icon: '👤', keywords: 'profile touxiang 头像 资料' },
-        { title: '下载安卓客户端 · 原生轻快体验', category: '客户端', url: '/lanmaospace.apk', icon: '📱', keywords: 'apk app android yingyong 安卓 手机端 下载' },
+        { title: '首页 · 蓝昴空间', category: '页面', url: '#home', keywords: 'home shouye lanmao' },
+        { title: '阅读器 · 打开书架与本地阅读', category: '阅读', url: 'reader.html', keywords: 'reader yuedu shujia txt pdf md 书架 学习备份 书架备份 恢复书架 存储与备份' },
+        { title: '蓝昴工具箱 · 在线工具', category: '工具', url: 'tools/index.html', keywords: 'tools gongju 工具箱 工具站 效率' },
+        { title: '自然声音 · 选择伴读声景', category: '伴读', url: '/study/#ambient', keywords: 'ambient baixiaosheng 白噪音 声音 冥想 放松 溪流 小雨 中雨 大雨 木鱼 钟声 海浪 鸟鸣' },
+        { title: '学习空间 · 番茄钟', category: '专注', url: '/study/#focus', keywords: 'focus fanqiezhong pomodoro timer 倒计时 计时器' },
+        { title: '学习计划 · 今日目标与复盘', category: '学习', url: '/study/#study-plan', keywords: '学习空间 学习目标 今日计划 学习助手 plan 复盘记录' },
+        { title: '复习卡 · 今日复习', category: '学习', url: '/study/#review', keywords: '学习空间 待复习 闪卡 记忆卡 提问 review' },
+        { title: '成员空间 · 个人主页与动态', category: '个人', url: 'space.html', keywords: 'space kongjian 社区 动态 广场' },
+        { title: '店主备忘录 · 加密私人笔记', category: '个人', url: 'memo.html', keywords: 'memo biji 笔记 备忘录 密码' },
+        { title: '账号安全 · 密码与登录管理', category: '个人', url: 'account.html', keywords: 'account zhanghao mima 密码 安全 邮箱 修改密码' },
+        { title: '留言板 · 交流与反馈', category: '交流', url: '#contact', keywords: 'contact liuyan 反馈 留言 建议' },
+        { title: '设置头像 · 自定义个人形象', category: '个人', url: 'profile.html', keywords: 'profile touxiang 头像 资料' },
+        { title: '下载安卓客户端', category: '客户端', url: '/lanmaospace.apk', keywords: 'apk app android yingyong 安卓 手机端 下载' },
         // 15 个实用工具（收录自 tools/index.html）
-        { title: 'DeepL 翻译器 · 高质量 AI 神经网络翻译', category: '工具·翻译', url: 'https://www.deepl.com/translator', icon: '🌐', keywords: 'deepl fanyi 翻译 ai 英文 中文' },
-        { title: 'Google 翻译 · 多语种在线即时互译', category: '工具·翻译', url: 'https://translate.google.com', icon: '🌍', keywords: 'google translate fanyi 谷歌翻译 在线翻译' },
-        { title: '微软翻译 · 微软在线智能多语言翻译', category: '工具·翻译', url: 'https://www.microsoft.com/en-us/translator', icon: '🔷', keywords: 'microsoft bing translator fanyi 微软翻译' },
-        { title: '百度翻译 · 中文与多语种在线翻译词典', category: '工具·翻译', url: 'https://fanyi.baidu.com', icon: '🔵', keywords: 'baidu fanyi 百度翻译 在线翻译 词典' },
-        { title: 'Overleaf · 在线 LaTeX 论文协作编辑器', category: '工具·学术', url: 'https://www.overleaf.com', icon: '📝', keywords: 'overleaf latex paper xueshu 论文 论文写作 排版' },
-        { title: 'Zotero · 开源文献管理与引文收集工具', category: '工具·学术', url: 'https://www.zotero.org', icon: '📎', keywords: 'zotero wenxian yinyong 文献管理 论文 引用' },
-        { title: 'Notion · 全能协同笔记与结构化知识库', category: '工具·效率', url: 'https://www.notion.so', icon: '📋', keywords: 'notion biji zhishiku 笔记 知识库 文档 待办' },
-        { title: 'Google Scholar · 全球海量学术论文与文献搜索', category: '工具·学术', url: 'https://scholar.google.com', icon: '🔍', keywords: 'scholar google xueshu 谷歌学术 学术搜索 论文' },
-        { title: 'VS Code · 强大且现代的代码编辑器', category: '工具·开发', url: 'https://code.visualstudio.com', icon: '💎', keywords: 'vscode code biancheng kaifa 代码编辑器 编程 开发' },
-        { title: 'GitHub · 世界领先的代码托管与开源社区', category: '工具·开发', url: 'https://github.com', icon: '🐙', keywords: 'github git daima kaifa 代码托管 开源 仓库' },
-        { title: 'Google Colab · 免费云端 Jupyter Python 实验室', category: '工具·开发', url: 'https://colab.research.google.com', icon: '🧪', keywords: 'colab jupyter python machine learning 机器学习 在线编程 深度学习' },
-        { title: 'Anaconda · 科学计算与 Python 虚拟环境管理', category: '工具·开发', url: 'https://www.anaconda.com', icon: '🐍', keywords: 'anaconda conda python huanjing 虚拟环境 科学计算 数据分析' },
-        { title: 'Figma · 现代协作式 UI/UX 界面与原型设计', category: '工具·设计', url: 'https://www.figma.com', icon: '🎨', keywords: 'figma sheji ui ux 原型 界面设计 矢量图' },
-        { title: 'Excalidraw · 手绘风格架构图与即时白板', category: '工具·设计', url: 'https://excalidraw.com', icon: '✏️', keywords: 'excalidraw baiban shouhui 白板 手绘 架构图 流程图 涂鸦' },
-        { title: 'Todoist · 清晰优雅的待办清单与日程管理', category: '工具·效率', url: 'https://todoist.com', icon: '✅', keywords: 'todoist daiban rili 任务清单 待办事项 效率 日程' },
+        { title: 'DeepL 翻译器 · 高质量 AI 神经网络翻译', category: '工具·翻译', url: 'https://www.deepl.com/translator', keywords: 'deepl fanyi 翻译 ai 英文 中文' },
+        { title: 'Google 翻译 · 多语种在线即时互译', category: '工具·翻译', url: 'https://translate.google.com', keywords: 'google translate fanyi 谷歌翻译 在线翻译' },
+        { title: '微软翻译 · 微软在线智能多语言翻译', category: '工具·翻译', url: 'https://www.microsoft.com/en-us/translator', keywords: 'microsoft bing translator fanyi 微软翻译' },
+        { title: '百度翻译 · 中文与多语种在线翻译词典', category: '工具·翻译', url: 'https://fanyi.baidu.com', keywords: 'baidu fanyi 百度翻译 在线翻译 词典' },
+        { title: 'Overleaf · 在线 LaTeX 论文协作编辑器', category: '工具·学术', url: 'https://www.overleaf.com', keywords: 'overleaf latex paper xueshu 论文 论文写作 排版' },
+        { title: 'Zotero · 开源文献管理与引文收集工具', category: '工具·学术', url: 'https://www.zotero.org', keywords: 'zotero wenxian yinyong 文献管理 论文 引用' },
+        { title: 'Notion · 全能协同笔记与结构化知识库', category: '工具·效率', url: 'https://www.notion.so', keywords: 'notion biji zhishiku 笔记 知识库 文档 待办' },
+        { title: 'Google Scholar · 全球海量学术论文与文献搜索', category: '工具·学术', url: 'https://scholar.google.com', keywords: 'scholar google xueshu 谷歌学术 学术搜索 论文' },
+        { title: 'VS Code · 强大且现代的代码编辑器', category: '工具·开发', url: 'https://code.visualstudio.com', keywords: 'vscode code biancheng kaifa 代码编辑器 编程 开发' },
+        { title: 'GitHub · 世界领先的代码托管与开源社区', category: '工具·开发', url: 'https://github.com', keywords: 'github git daima kaifa 代码托管 开源 仓库' },
+        { title: 'Google Colab · 免费云端 Jupyter Python 实验室', category: '工具·开发', url: 'https://colab.research.google.com', keywords: 'colab jupyter python machine learning 机器学习 在线编程 深度学习' },
+        { title: 'Anaconda · 科学计算与 Python 虚拟环境管理', category: '工具·开发', url: 'https://www.anaconda.com', keywords: 'anaconda conda python huanjing 虚拟环境 科学计算 数据分析' },
+        { title: 'Figma · 现代协作式 UI/UX 界面与原型设计', category: '工具·设计', url: 'https://www.figma.com', keywords: 'figma sheji ui ux 原型 界面设计 矢量图' },
+        { title: 'Excalidraw · 手绘风格架构图与即时白板', category: '工具·设计', url: 'https://excalidraw.com', keywords: 'excalidraw baiban shouhui 白板 手绘 架构图 流程图 涂鸦' },
+        { title: 'Todoist · 清晰优雅的待办清单与日程管理', category: '工具·效率', url: 'https://todoist.com', keywords: 'todoist daiban rili 任务清单 待办事项 效率 日程' },
     ];
 
     const closeButton = document.getElementById('spotlight-close');
@@ -187,7 +217,8 @@ if ('IntersectionObserver' in window) {
             if (item.url.endsWith('.apk')) {
                 a.setAttribute('download', 'lanmaospace.apk');
             }
-            a.innerHTML = '<span class="spotlight-item-icon" aria-hidden="true">' + item.icon + '</span>' +
+            const glyph = categoryIcons[item.category] || 'globe';
+            a.innerHTML = '<span class="spotlight-item-icon" aria-hidden="true"><svg class="lm-icon" width="20" height="20"><use href="/images/lanmao-icons.svg#' + glyph + '"/></svg></span>' +
                 '<div class="spotlight-item-text">' +
                 '<span class="spotlight-item-title">' + escapeHtml(item.title) + '</span>' +
                 '<span class="spotlight-item-cat">' + escapeHtml(item.category) + '</span>' +

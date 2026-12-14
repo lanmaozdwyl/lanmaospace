@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <symbol id="orbit" viewBox="0 0 110 72">
+    <g stroke="#ffdea0" fill="none">
+      <ellipse cx="55" cy="40" rx="40" ry="8.5" transform="rotate(-20 55 40)" opacity=".86"/>
+      <path d="M34 46a21 21 0 0 1 41-10M37 53a21 21 0 0 0 39-11" stroke-width="1.6"/>
+      <path d="M41 34q6-12 21-12m-12 35q9 4 16-2" opacity=".46"/>
+    </g>
+    <g fill="#ffdea0">
+      <path d="m80 5 1.3 6L87 13l-5.6 1.5L80 21l-1.5-6.5L73 13l5.6-2ZM24 18l.9 3.5 3.1 1-3.1.8L24 27l-.9-3.7L20 22.5l3.1-1Z"/>
+      <circle cx="61" cy="10" r="1.2"/><circle cx="84" cy="56" r="1.25"/><circle cx="36" cy="11" r=".9"/><circle cx="29" cy="62" r="2.3"/>
+    </g>
+  </symbol>
+  <symbol id="leaves" viewBox="0 0 110 72">
+    <circle cx="53" cy="33" r="24" fill="#ffcb76"/>
+    <g fill="#214a41">
+      <path d="M46 62Q13 53 19 30q17 3 22 18L27 38l14 14-9-2 15 8Z"/>
+      <path d="M64 64q18-36 28-29-2 25-29 30l21-19Z"/>
+      <path d="M55 68Q34 29 64 10q3 13-7 21l8-3q0 6-10 13l7-3Z"/>
+    </g>
+    <path d="M54 66Q46 35 60 17M15 30q12 1 20 11m31 18q11-20 23-24" stroke="#d2dca0" fill="none"/>
+    <path d="M18 13q15-2 13 9 5-9 13-7-5 12-13 10-15-1-13-12Z" fill="#ffdea0"/>
+  </symbol>
+  <symbol id="time" viewBox="0 0 110 72">
+    <g fill="none" stroke="#f8d6a9">
+      <circle cx="55" cy="37" r="30" opacity=".6"/>
+      <circle cx="55" cy="37" r="25" opacity=".95" stroke-dasharray="1.4 3.83" stroke-width="2"/>
+      <path d="M55 6a31 31 0 0 1 31 31" stroke-width="3"/>
+      <path d="M55 16v21l13 8" stroke-linecap="round" stroke-width="2"/>
+      <path d="M14 37h6m70 0h6" opacity=".75"/>
+    </g>
+    <circle cx="55" cy="37" r="3" fill="#f8d6a9"/>
+  </symbol>
+</svg>

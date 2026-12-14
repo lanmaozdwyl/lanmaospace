@@ -65,7 +65,8 @@ async function identify(){
  },50);
  schemaTimer?.unref?.();
 }
-if(host){
+async function startReview(){
  try{client=await getSupabase();client.auth.onAuthStateChange((event)=>{if(event==='SIGNED_OUT')clear();else if(event==='SIGNED_IN')setTimeout(()=>identify(),0);});await identify();}
  catch(error){console.error('审核入口加载失败',error);}
 }
+if(host)startReview();

@@ -10,16 +10,17 @@
     <title>学习空间 | 蓝昴空间</title>
     <link rel="preconnect" href="https://kyhhzaftsyakibdisiqj.supabase.co" crossorigin>
     <link rel="icon" href="/images/icon-192.png">
-    <link rel="stylesheet" href="/style.css">
-    <link rel="stylesheet" href="/mobile.css">
-    <link rel="stylesheet" href="/study/study.css?v=20261207a">
+    <link rel="stylesheet" href="/style.css?v=20261214a">
+    <link rel="stylesheet" href="/mobile.css?v=20261214a">
+    <link rel="stylesheet" href="/study/study.css?v=20261214a">
     <link rel="modulepreload" href="/lib/supabase-client.js">
     <link rel="modulepreload" href="/lib/vendor/supabase-js-2.39.0.mjs">
+<script src="/lib/browser-basics.js?v=20261214a" defer></script>
 </head>
 <body class="study-page">
     <a href="#study-main" class="skip-link">跳到学习空间</a>
     <header class="study-top">
-        <a href="/" class="study-brand">蓝昴空间</a>
+        <a href="/" class="study-brand" aria-label="蓝昴空间首页"><svg width="27" height="27" aria-hidden="true" class="lm-icon brand-mark"><use href="/images/lanmao-icons.svg#cat"/></svg><span>蓝昴空间</span></a>
         <nav aria-label="学习空间导航">
             <a href="#focus">计时</a>
             <a href="#study-plan">目标与复盘</a>
@@ -33,15 +34,31 @@
             <p>定个目标，专注一段时间，留下一句复盘。</p>
         </div>
         <section class="study-resume" id="review" aria-labelledby="study-resume-title">
-            <h2 id="study-resume-title">继续上次学习</h2>
-            <p id="study-previous-next" hidden></p>
-            <p id="review-guide" role="status" hidden></p>
+            <h2 id="study-resume-title" class="study-sr">阅读与复习</h2>
             <div class="study-resume-actions" id="study-actions">
+                <svg width="19" height="19" aria-hidden="true" class="lm-icon"><use href="/images/lanmao-icons.svg#book"/></svg>
                 <button id="review-today" type="button" hidden></button>
                 <a id="study-continue-reading" href="/reader.html">打开书架 ↗</a>
                 <a id="study-focus-read" href="/reader.html" hidden>专注读 25 分钟 ↗</a>
             </div>
         </section>
+        <p id="study-previous-next" class="study-hint" hidden></p>
+        <p id="review-guide" class="study-hint" role="status" hidden></p>
+        <details id="card-manager" class="study-resume" hidden>
+            <summary><svg width="19" height="19" aria-hidden="true" class="lm-icon"><use href="/images/lanmao-icons.svg#pages"/></svg>我的复习卡</summary>
+            <label>搜索问题或书名<input id="card-search" type="search"></label>
+            <label><input id="card-archived" type="checkbox"> 显示已归档</label>
+            <label>匹配的卡片<select id="card-list"></select></label>
+            <form id="card-edit" hidden>
+                <label>问题<textarea id="card-question" required maxlength="350"></textarea></label>
+                <label>下次复习<input id="card-date" type="date" required></label>
+                <p id="card-draft-status" role="status"></p>
+                <button id="card-discard" type="button" hidden>放弃本页修改</button>
+                <button>保存修改</button> <button id="card-archive" type="button">归档</button>
+            </form>
+            <details id="card-history" hidden><summary>最近练习记录</summary><ol></ol></details>
+            <p id="card-count" role="status"></p>
+        </details>
         <section id="review-session" class="study-resume" hidden aria-label="今日待复习">
             <h2 id="review-question" tabindex="-1"></h2>
             <p id="review-instruction"></p>
@@ -64,47 +81,32 @@
             </div>
             <button id="review-close" type="button">收起复习</button>
         </section>
-        <details id="card-manager" class="study-resume" hidden>
-            <summary>我的复习卡</summary>
-            <label>搜索问题或书名<input id="card-search" type="search"></label>
-            <label><input id="card-archived" type="checkbox"> 显示已归档</label>
-            <label>匹配的卡片<select id="card-list"></select></label>
-            <form id="card-edit" hidden>
-                <label>问题<textarea id="card-question" required maxlength="350"></textarea></label>
-                <label>下次复习<input id="card-date" type="date" required></label>
-                <p id="card-draft-status" role="status"></p>
-                <button id="card-discard" type="button" hidden>放弃本页修改</button>
-                <button>保存修改</button> <button id="card-archive" type="button">归档</button>
-            </form>
-            <details id="card-history" hidden><summary>最近练习记录</summary><ol></ol></details>
-            <p id="card-count" role="status"></p>
-        </details>
         <div class="study-resume" id="card-undo-wrap" hidden><button id="card-undo" type="button">撤销上一次卡片操作</button></div>
         <p id="review-message" tabindex="-1" role="status"></p>
         <div class="study-grid">
             <section class="section section-light" id="focus" aria-labelledby="focus-title">
         <div class="container">
-            <div class="section-header">
-                <h2 class="section-title" id="focus-title"><span aria-hidden="true">🍅</span> 学术专注番茄钟</h2>
-                <p class="section-desc">25 分钟沉浸阅读与研究，5 分钟小憩放松 · 当前账号在本机独立保存</p>
-            </div>
-
             <div class="focus-card">
+                <div class="section-header">
+                    <h2 class="section-title" id="focus-title">专注计时</h2>
+                    <p class="section-desc">选择一段时间，专心做一件事。</p>
+                </div>
                 <button type="button" class="focus-zen-close-btn" id="focus-zen-close" aria-label="退出禅定模式 (按 Esc 退出)" title="退出禅定模式 (按 Esc 退出)">✕</button>
-                <div class="focus-modes" role="tablist" aria-label="专注模式切换">
-                    <button type="button" class="focus-mode-btn active" data-time="1500" data-mode="focus">🍅 25m 深度专注</button>
-                    <button type="button" class="focus-mode-btn" data-time="300" data-mode="short-break">☕ 5m 短暂小憩</button>
-                    <button type="button" class="focus-mode-btn" data-time="900" data-mode="long-break">🌿 15m 深度长休</button>
+                <div class="focus-modes" role="group" aria-label="专注模式切换">
+                    <button type="button" class="focus-mode-btn active" data-time="1500" data-mode="focus"><span>专注</span> <span class="mode-duration">25 分钟</span></button>
+                    <button type="button" class="focus-mode-btn" data-time="300" data-mode="short-break"><span>短休</span> <span class="mode-duration">5 分钟</span></button>
+                    <button type="button" class="focus-mode-btn" data-time="900" data-mode="long-break"><span>长休</span> <span class="mode-duration">15 分钟</span></button>
                 </div>
 
                 <div class="focus-display-wrap">
-                    <div class="focus-circle-progress" aria-hidden="true">
-                        <svg viewBox="0 0 240 240" class="focus-svg">
+                    <div class="focus-circle-progress">
+                        <svg viewBox="0 0 240 240" class="focus-svg" aria-hidden="true">
+                            <circle class="focus-ticks" cx="120" cy="120" r="115" fill="none" pathLength="60" stroke-dasharray=".11 .89"></circle>
                             <circle class="focus-circle-bg" cx="120" cy="120" r="104"></circle>
                             <circle class="focus-circle-bar" id="focus-progress-circle" cx="120" cy="120" r="104"></circle>
                         </svg>
                         <div class="focus-center-text">
-                            <span class="focus-timer-text" id="focus-main-timer">25:00</span>
+                            <span class="focus-timer-text" id="focus-main-timer" role="timer" aria-label="剩余时间">25:00</span>
                             <span class="focus-status-text" id="focus-main-status">准备开启专注</span>
                         </div>
                     </div>
@@ -126,13 +128,13 @@
                         <span>重置</span>
                     </button>
                     <button type="button" class="focus-btn focus-btn-icon" id="focus-sound-toggle" aria-label="提示音开关" title="提示音开启/关闭 (快捷键 M)">
-                        <span id="focus-sound-icon" aria-hidden="true">🔔</span>
+                        <span id="focus-sound-icon" aria-hidden="true" hidden>🔔</span><svg width="20" height="20" aria-hidden="true" class="lm-icon"><use href="/images/lanmao-icons.svg#bell"/></svg>
                     </button>
                     <button type="button" class="focus-btn focus-btn-icon" id="focus-ambient-toggle" aria-label="伴读白噪音联动开关" title="伴读声音联动开关 (专注自动播放/休息静音)" aria-pressed="true">
-                        <span id="focus-ambient-icon" aria-hidden="true">🎧</span>
+                        <span id="focus-ambient-icon" aria-hidden="true" hidden>🎧</span><svg width="20" height="20" aria-hidden="true" class="lm-icon"><use href="/images/lanmao-icons.svg#phones"/></svg>
                     </button>
                     <button type="button" class="focus-btn focus-btn-icon" id="focus-zen-toggle" aria-label="全屏禅定沉浸模式" title="全屏禅定沉浸模式 (快捷键 Z)">
-                        <span id="focus-zen-icon" aria-hidden="true">⛶</span>
+                        <span id="focus-zen-icon" aria-hidden="true" hidden>⛶</span><svg width="20" height="20" aria-hidden="true" class="lm-icon"><use href="/images/lanmao-icons.svg#expand"/></svg>
                     </button>
                 </div>
 
@@ -164,7 +166,7 @@
     </section>
             <section class="study-plan" id="study-plan" aria-labelledby="study-plan-title">
                 <h2 id="study-plan-title">今日目标与复盘</h2>
-                <p>记录保存在当前浏览器。每个账号有自己的今日记录。</p>
+                <p>记录仅保存在当前账号的本机浏览器中。</p>
                 <form id="study-form" method="dialog">
                     <fieldset id="study-fields" disabled>
                         <label for="study-goal">今天要完成什么？</label>
@@ -230,8 +232,8 @@
         <section class="section section-light" id="ambient" aria-labelledby="ambient-title">
         <div class="container">
             <div class="section-header">
-                <h2 class="section-title" id="ambient-title"><span aria-hidden="true">🎧</span> 沉浸伴读白噪声</h2>
-                <p class="section-desc">自然实录与柔和木鱼 · 轻声陪伴阅读 · 选择后才加载音频</p>
+                <h2 class="section-title" id="ambient-title">自然声音</h2>
+                <p class="section-desc">挑一种声音陪你读书，按下播放后开始。</p>
             </div>
 
             <div class="ambient-card">
@@ -508,10 +510,10 @@
     </main>
     <script src="/memo-config.js" defer></script>
     <script type="module" src="/auth-guard.js"></script>
-    <script type="module" src="/mobile-nav.js"></script>
+    <script type="module" src="/mobile-nav.js?v=20261214a"></script>
     <script type="module" src="/ambient.js?v=20261213i"></script>
     <script type="module" src="/focus.js?v=20261213e"></script>
     <script type="module" src="/study/study.js?v=20261213j"></script>
-    <script type="module" src="/lib/app-shell.mjs?v=20261213b"></script>
+    <script type="module" src="/lib/app-shell.mjs?v=20261214a"></script>
 </body>
 </html>

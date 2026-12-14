@@ -2160,6 +2160,36 @@
         }
     }
 
+    // 顶部推荐和下方书目从同一条记录生成封面，阅读位置单独计算。
+    const guideMarks = {prince: 'orbit', solitude: 'leaves', flow: 'time'};
+    function shelfCoverMarkup(b) {
+        const theme = b.coverTheme || getCoverThemeByTitle(b.title);
+        const coverImg = b.coverUrl || b.cover;
+        const mark = Object.hasOwn(guideMarks, b.id) ? guideMarks[b.id] : '';
+        const title = escapeHtml(b.title).replace('》', mark ? '》<br>' : '》<wbr>');
+        return `
+            <div class="card-cover-wrap cover-style-${escapeHtml(theme)}" aria-hidden="true">
+                ${coverImg ? `<img src="${escapeHtml(coverImg)}" class="card-cover-img" alt="" loading="lazy">` : `
+                    <div class="card-cover-generated">
+                        <div class="cover-gen-frame">
+                            ${mark ? `<svg class="cover-mark" viewBox="0 0 110 72" aria-hidden="true"><use href="/images/cover-marks.svg#${mark}"/></svg>` : ''}
+                            <div class="cover-gen-title">${title}</div>
+                            <div class="cover-gen-author">${escapeHtml(b.author || '佚名')}</div>
+                        </div>
+                        <div class="cover-gen-bottom-tag">${escapeHtml(b.format === 'pdf' ? 'PDF' : (b.tag || '经典'))}</div>
+                    </div>
+                `}
+                <div class="card-cover-spine"></div>
+                <div class="card-cover-edge"></div>
+            </div>
+        `;
+    }
+
+    function hasStartedReading(record) {
+        return !!record && (record.hasRead === true || record.chapterIndex > 0 ||
+            record.page > 1 || record.scrollRatio > 0);
+    }
+
     function updateBookshelfHero() {
         const heroCard = document.getElementById('shelf-hero-card');
         if (!heroCard) return;
@@ -2176,7 +2206,7 @@
         }
 
         const book = state.books[bookId] || BUILTIN_BOOKS.prince;
-        const heroEmoji = document.getElementById('shelf-hero-emoji');
+        const heroStatus = document.getElementById('shelf-hero-status');
         const heroTitle = document.getElementById('shelf-hero-title');
         const heroAuthor = document.getElementById('shelf-hero-author');
         const heroChapter = document.getElementById('shelf-hero-chapter');
@@ -2184,7 +2214,7 @@
         const heroPct = document.getElementById('shelf-hero-pct');
         const heroCover = document.getElementById('shelf-hero-cover');
 
-        if (heroEmoji) heroEmoji.textContent = book.coverEmoji || '📖';
+        if (heroCover) heroCover.innerHTML = shelfCoverMarkup(book);
         if (heroTitle) heroTitle.textContent = book.title;
         if (heroAuthor) heroAuthor.textContent = book.author || '经典著作';
 
@@ -2194,32 +2224,21 @@
         }
 
         const totalChapters = (book.chapters && book.chapters.length) || 1;
-        const isRead = !!saved && (saved.bookId === bookId || !saved.bookId) && (chapterIndex > 0 || page > 1 || (saved && saved.hasRead));
+        const isRead = hasStartedReading(saved) && (saved.bookId === bookId || !saved.bookId);
         let pct = 0;
         if (isRead) {
             const isScroll = saved && (saved.mode === 'scroll' || (saved.totalPages === 1 && typeof saved.scrollRatio === 'number' && saved.scrollRatio > 0));
             pct = calculateReadingProgress(book, chapterIndex, page, (saved && saved.totalPages) || 1, (saved && saved.scrollRatio), isScroll);
         }
+        if (heroStatus) heroStatus.textContent = isRead ? '最近在读' : '推荐试读';
         if (heroBar) heroBar.style.width = pct + '%';
         if (heroPct) {
-            heroPct.textContent = pct > 0 ? `已读 ${pct}%` : '未读 · 第 1 章';
+            heroPct.textContent = pct > 0 ? `已读 ${pct}%` : isRead ? '已开始阅读' : book.format === 'pdf' ? '未读 · 第 1 页' : '未读 · 第 1 章';
         }
         const continueBtn = document.getElementById('shelf-hero-continue-btn');
         if (continueBtn) {
             const btnSpan = continueBtn.querySelector('span');
-            if (btnSpan) btnSpan.textContent = pct > 0 ? '▶ 继续阅读' : '▶ 开始阅读';
-        }
-
-        if (heroCover) {
-            if (bookId === 'prince') {
-                heroCover.style.background = 'linear-gradient(135deg, #f4a261, #e76f51)';
-            } else if (bookId === 'solitude') {
-                heroCover.style.background = 'linear-gradient(135deg, #457b9d, #1d3557)';
-            } else if (bookId === 'flow') {
-                heroCover.style.background = 'linear-gradient(135deg, #2a9d8f, #264653)';
-            } else {
-                heroCover.style.background = 'linear-gradient(135deg, #9d4edd, #5a189a)';
-            }
+            if (btnSpan) btnSpan.textContent = isRead ? '▶ 继续阅读' : '▶ 开始阅读';
         }
 
         if (continueBtn) {
@@ -2260,7 +2279,7 @@
         bookList.forEach(b => {
             const prog = loadBookProgress(b.id);
             const isScroll = prog && (prog.mode === 'scroll' || (prog.totalPages === 1 && typeof prog.scrollRatio === 'number' && prog.scrollRatio > 0));
-            const pct = prog ? calculateReadingProgress(b, prog.chapterIndex, prog.page, prog.totalPages, prog.scrollRatio, isScroll) : 0;
+            const pct = hasStartedReading(prog) ? calculateReadingProgress(b, prog.chapterIndex, prog.page, prog.totalPages, prog.scrollRatio, isScroll) : 0;
             const ts = prog && prog.timestamp ? prog.timestamp : (b.addedAt || 0);
             bookMetaMap[b.id] = { pct, ts, prog };
         });
@@ -2299,31 +2318,13 @@
             const meta = bookMetaMap[b.id] || { pct: 0, ts: 0 };
             const pct = meta.pct || 0;
             const tagLabel = isPdf ? 'PDF 3D' : (b.tag || (isCustom ? '本地离线' : '典藏'));
-            const theme = b.coverTheme || getCoverThemeByTitle(b.title);
-            const coverImg = b.coverUrl || b.cover;
-
             const card = document.createElement('div');
             card.className = `book-card-item ${isCustom ? 'custom-card' : 'builtin-card'}`;
             card.dataset.book = b.id;
             card.tabIndex = 0;
             card.setAttribute('role', 'button');
 
-            // 微信读书风格立体精装封面
-            const coverHtml = `
-                <div class="card-cover-wrap cover-style-${escapeHtml(theme)}">
-                    ${coverImg ? `<img src="${escapeHtml(coverImg)}" class="card-cover-img" alt="${escapeHtml(b.title)}" loading="lazy">` : `
-                        <div class="card-cover-generated">
-                            <div class="cover-gen-frame">
-                                <div class="cover-gen-title">${escapeHtml(b.title)}</div>
-                                <div class="cover-gen-author">${escapeHtml(b.author || '佚名')}</div>
-                            </div>
-                            <div class="cover-gen-bottom-tag">${escapeHtml(isPdf ? 'PDF' : (b.tag || '经典'))}</div>
-                        </div>
-                    `}
-                    <div class="card-cover-spine"></div>
-                    <div class="card-cover-edge"></div>
-                </div>
-            `;
+            const coverHtml = shelfCoverMarkup(b);
 
             const delButtonHtml = isCustom
                 ? `<button type="button" class="card-delete-btn" data-delete-book="${escapeHtml(b.id)}" title="移除此本地书籍" aria-label="移除此书籍">✕</button>`
@@ -2332,7 +2333,7 @@
             const progressBadgeHtml = `
                 <div class="card-progress-pill">
                     <div class="card-progress-bar"><div class="card-progress-fill" style="width: ${Math.min(100, pct)}%"></div></div>
-                    <span>${pct > 0 ? (pct >= 100 ? '已读完' : `已读 ${pct}%`) : '未读'}</span>
+                    <span>${pct > 0 ? (pct >= 100 ? '已读完' : `已读 ${pct}%`) : hasStartedReading(meta.prog) ? '已开始阅读' : '未读'}</span>
                 </div>
             `;
 
@@ -5081,6 +5082,8 @@
     function setImportingState(isImporting, message) {
         const shelfInput = document.getElementById('shelf-file-input');
         if (shelfInput) shelfInput.disabled = isImporting;
+        const quickInput = document.getElementById('shelf-quick-file');
+        if (quickInput) quickInput.disabled = isImporting;
         const drawerInput = document.getElementById('file-input');
         if (drawerInput) drawerInput.disabled = isImporting;
         const shelfDrop = document.getElementById('shelf-drop-zone');
@@ -5112,6 +5115,8 @@
     function resetFileInputs() {
         const shelfInput = document.getElementById('shelf-file-input');
         if (shelfInput) shelfInput.value = '';
+        const quickInput = document.getElementById('shelf-quick-file');
+        if (quickInput) quickInput.value = '';
         const drawerInput = document.getElementById('file-input');
         if (drawerInput) drawerInput.value = '';
     }
@@ -6304,8 +6309,9 @@
         }
 
         // 书架本地文件选择与拖拽导入
-        const shelfFileInput = document.getElementById('shelf-file-input');
-        if (shelfFileInput) {
+        for (const id of ['shelf-file-input', 'shelf-quick-file']) {
+            const shelfFileInput = document.getElementById(id);
+            if (!shelfFileInput) continue;
             shelfFileInput.addEventListener('change', (e) => {
                 const file = e.target.files && e.target.files[0];
                 if (file) handleLocalFileInput(file);

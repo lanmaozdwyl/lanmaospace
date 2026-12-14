@@ -7,17 +7,18 @@
     <meta name="description" content="蓝昴空间在线阅读器：微信读书风格排版、我的书架总览、左右分页翻页、羊皮纸与护眼夜间主题、纯本地离线解析畅读。">
     <title>伴读阅读器 | 蓝昴空间</title>
     <link rel="preconnect" href="https://kyhhzaftsyakibdisiqj.supabase.co" crossorigin>
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=20261214a">
     <link rel="stylesheet" href="lib/openpageflip/openpageflip.css">
     <link rel="stylesheet" href="lib/pageflipopen/pageflipopen.css">
-    <link rel="stylesheet" href="reader.css?v=20261213j">
+    <link rel="stylesheet" href="reader.css?v=20261214a">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📖</text></svg>">
     <link rel="manifest" href="manifest.json">
-    <link rel="preload" as="script" href="reader.js?v=20261213j">
+    <link rel="preload" as="script" href="reader.js?v=20261214a">
     <link rel="modulepreload" href="/lib/reader-account.mjs">
     <link rel="modulepreload" href="/lib/reader-records.mjs?v=20261213j">
     <link rel="modulepreload" href="/lib/supabase-client.js">
     <link rel="modulepreload" href="/lib/vendor/supabase-js-2.39.0.mjs">
+<script src="/lib/browser-basics.js?v=20261214a" defer></script>
 </head>
 <body class="reader-body">
     <p id="reader-session-status" role="status">正在打开当前账号的书架…</p>
@@ -28,25 +29,25 @@
         <header class="shelf-header">
             <div class="shelf-header-left">
                 <a href="/" class="shelf-back-home" title="返回蓝昴空间首页" aria-label="返回首页">
-                    <span aria-hidden="true">‹</span>
+                    <svg width="19" height="19" aria-hidden="true" class="lm-icon"><use href="/images/lanmao-icons.svg#back"/></svg>
                     <span>蓝昴空间</span>
                 </a>
                 <h1 class="shelf-brand-title">我的书架</h1>
             </div>
             <div class="shelf-header-right">
                 <button type="button" class="shelf-tool-btn" id="shelf-toggle-noise" title="选择伴读声音" aria-label="伴读声音" aria-haspopup="dialog" aria-expanded="false" aria-controls="reader-audio-panel">
-                    <span aria-hidden="true">🎧</span>
+                    <svg class="lm-icon" width="20" height="20" aria-hidden="true"><use href="/images/lanmao-icons.svg#phones"/></svg>
                     <span class="shelf-badge" id="shelf-noise-badge">声音</span>
                 </button>
                 <button type="button" class="shelf-tool-btn" id="shelf-toggle-pomodoro" title="学术番茄专注钟" aria-label="学术专注钟">
-                    <span aria-hidden="true">🍅</span>
+                    <svg class="lm-icon" width="20" height="20" aria-hidden="true"><use href="/images/lanmao-icons.svg#clock"/></svg>
                     <span class="shelf-badge" id="shelf-pomodoro-badge">25:00</span>
                 </button>
                 <button type="button" class="shelf-tool-btn" id="shelf-theme-btn" title="切换背景主题" aria-label="切换主题">
-                    <span aria-hidden="true">🎨</span>
+                    <svg class="lm-icon" width="20" height="20" aria-hidden="true"><use href="/images/lanmao-icons.svg#palette"/></svg>
                 </button>
                 <a href="space.html" class="shelf-tool-btn shelf-space-btn" id="shelf-btn-space" title="我的个人空间" aria-label="前往个人空间">
-                    <span aria-hidden="true">♙</span>
+                    <svg class="lm-icon" width="20" height="20" aria-hidden="true"><use href="/images/lanmao-icons.svg#person"/></svg>
                     <span class="shelf-badge">空间</span>
                 </a>
             </div>
@@ -64,28 +65,25 @@
             <!-- 最近在读 / 断点续读 Hero 卡片 -->
             <section class="shelf-hero-section">
                 <div class="shelf-hero-card" id="shelf-hero-card">
-                    <div class="hero-cover" id="shelf-hero-cover">
-                        <span class="hero-emoji" id="shelf-hero-emoji">📙</span>
-                        <div class="hero-spine-line" aria-hidden="true"></div>
-                    </div>
+                    <div class="hero-cover" id="shelf-hero-cover" aria-hidden="true"></div>
                     <div class="hero-meta">
                         <div class="hero-badge-row">
-                            <span class="hero-status-tag">最近在读</span>
+                            <span class="hero-status-tag" id="shelf-hero-status">推荐试读</span>
                             <span class="hero-chapter-tag" id="shelf-hero-chapter">第一章</span>
                         </div>
-                        <h2 class="hero-title" id="shelf-hero-title">小王子 (The Little Prince)</h2>
+                        <h2 class="hero-title" id="shelf-hero-title">《小王子》站内导读</h2>
                         <p class="hero-author" id="shelf-hero-author">安托万·德·圣-埃克苏佩里</p>
                         
                         <!-- 阅读进度条 -->
                         <div class="hero-progress-wrap">
                             <div class="hero-progress-bar">
-                                <div class="hero-progress-fill" id="shelf-hero-bar" style="width: 15%;"></div>
+                                <div class="hero-progress-fill" id="shelf-hero-bar" style="width: 0%"></div>
                             </div>
-                            <span class="hero-progress-text" id="shelf-hero-pct">已读 15%</span>
+                            <span class="hero-progress-text" id="shelf-hero-pct">未读 · 第 1 章</span>
                         </div>
 
                         <button type="button" class="hero-continue-btn" id="shelf-hero-continue-btn">
-                            <span>▶ 继续阅读</span>
+                            <span>▶ 开始阅读</span>
                         </button>
                     </div>
                 </div>
@@ -95,34 +93,37 @@
             <section class="shelf-grid-section">
                 <div class="shelf-section-bar">
                     <div class="shelf-heading-group">
-                        <h3 class="shelf-grid-heading">精选伴读典藏</h3>
-                        <span class="shelf-books-count" id="shelf-books-count">(3 本)</span>
+                        <h3 class="shelf-grid-heading">全部书籍</h3>
+                        <span class="shelf-books-count" id="shelf-books-count"></span>
+                        <label class="shelf-quick-import" for="shelf-quick-file"><svg width="17" height="17" aria-hidden="true" class="lm-icon"><use href="/images/lanmao-icons.svg#upload"/></svg>导入书籍
+                            <input type="file" id="shelf-quick-file" accept=".txt,.md,.pdf,text/plain,text/markdown,application/pdf" class="reader-file-picker">
+                        </label>
                     </div>
                     <div class="shelf-controls-group">
                         <div class="shelf-search-wrap">
-                            <span class="shelf-search-icon" aria-hidden="true">🔍</span>
+                            <span class="shelf-search-icon" aria-hidden="true"><svg width="17" height="17" aria-hidden="true" class="lm-icon"><use href="/images/lanmao-icons.svg#search"/></svg></span>
                             <input type="search" id="shelf-search-input" class="shelf-search-input" placeholder="搜索书名或作者…" aria-label="搜索书架书籍">
                             <button type="button" id="shelf-search-clear" class="shelf-search-clear" aria-label="清空搜索" hidden>✕</button>
                         </div>
                         <div class="shelf-sort-wrap">
                             <select id="shelf-sort-select" class="shelf-sort-select" aria-label="书籍排序方式">
-                                <option value="recent">⏱️ 最近阅读</option>
-                                <option value="progress">📊 阅读进度</option>
-                                <option value="date">📅 添加时间</option>
-                                <option value="title">🔤 书名排序</option>
+                                <option value="recent">最近阅读</option>
+                                <option value="progress">阅读进度</option>
+                                <option value="date">添加时间</option>
+                                <option value="title">书名排序</option>
                             </select>
                         </div>
                         <div class="shelf-view-switcher" id="shelf-view-switcher" role="radiogroup" aria-label="书架视图">
-                            <button type="button" class="view-switch-btn active" id="btn-view-grid" data-mode="grid" title="微信读书网格大封面" aria-label="网格视图" role="radio" aria-checked="true">☵</button>
-                            <button type="button" class="view-switch-btn" id="btn-view-list" data-mode="list" title="详细列表视图" aria-label="列表视图" role="radio" aria-checked="false">☰</button>
-                            <button type="button" class="view-switch-btn" id="btn-view-shelf" data-mode="shelf" title="实木层架视图" aria-label="层架视图" role="radio" aria-checked="false">☶</button>
+                            <button type="button" class="view-switch-btn active" id="btn-view-grid" data-mode="grid" title="网格视图" aria-label="网格视图" role="radio" aria-checked="true"><svg width="17" height="17" aria-hidden="true" class="lm-icon"><use href="/images/lanmao-icons.svg#grid"/></svg></button>
+                            <button type="button" class="view-switch-btn" id="btn-view-list" data-mode="list" title="详细列表视图" aria-label="列表视图" role="radio" aria-checked="false"><svg width="18" height="18" aria-hidden="true" class="lm-icon"><use href="/images/lanmao-icons.svg#list"/></svg></button>
+                            <button type="button" class="view-switch-btn" id="btn-view-shelf" data-mode="shelf" title="实木层架视图" aria-label="层架视图" role="radio" aria-checked="false"><svg width="18" height="18" aria-hidden="true" class="lm-icon"><use href="/images/lanmao-icons.svg#details"/></svg></button>
                         </div>
-                        <button type="button" class="shelf-online-search-btn" id="shelf-btn-storage-guard" aria-haspopup="dialog" aria-controls="storage-guard-dialog">存储与备份</button>
+                        <button type="button" class="shelf-online-search-btn" id="shelf-btn-storage-guard" aria-haspopup="dialog" aria-controls="storage-guard-dialog"><svg width="16" height="16" aria-hidden="true" class="lm-icon"><use href="/images/lanmao-icons.svg#pages"/></svg>存储与备份</button>
                         <button type="button" class="shelf-online-search-btn" id="shelf-btn-online-search" title="在线开源书库搜索与一键导入" aria-label="在线搜书">
-                            <span aria-hidden="true">🌐</span> <span>在线找书</span>
+                            <svg width="16" height="16" aria-hidden="true" class="lm-icon"><use href="/images/lanmao-icons.svg#globe"/></svg><span>在线找书</span>
                         </button>
                     </div>
-                    <span class="shelf-zero-quota-tip"><span aria-hidden="true">🔒</span> 本地离线解析 · 数据仅存本机</span>
+                    <span class="shelf-zero-quota-tip">书籍与阅读记录保存在本机</span>
                 </div>
 
                 <div class="shelf-books-grid" id="shelf-books-grid">
@@ -174,8 +175,8 @@
                         <span class="loading-spin-icon" aria-hidden="true">⏳</span>
                         <span class="loading-text">正在解析本地书籍，请稍候…</span>
                     </div>
-                    <span class="import-big-icon" aria-hidden="true">📥</span>
-                    <h4>打开手机 / 电脑中的本地电子书</h4>
+                    <span class="import-big-icon" aria-hidden="true"><svg width="28" height="28" aria-hidden="true" class="lm-icon"><use href="/images/lanmao-icons.svg#upload"/></svg></span>
+                    <h4>从本机导入电子书</h4>
                     <p>支持 <b>.txt</b>、<b>.md</b> 文本与 <b>.pdf</b> 文档。书架保存在当前账号的此浏览器中。换网址或设备前，请在原站「导出学习备份」，再到新站「恢复书架备份」。核对后再清理旧数据。</p>
                     <div id="reader-legacy-backup" hidden>
                         <p>这个浏览器可能有升级前的旧书架。如果这些资料属于你，请先下载备份，再用下方的「恢复书架备份」导入当前账号。</p>
@@ -759,9 +760,9 @@
     <script src="reader-books.js" defer></script>
     <script src="reader-highlight.js?v=20261213a" defer></script>
     <script src="reader-gesture.js" defer></script>
-    <script src="reader.js?v=20261213j" defer></script>
+    <script src="reader.js?v=20261214a" defer></script>
     <script type="module" src="/focus.js?v=20261213e"></script>
     <script type="module" src="reader-audio.js?v=20261213i"></script>
-    <script type="module" src="/lib/app-shell.mjs?v=20261213b"></script>
+    <script type="module" src="/lib/app-shell.mjs?v=20261214a"></script>
 </body>
 </html>

@@ -173,6 +173,304 @@ try {
         requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     }));
 
+    await scenario('small Android home, legacy browser APIs and timer dismissal', 360, async (page, open) => {
+        await page.emulateMedia({reducedMotion: 'reduce'});
+        await page.setViewportSize({width: 360, height: 665});
+        await page.addInitScript(() => {
+            delete Object.hasOwn;
+            delete Crypto.prototype.randomUUID;
+        });
+        await open('/');
+        const timer = page.locator('#pomodoro-toggle');
+        const panel = page.locator('#pomodoro-panel');
+        await timer.waitFor();
+        await settleLayout(page);
+        assert.deepEqual(await page.evaluate(() => [typeof Object.hasOwn, typeof crypto.randomUUID]), ['function','function']);
+        const navbar = page.locator('.home-nav-tools button:visible');
+        assert.ok(await navbar.count() >= 3);
+        assert.deepEqual(await navbar.evaluateAll(buttons => buttons.filter(el => {
+            const b = el.getBoundingClientRect();
+            return b.left < 0 || b.right > window.innerWidth || b.width < 43.9 || b.height < 43.9;
+        }).map(el => el.id)), []);
+        await timer.tap();
+        await panel.waitFor();
+        const checkPanel = () => panel.evaluate(el => {
+            const b = el.getBoundingClientRect();
+            return b.left >= 0 && b.right <= innerWidth && b.top >= 0 &&
+                b.bottom <= document.querySelector('.mobile-dock').getBoundingClientRect().top;
+        });
+        assert.ok(await checkPanel());
+        await page.locator('#pomodoro-start').focus();
+        await page.keyboard.press('Escape');
+        await panel.waitFor({state:'hidden'});
+        assert.equal(await timer.evaluate(el => el === document.activeElement), true);
+        await timer.tap();
+        await panel.waitFor();
+        await page.locator('#spotlight-trigger').tap();
+        await panel.waitFor({state:'hidden'});
+        await page.locator('#spotlight-input').waitFor();
+        await page.setViewportSize({width:360, height:409});
+        await settleLayout(page);
+        assert.ok(await page.locator('#spotlight-dialog').evaluate(el => {
+            const b = el.getBoundingClientRect();
+            return b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight + 1;
+        }));
+    });
+
+    await scenario('short Android viewport shows five study controls above bottom navigation', 360, async (page, open) => {
+        await page.emulateMedia({reducedMotion: 'reduce'});
+        await page.setViewportSize({width:360, height:665});
+        await open('/study/');
+        await page.locator('#focus-main-start').waitFor();
+        await settleLayout(page);
+        for (const width of [360, 375, 390, 412]) {
+            await page.setViewportSize({width, height:665});
+            await settleLayout(page);
+            const result = await page.evaluate(() => {
+                const limit = document.querySelector('.mobile-dock').getBoundingClientRect().top;
+                const controls = [...document.querySelectorAll('#focus .focus-controls button')];
+                const row = controls.map(el => el.getBoundingClientRect());
+                return [row.length, new Set(row.map(b => Math.round(b.y))).size, row.every(b =>
+                    b.width >= 43.9 && b.height >= 43.9 && b.left >= 0 && b.right <= innerWidth &&
+                    b.bottom <= limit && b.top >= 0 && document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest('button'))];
+            });
+            assert.deepEqual(result, [5,1,true], 'study controls at ' + width);
+        }
+        await page.locator('[data-mode="short-break"].focus-mode-btn').tap();
+        await page.waitForFunction(() => document.querySelector('#focus-main-timer').textContent === '05:00');
+    });
+
+    await scenario('shelf status before one percent and tap through to native file picker', 360, async (page, open) => {
+        await page.setViewportSize({width:360, height:665});
+        await open('/reader.html');
+        await page.waitForFunction(() => document.body.hasAttribute('data-reader-ready') && window.fixture.stores.includes('books_meta'));
+        assert.equal(await page.locator('#shelf-hero-status').innerText(), '推荐试读');
+        assert.equal(await page.locator('#shelf-hero-bar').evaluate(el => el.style.width), '0%');
+        await page.evaluate(() => {
+            const key = 'lanmao_reader_progress_v1:account:00000000-0000-4000-8000-000000000001';
+            localStorage.setItem(key, JSON.stringify({bookId:'prince',chapterIndex:0,page:1,totalPages:1,mode:'scroll',scrollRatio:0.001}));
+        });
+        await open('/reader.html');
+        await page.waitForFunction(() => document.body.hasAttribute('data-reader-ready') && window.fixture.stores.includes('books_meta'));
+        assert.equal(await page.locator('#shelf-hero-status').innerText(), '最近在读');
+        assert.equal(await page.locator('#shelf-hero-pct').innerText(), '已开始阅读');
+        assert.equal(await page.locator('[data-book="prince"] .card-progress-pill').innerText(), '已开始阅读');
+        const quick = page.locator('#shelf-quick-file');
+        assert.equal(await quick.getAttribute('accept'), await page.locator('#shelf-file-input').getAttribute('accept'));
+        const box = await page.locator('.shelf-quick-import').boundingBox();
+        assert.ok(box && box.height >= 44 && box.y >= 0 && box.y + box.height <= 665);
+        const [chooser] = await Promise.all([page.waitForEvent('filechooser'),
+            page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)]);
+        assert.equal(await chooser.element().getAttribute('id'), 'shelf-quick-file');
+        await chooser.setFiles({name:'书架点选测试.txt',mimeType:'text/plain',buffer:Buffer.from('第一章 开始\n本地文件选择完成。')});
+        await page.waitForFunction(() => document.querySelector('#reader-content')?.textContent.includes('本地文件选择完成'));
+        assert.equal(await quick.inputValue(), '');
+        assert.equal(await page.locator('#shelf-file-input').inputValue(), '');
+    });
+
+    await scenario('reader search, form controls and dialogs use the paper theme', 360, async (page, open) => {
+        await page.emulateMedia({colorScheme:'dark', reducedMotion:'reduce'});
+        await open('/reader.html');
+        await page.waitForFunction(() => document.body.hasAttribute('data-reader-ready'));
+        for (const paper of ['parchment','green','white','dark']) {
+            await page.emulateMedia({colorScheme:paper === 'dark' ? 'light' : 'dark'});
+            await page.evaluate(name => document.documentElement.dataset.readerTheme = name, paper);
+            await settleLayout(page);
+            const result = await page.evaluate(() => {
+                const style = selector => getComputedStyle(document.querySelector(selector));
+                const shelf = style('#view-bookshelf');
+                const fields = [...document.querySelectorAll('input[type="search"]')];
+                const dialogs = ['#reader-copy-dialog','#storage-guard-dialog','#reader-audio-panel'];
+                return [
+                    style('#shelf-sort-select').colorScheme,
+                    fields.length,
+                    fields.every(el => getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)' &&
+                        getComputedStyle(el).color === shelf.color &&
+                        getComputedStyle(el, '::placeholder').color === getComputedStyle(document.querySelector('#shelf-search-input'), '::placeholder').color),
+                    dialogs.every(id => style(id).backgroundColor === shelf.backgroundColor),
+                    style('#online-custom-title-input').color === shelf.color,
+                    style('#reader-copy-dialog textarea').color === style('#reader-copy-dialog').color,
+                ];
+            });
+            assert.deepEqual(result, [paper === 'dark' ? 'dark' : 'light', 3, true, true, true, true], paper);
+        }
+    });
+
+    await scenario('active dock preserves page, study links use one history entry', 360, async (page, open, go) => {
+        await page.emulateMedia({reducedMotion:'reduce'});
+        await open('/');
+        const dock = page.locator('.mobile-dock');
+        await dock.waitFor();
+        const first = await page.evaluateHandle(() => window.__lanmaoShellApi);
+        await dock.locator('a[href="/"]').tap();
+        await settleLayout(page);
+        assert.ok(await page.evaluate(previous => previous === window.__lanmaoShellApi, first));
+        await go('/study/');
+        const study = page.frameLocator('iframe[data-shell-pane="study"]');
+        await study.locator('#card-manager').waitFor();
+        const before = await page.evaluate(() => history.length);
+        await page.evaluate(() => {
+            window.fixture.hostToggles = 0;
+            window.addEventListener('lanmao-pane-visibility', () => window.fixture.hostToggles++);
+        });
+        await study.locator('.study-top a[href="#study-plan"]').tap();
+        await page.waitForFunction(() => location.hash === '#study-plan');
+        await settleLayout(page);
+        assert.equal(await page.evaluate(() => history.length), before + 1);
+        assert.equal(await study.locator('body').evaluate(() => location.hash), '#study-plan');
+        await study.locator('#study-goal').fill('当前页保留这条本机草稿');
+        await page.goBack();
+        await page.waitForFunction(() => location.pathname === '/study/' && !location.hash);
+        assert.equal(await study.locator('body').evaluate(() => location.hash), '');
+        await page.waitForFunction(() => document.querySelector('iframe[data-shell-pane="study"]').contentWindow.scrollY < 2);
+        assert.equal(await page.evaluate(() => window.fixture.hostToggles), 0);
+        await page.goBack();
+        await page.waitForFunction(() => window.__lanmaoShellApi.activeKey === 'home');
+        await page.goForward();
+        await page.waitForFunction(() => window.__lanmaoShellApi.activeKey === 'study');
+        await dock.locator('a[href="/study/"]').tap();
+        assert.equal(await study.locator('#study-goal').inputValue(), '当前页保留这条本机草稿');
+        assert.ok(await page.evaluate(previous => previous === window.__lanmaoShellApi, first));
+        await first.dispose();
+    });
+
+    await scenario('failed navigation retries latest book without caching an error page', 360, async (page,open) => {
+        await page.emulateMedia({reducedMotion:'reduce'});
+        let release;
+        const gate = new Promise(resolve => { release = resolve; });
+        await open('/');
+        await page.route('**/reader.html?*', async route => {
+            await gate;
+            await route.abort('failed');
+        }, {times:1});
+        const notice = page.locator('.shell-notice');
+        await page.evaluate(() => window.__lanmaoShellNavigate('/reader.html?book=solitude'));
+        await notice.waitFor();
+        assert.match(await notice.innerText(), /正在打开阅读器/);
+        await page.evaluate(() => window.__lanmaoShellNavigate('/reader.html?book=flow&chapter=1'));
+        const count = await page.evaluate(() => history.length);
+        release();
+        await notice.locator('button').first().waitFor();
+        assert.match(await notice.innerText(), /暂时无法打开/);
+        assert.equal(await page.evaluate(() => window.__lanmaoShellApi.panes.get('reader').ready), false);
+        assert.equal(await page.evaluate(() => window.__lanmaoShellApi.getNavigationSummary()['reader.load']), undefined);
+        await notice.getByRole('button',{name:'重新加载'}).tap();
+        const reader = page.frameLocator('iframe[data-shell-pane="reader"]');
+        await reader.locator('#view-reader').waitFor();
+        await notice.waitFor({state:'hidden'});
+        await page.waitForFunction(() => window.__lanmaoShellApi.panes.get('reader')?.ready);
+        assert.equal(await page.evaluate(() => history.length), count);
+        assert.equal(await page.locator('iframe[data-shell-pane="reader"]').count(), 1);
+        assert.equal(await reader.locator('body').evaluate(() => new URL(location.href).searchParams.get('book')), 'flow');
+        assert.equal(await reader.locator('body').evaluate(() => new URL(location.href).searchParams.get('chapter')), '1');
+    });
+
+    await scenario('offline HTML and stale navigation do not cover the active tab', 360, async (page, open, go) => {
+        await open('/');
+        let release;
+        const gate = new Promise(resolve => { release = resolve; });
+        await page.route('**/study/?shell=1', async route => {
+            await gate;
+            await route.fulfill({status:200,contentType:'text/html',body:'<html><body>暂时离线</body></html>'});
+        }, {times:1});
+        await page.locator('.mobile-dock a[href="/study/"]').tap();
+        const notice = page.locator('.shell-notice');
+        await notice.waitFor();
+        await go('/reader.html');
+        release();
+        await page.waitForFunction(() => window.__lanmaoShellApi.panes.get('study')?.failed);
+        assert.equal(await notice.isVisible(), false);
+        assert.equal(await page.evaluate(() => window.__lanmaoShellApi.activeKey), 'reader');
+        await go('/study/');
+        const study = page.frameLocator('iframe[data-shell-pane="study"]');
+        await study.locator('#focus-main-start').waitFor();
+        assert.equal(await page.locator('iframe[data-shell-pane="study"]').count(), 1);
+        assert.equal(await notice.isVisible(), false);
+    });
+
+    await scenario('active timer keeps a reading shortcut and player clears the controls', 360, async (page,open,go) => {
+        await page.emulateMedia({reducedMotion:'no-preference'});
+        await page.setViewportSize({width:360,height:665});
+        await page.addInitScript(() => {
+            const progress = 'lanmao_reader_progress_v1:account:00000000-0000-4000-8000-000000000001';
+            localStorage.setItem(progress, JSON.stringify({bookId:'flow',page:2,hasRead:true}));
+        });
+        await open('/');
+        await page.waitForFunction(() => window.__lanmaoFocusHost && window.__lanmaoAmbientHost);
+        await page.locator('#pomodoro-toggle').tap();
+        await page.locator('#pomodoro-start').tap();
+        await page.waitForFunction(() => window.__lanmaoFocusHost.getSnapshot().state.isRunning);
+        await page.locator('#pomodoro-close').tap();
+        const secondary = page.locator('.home-secondary-action');
+        assert.equal(await secondary.getAttribute('href'), '/reader.html?book=flow');
+        assert.equal(await page.locator('.home-primary-action').getAttribute('href'), '/study/#focus');
+        await go('/study/');
+        const child = page.frameLocator('iframe[data-shell-pane="study"]');
+        await child.locator('#study-actions[data-primary=clock]').waitFor();
+        await page.locator('#shell-audio-bar').waitFor();
+        await page.evaluate(() => Promise.all(document.querySelector('#shell-audio-bar').getAnimations()
+            .filter(animation => animation.animationName === 'shellBarIn').map(animation => animation.finished)));
+        for (const [width,height] of [[320,640],[360,665],[390,844],[412,730],[768,1024],[740,360]]) {
+            await page.setViewportSize({width,height});
+            await settleLayout(page);
+            const result = await page.evaluate(() => {
+                const frame = document.querySelector('iframe[data-shell-pane="study"]');
+                const stage = frame.getBoundingClientRect();
+                const player = document.querySelector('#shell-audio-bar');
+                const bar = player.getBoundingClientRect();
+                const dock = document.querySelector('.mobile-dock').getBoundingClientRect();
+                const controls = [...frame.contentDocument.querySelectorAll('#focus .focus-controls button')];
+                const inside = [...player.querySelectorAll('button')].every(el => {
+                    const b = el.getBoundingClientRect();
+                    return b.left >= 0 && b.right <= innerWidth && b.width >= 44 && b.height >= 44 &&
+                        document.elementFromPoint(b.x + b.width / 2,b.y + b.height / 2)?.closest('button') === el;
+                });
+                return [
+                    bar.left >= 0 && bar.right <= innerWidth && bar.top >= stage.bottom && bar.bottom <= dock.top,
+                    inside, controls.length,
+                    innerWidth > innerHeight || controls.every(el => {
+                        const b = el.getBoundingClientRect();
+                        return b.top >= 0 && b.bottom <= stage.height + 0.1 && b.width >= 44 && b.height >= 44;
+                    }),
+                ];
+            });
+            assert.deepEqual(result, [true,true,5,true], 'layout at ' + width);
+        }
+        await page.setViewportSize({width:360,height:665});
+        await page.locator('#shell-audio-bar .shell-audio-close').tap();
+        await page.locator('#shell-audio-bar').waitFor({state:'hidden'});
+        await go('/reader.html');
+        await settleLayout(page);
+        assert.equal(await page.locator('#shell-audio-bar').isVisible(), false);
+        await go('/');
+        await page.locator('#pomodoro-toggle').tap();
+        await page.locator('#pomodoro-reset').tap();
+        await page.waitForFunction(() => document.querySelector('.home-secondary-action').getAttribute('href') === '/study/');
+        assert.equal(await page.locator('.home-primary-action').getAttribute('href'), '/reader.html?book=flow');
+    });
+
+    await scenario('slow page can be abandoned without a late overlay', 320, async (page,open) => {
+        await open('/');
+        let release;
+        const gate = new Promise(resolve => { release = resolve; });
+        await page.route('**/study/?shell=1', async route => {
+            await gate;
+            await route.fulfill({path:resolve(dist, 'study/index.html'),contentType:'text/html; charset=utf-8'});
+        }, {times:1});
+        await page.locator('.mobile-dock a[href="/study/"]').tap();
+        const notice = page.locator('.shell-notice');
+        await notice.getByRole('button', {name:'返回首页'}).waitFor({timeout:13000});
+        assert.match(await notice.innerText(), /加载较慢/);
+        await notice.getByRole('button', {name:'返回首页'}).tap();
+        release();
+        await page.waitForFunction(() => window.__lanmaoShellApi.panes.get('study')?.ready);
+        assert.equal(await notice.isVisible(), false);
+        assert.equal(await page.evaluate(() => window.__lanmaoShellApi.activeKey), 'home');
+        await page.locator('.mobile-dock a[href="/study/"]').tap();
+        await page.frameLocator('iframe[data-shell-pane="study"]').locator('#study-goal').waitFor();
+        assert.equal(await notice.isVisible(), false);
+    });
+
     await scenario('delayed deep link, retry and highlight reveal', 390, async (page, open) => {
         await page.emulateMedia({reducedMotion: 'reduce'});
         await prepareSlowBook(page, open);

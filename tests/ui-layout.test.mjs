@@ -112,4 +112,37 @@ test('全站深色模式：配置 color-scheme dark，统一移动端夜间原�
     assert(styleCss.includes('body[data-theme="dark"] dialog::backdrop'), '需适配全局原生弹窗暗黑磨砂毛玻璃');
 });
 
+test('旧移动浏览器补齐自有属性与安全随机编号，并保留原生实现', async () => {
+    const {readFileSync} = await import('node:fs');
+    const {runInNewContext} = await import('node:vm');
+    const script = readFileSync(new URL('../lib/browser-basics.js', import.meta.url), 'utf8');
+    const js = 'delete Object.hasOwn;\n' + script;
+    const context = {isSecureContext:true, crypto:{getRandomValues:bytes => bytes.fill(0xff)}};
+    runInNewContext(js, context);
+    const result = runInNewContext('Object.hasOwn(Object.create(null), "x") || Object.hasOwn({}, "constructor") || !Object.hasOwn({x:0}, "x")',context);
+    assert.equal(result, false);
+    assert.equal(context.crypto.randomUUID(), 'ffffffff-ffff-4fff-bfff-ffffffffffff');
+    assert.equal(Object.prototype.propertyIsEnumerable.call(context.crypto, 'randomUUID'), false);
+    const original = context.crypto.randomUUID;
+    runInNewContext(script,context);
+    assert.equal(original, context.crypto.randomUUID);
+    assert.ok(runInNewContext('const native = Object.hasOwn;\n' + script + '\nObject.hasOwn === native;', {}));
+});
 
+test('不安全来源和缺少随机数时不伪造 UUID，不用普通随机数降级', async () => {
+    const {readFileSync} = await import('node:fs');
+    const {runInNewContext} = await import('node:vm');
+    const script = readFileSync(new URL('../lib/browser-basics.js', import.meta.url), 'utf8');
+    for (const context of [
+        {isSecureContext:false, crypto:{getRandomValues:bytes => bytes}},
+        {isSecureContext:true, crypto:{}},
+        {isSecureContext:true, crypto:Object.freeze({getRandomValues:bytes => bytes})},
+        {isSecureContext:true},
+    ]) {
+        runInNewContext(script,context);
+        assert.equal(context.crypto?.randomUUID, undefined);
+    }
+    const crypto = {getRandomValues(){throw Error('fixture unavailable');}};
+    runInNewContext(script,{isSecureContext:true,crypto});
+    assert.throws(() => crypto.randomUUID(), /fixture unavailable/);
+});
