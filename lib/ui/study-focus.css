@@ -1,0 +1,180 @@
+/* 只调整学习页。计时盘尺寸沿用 study.css，进度弧和模式由 focus.js 更新。 */
+body.study-page #focus .focus-card {
+    background: var(--lm-surface, #fff);
+    color: var(--lm-text, #152d4c);
+    border-radius: var(--lm-radius-panel, 20px);
+}
+
+body.study-page #focus .section-title,
+body.study-page #focus .focus-timer-text,
+body.study-page #focus .focus-stat-val {
+    color: var(--lm-text, #152d4c);
+}
+
+body.study-page #focus .section-desc,
+body.study-page #focus .focus-status-text,
+body.study-page #focus .focus-storage-note,
+body.study-page #focus .focus-shortcuts-hint,
+body.study-page #focus .focus-stat-label,
+body.study-page #focus .focus-stat-val small,
+body.study-page #focus .focus-sync-badge {
+    color: var(--lm-muted, #385573);
+}
+
+body.study-page #focus .focus-shortcuts-hint {
+    margin-top: 0;
+    opacity: 1;
+}
+
+body.study-page #focus .focus-modes {
+    background: var(--lm-bg, #f3f8fe);
+    border-color: transparent;
+    gap: var(--lm-space-1, 4px);
+    padding: var(--lm-space-1, 4px);
+}
+
+body.study-page #focus .focus-mode-btn {
+    color: var(--lm-muted, #385573);
+}
+
+body.study-page #focus .focus-mode-btn.active {
+    background: var(--lm-surface, #fff);
+    color: var(--lm-primary, #0669d6);
+    border-color: currentColor;
+    font-weight: 650;
+}
+
+@media (max-width: 480px) {
+    body.study-page #focus .focus-mode-btn {
+        padding-block: var(--lm-space-1, 4px);
+    }
+}
+
+/* 将原有湖景叠在表盘背后，表盘保留实色底。旧内核仍显示原来的正方形计时盘。 */
+@supports (aspect-ratio: 1) {
+    body.study-page #focus .focus-display-wrap {
+        display: grid;
+        grid: 100% / 100%;
+        place-items: center;
+        width: 100%;
+        max-width: 520px;
+    }
+
+    body.study-page #focus .focus-display-wrap::before {
+        content: "";
+        grid-area: 1 / 1;
+        width: 100%;
+        aspect-ratio: 8 / 3;
+        max-height: 100%;
+        background: url("/images/lanmao-lake.svg") center / contain no-repeat;
+        -webkit-mask-image: radial-gradient(ellipse 50% 50%, #000 45%, transparent);
+        mask-image: radial-gradient(ellipse 50% 50%, #000 45%, transparent);
+        opacity: .65;
+    }
+
+    body.study-page #focus .focus-circle-progress {
+        grid-area: 1 / 1;
+        width: auto;
+        aspect-ratio: 1;
+    }
+}
+
+body.study-page #focus .focus-circle-progress {
+    background: var(--lm-surface, #fff);
+    box-shadow: 0 4px 20px rgba(16, 45, 82, .08);
+}
+
+body.study-page #focus .focus-ticks {
+    stroke: var(--lm-muted, #385573);
+    opacity: .6;
+}
+
+/* 保留窄屏五个触控目标，剩余宽度给可换行的开始按钮。 */
+body.study-page #focus .focus-controls {
+    max-width: 440px;
+}
+
+@media (min-width: 390px) {
+    body.study-page #focus .focus-controls {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) clamp(60px, 16vw, 80px) repeat(3, 44px);
+        gap: var(--lm-space-2, 8px);
+    }
+}
+
+body.study-page #focus .focus-controls > button,
+body.study-page #focus .focus-next-pill-btn {
+    min-height: 44px;
+    padding: 6px 4px;
+    border-radius: var(--lm-radius-control, 12px);
+    background: var(--lm-surface, #fff);
+    color: var(--lm-muted, #385573);
+    line-height: 1.35;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    box-shadow: none;
+}
+
+body.study-page #focus .focus-controls .focus-btn-primary,
+body.study-page #focus .focus-next-pill-btn {
+    background: var(--lm-primary, #0669d6);
+    color: var(--lm-on-primary, #fff);
+    font-weight: 600;
+}
+
+body.study-page #focus .focus-btn-icon[aria-pressed="true"] {
+    background: var(--lm-bg, #f3f8fe);
+    color: var(--lm-primary, #0669d6);
+    border-color: transparent;
+}
+
+/* aria-pressed=false 表示已退出禅定，并非禁用全屏。只给声音开关保留静音斜线。 */
+body.study-page #focus #focus-zen-toggle::after {
+    content: none;
+}
+
+body.study-page #focus button:focus-visible {
+    outline: 2px solid var(--lm-focus, #102139);
+    outline-offset: 2px;
+}
+
+/* 共享禅定样式强制居中。改由自动外边距分配剩余高度，横屏也能滚到模式和退出按钮。 */
+body.study-page.focus-zen-active #focus .focus-card {
+    overflow-y: auto;
+    justify-content: flex-start !important;
+}
+
+body.study-page.focus-zen-active #focus .focus-card > * {
+    flex-shrink: 0;
+}
+
+body.study-page.focus-zen-active #focus .focus-zen-close-btn {
+    position: static;
+    align-self: flex-end;
+    margin-bottom: var(--lm-space-2, 8px);
+}
+
+body.study-page.focus-zen-active #focus .focus-modes {
+    margin-top: auto;
+}
+
+body.study-page.focus-zen-active #focus .focus-stats-row {
+    margin-bottom: auto;
+}
+
+@media (hover: hover) {
+    body.study-page #focus .focus-controls > button:hover,
+    body.study-page #focus .focus-mode-btn:hover,
+    body.study-page #focus .focus-next-pill-btn:hover {
+        box-shadow: inset 0 0 0 1px currentColor;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body.study-page #focus .focus-card,
+    body.study-page #focus .focus-next-action-wrap,
+    body.study-page #focus button {
+        animation: none;
+        transition: none;
+    }
+}
