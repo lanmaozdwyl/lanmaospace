@@ -1,6 +1,6 @@
 # 阅读器基础组件
 
-在页面现有样式之后，依次加载 `lib/ui/tokens.css` 和 [`lib/ui/components.css`](../../lib/ui/components.css)。组件按类启用。未载入主题变量时，可单独加载后者预览，颜色优先沿用阅读纸张、正文和局部回退色。
+在页面现有样式之后，依次加载 `lib/ui/tokens.css` 和 [`lib/ui/components.css`](../../lib/ui/components.css)。组件按类启用。未载入主题变量时，可单独加载后者预览，颜色优先沿用阅读纸张、正文和局部回退色。当前 `reader.html`、`index.html`、`study/index.html` 与 `login.html` 均已载入上述基础样式，其中 `login.html` 的登录/注册容器、输入框与主提交按钮直接复用 `.lm-card`、`.lm-field` 与 `.lm-btn.lm-btn--primary`，四个页面另有各自的局部样式（`home-start.css`、`shelf-start.css`、`study-focus.css`、`login-start.css`）限定作用域。
 
 ## 最小用法
 

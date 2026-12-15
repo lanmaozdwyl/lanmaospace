@@ -1,3 +1,9 @@
+# 蓝昴空间网站第二轮 · 本地集成候选
+
+- 先看[第二轮集成记录、复验与回退](docs/parallel/space-r2-integration.md)。在第一轮候选基线上，已将 `lib/ui/tokens.css`、`lib/ui/components.css` 与四份页面局部样式（`home-start.css`、`shelf-start.css`、`study-focus.css`、`login-start.css`）分别接入 `index.html`、`reader.html`、`study/index.html` 和 `login.html`。
+- 主要可见改进：首页 390px 宽主次入口层级与深色日晕淡边、手机书架 390×844 首排未读与返回已读进度避开固定工具栏、学习页计时盘湖景衬底与 320/360 窄屏五键底栏避让、登录页移除访客返回首页死循环并统一登录/注册/找回切换体验。
+- 协调了 `tests/login-security.test.mjs` 与 `tests/mobile.test.mjs` 对登录页顶栏的旧回环断言，并在 `scripts/verify-browser.mjs` 补充四页首屏与书架进度遮挡长期回归用例。未修改服务端逻辑、权限、版本号或主分支；上线前需统一核对 `lib/ui/` 样式 `?v=` 缓存参数、预取列表与真机软键盘/WebView。
+
 # 蓝昴空间网站第一轮 · 本地集成候选
 
 - 先看[集成记录、复验与回退](docs/parallel/space-r1-integration.md)。页面仅接入 reader.html，原有 CSS 后依次加载 tokens 和 components。当前全站变量供后续复用，首页及学习空间仍沿用原样式。

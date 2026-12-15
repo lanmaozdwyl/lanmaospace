@@ -57,6 +57,8 @@
 
 运行 `node --test tests/ui-tokens.test.mjs` 后，在浏览器中交叉切换系统、手动主题和阅读纸张，检查计算样式并用 Tab 逐项确认焦点。若叠加透明度、图片或渐变，需按实际合成背景重新测量。
 
-## 首次接入
+## 接入范围与复用
 
-本轮仅在阅读页使用[基础组件](components.md)。修改变量后先跑默认测试，再按[首屏检查](visual-checks.md)复核未改区块。试读和复习表单需另测纸张与系统配色相反的情况，尤其是按钮文字、日期和焦点。使用真实表单打开并保存，避免只看静态色板。
+第一轮在 `reader.html` 率先接入 [基础组件](components.md) 与主题变量；第二轮已将 `lib/ui/tokens.css` 与 `lib/ui/components.css` 依次扩展至 `index.html`（配合 `lib/ui/home-start.css`）、`study/index.html`（配合 `lib/ui/study-focus.css`）和 `login.html`（配合 `lib/ui/login-start.css`），均在原有页面样式之后加载，局部覆盖限定在对应页面容器与区域内。
+
+修改变量后先跑默认测试，再按[首屏检查](visual-checks.md)与完整浏览器回归复核各页面首屏与未改区块。试读和复习表单需另测纸张与系统配色相反的情况，尤其是按钮文字、日期和焦点，并使用真实表单打开并保存，避免只看静态色板。
