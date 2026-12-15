@@ -16,7 +16,7 @@
   - 书架 `reader.html`：新增 `lib/ui/shelf-start.css`（限定 `body.reader-body #view-bookshelf`），收紧手机推荐与工具间距使 390×844 首排进度完全位于固定底栏上方，增加 44px 按压稳定与键盘避让。
   - 学习空间 `study/index.html`：新增 `lib/ui/study-focus.css`（限定 `body.study-page #focus`），接入主题色变量、表盘湖景衬底、模式选中与五项操作 320px/360px 底栏避让及横屏禅定滚动。
   - 登录页 `login.html`：新增 `lib/ui/login-start.css`（限定 `body.login-page #login-intro / #login-panel / #register-panel`），将顶栏两个触发访客循环重定向的 `index.html` 链接合并为非交互品牌标识，表单控件接入 `.lm-card`、`.lm-field`、`.lm-btn`。
-- `5662205ce6717e86402c993cd63a7093edde171c` 协调了窗口 D 与旧测试的冲突，并扩充长期浏览器回归：
+- `5662205ce6717e86402c993cd63a7093edde171c` 协调了窗口 D 与旧测试的冲突，并扩充长期浏览器回归；`656c3eba67e2457d15bf345c04b431d238977536` 修正了首页三状态回归用例在同上下文中试读写入进度后的校验顺序：
   - `tests/login-security.test.mjs`：经基线实测复现访客在 `/login.html` 点击「返回首页」会跳转 `/index.html` 并被守卫立即回跳 `/login.html?next=%2Findex.html`，确认原链接属于死循环。保留 44px 触控与 `viewport-fit=cover` / `safe-area-inset-top` 断言，将顶栏检查更新为非交互品牌标识、无 `index.html` 回环并保留注册/登录/找回切换按钮。
   - `tests/mobile.test.mjs`：保留 `mobile.css` 中 `:not(.memo-topbar-back)` 对其余子页返回链接的保护规则，更新提示文案。
   - `scripts/verify-browser.mjs`：补充 4 个新局部样式的 HTTP 200 标记检查，并新增 4 项长期回归（书架 390×844 首排进度不遮挡及返回再查、首页试读/收起专注/待复习三状态、访客登录无回环与 360×409 短屏滚动、学习页 320×568 窄屏五键与单时钟启停）。
