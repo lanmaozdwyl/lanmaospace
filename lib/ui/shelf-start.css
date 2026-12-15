@@ -10,7 +10,26 @@ body.reader-body #view-bookshelf .hero-continue-btn:focus-visible {
     outline-offset: 3px;
 }
 
+/* 按下时保留 44px 触控区，避免连点换纸张时缩小。 */
+body.reader-body #view-bookshelf .shelf-tool-btn:active,
+body.reader-body #view-bookshelf .hero-continue-btn:active {
+    transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body.reader-body #view-bookshelf .shelf-tool-btn,
+    body.reader-body #view-bookshelf .hero-continue-btn {
+        transition: none;
+        transform: none;
+    }
+}
+
 @media (max-width: 640px) {
+    /* 键盘移到书卡时，给固定工具栏、焦点环和设备安全区留出位置。 */
+    body.reader-body #view-bookshelf .book-card-item {
+        scroll-margin-bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+    }
+
     body.reader-body #view-bookshelf .shelf-main {
         padding-top: var(--lm-space-2, 8px);
         gap: var(--lm-space-3, 12px);
@@ -41,5 +60,6 @@ body.reader-body #view-bookshelf .hero-continue-btn:focus-visible {
 
     body.reader-body #view-bookshelf .view-grid .card-meta-bottom {
         margin-top: var(--lm-space-1, 4px);
+        row-gap: var(--lm-space-1, 4px);
     }
 }
