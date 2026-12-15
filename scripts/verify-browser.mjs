@@ -1817,11 +1817,8 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
         await open('/');
         await page.locator('.home-primary-action [data-action-name]').filter({hasText: /^开始试读$/}).waitFor();
         await settleLayout(page);
-        await page.locator('.home-primary-action').tap();
-        await page.waitForFunction(() => [document, ...[...document.querySelectorAll('iframe')].map(f => f.contentDocument)]
-            .some(d => d?.querySelector('dialog.review-editor[open]')));
 
-        await open('/');
+        // 1. 无阅读进度时，启动并收起计时面板应保持「继续专注 / 打开书架」
         await page.waitForFunction(() => window.__lanmaoFocusHost);
         await page.locator('#pomodoro-toggle').tap();
         await page.locator('#pomodoro-start').tap();
@@ -1829,6 +1826,24 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
         await page.locator('#pomodoro-close').tap();
         await page.locator('#pomodoro-panel').waitFor({state: 'hidden'});
         assert.deepEqual(await page.locator('#home .hero-cta [data-action-name]').allInnerTexts(), ['继续专注', '打开书架']);
+        await page.locator('#pomodoro-toggle').tap();
+        await page.locator('#pomodoro-reset').tap();
+        await page.locator('#pomodoro-close').tap();
+
+        // 2. 点击「开始试读」直达试读弹窗（会写入 prince 阅读进度）
+        await page.locator('.home-primary-action').tap();
+        await page.waitForFunction(() => [document, ...[...document.querySelectorAll('iframe')].map(f => f.contentDocument)]
+            .some(d => d?.querySelector('dialog.review-editor[open]')));
+
+        // 3. 有阅读进度后回到首页，收起计时应保持「继续专注 / 继续阅读」，到期复习显示「复习 1 题 / 继续阅读」
+        await open('/');
+        await page.waitForFunction(() => window.__lanmaoFocusHost);
+        await page.locator('#pomodoro-toggle').tap();
+        await page.locator('#pomodoro-start').tap();
+        await page.waitForFunction(() => window.__lanmaoFocusHost.getSnapshot().state.isRunning);
+        await page.locator('#pomodoro-close').tap();
+        await page.locator('#pomodoro-panel').waitFor({state: 'hidden'});
+        assert.deepEqual(await page.locator('#home .hero-cta [data-action-name]').allInnerTexts(), ['继续专注', '继续阅读']);
         await page.locator('#pomodoro-toggle').tap();
         await page.locator('#pomodoro-reset').tap();
         await page.locator('#pomodoro-close').tap();
