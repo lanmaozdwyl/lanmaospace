@@ -296,6 +296,51 @@ try {
         }
     });
 
+    await scenario('sample and review editor follow the paper and save a card', 360, async (page, open) => {
+        await page.emulateMedia({colorScheme: 'dark', reducedMotion: 'reduce'});
+        await page.setViewportSize({width: 360, height: 665});
+        await open('/reader.html?book=prince&chapter=0&sample=1');
+        const dialog = page.locator('dialog.review-editor[open]');
+        await dialog.waitFor();
+        assert.equal(await page.locator('html').getAttribute('data-reader-theme'), 'parchment');
+        const checkPanel = async () => {
+            const result = await dialog.evaluate(panel => {
+                const {top, bottom} = panel.getBoundingClientRect();
+                const style = getComputedStyle(panel);
+                const targets = [...panel.querySelectorAll('button, input, textarea, select')];
+                return {
+                    paper: style.getPropertyValue('--lm-surface').trim(),
+                    background: style.backgroundColor,
+                    fits: top >= 0 && bottom <= innerHeight && panel.scrollWidth <= panel.clientWidth,
+                    touch: targets.length > 0 && targets.every(el => el.offsetWidth >= 44 && el.offsetHeight >= 44),
+                };
+            });
+            assert.deepEqual(result, {paper: '#fffaf0', background: 'rgb(255, 250, 240)', fits: true, touch: true});
+        };
+        await checkPanel();
+        await dialog.getByRole('button', {name: '划下这段，出一道题'}).tap();
+        const field = dialog.locator('textarea');
+        await field.waitFor();
+        await checkPanel();
+        assert.ok(await field.evaluate(el => el === document.activeElement));
+        const question = '为什么要把书送给这个人？';
+        await field.fill(question);
+        await dialog.locator('button[type=submit]').tap();
+        await dialog.waitFor({state: 'hidden'});
+        await open('/study/');
+        await page.locator('#card-manager > summary').tap();
+        const saved = page.locator('#card-edit textarea');
+        await saved.waitFor();
+        assert.equal(await saved.inputValue(), question);
+    });
+
+    await scenario('missing progress module reports a visible reader startup error', 390, async (page, open) => {
+        await page.route('**/lib/reader-progress.mjs*', route => route.fulfill({status: 404, body: ''}));
+        await open('/reader.html');
+        await page.locator('#reader-session-status').filter({hasText: '暂时无法打开书架'}).waitFor();
+        assert.equal(await page.locator('body[data-reader-ready]').count(), 0);
+    });
+
     await scenario('active dock preserves page, study links use one history entry', 360, async (page, open, go) => {
         await page.emulateMedia({reducedMotion:'reduce'});
         await open('/');
