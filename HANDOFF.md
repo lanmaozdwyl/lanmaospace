@@ -1,3 +1,9 @@
+# 蓝昴空间网站第一轮 · 本地集成候选
+
+- 先看[集成记录、复验与回退](docs/parallel/space-r1-integration.md)。页面仅接入 reader.html，原有 CSS 后依次加载 tokens 和 components。当前全站变量供后续复用，首页及学习空间仍沿用原样式。
+- 进度模块为必需资源。预加载和动态导入路径必须一致。保留既有记录和版本 2 备份。上线前重新核对缓存、首屏预取、真机软键盘和 WebView。
+- 测试用 Node 24、Python 3、JDK 17+、外置 Playwright 与 PGlite。必要时分别配置成员页的 LANMAO_CHROME_BIN 和 Playwright 的 CHROME_BIN。旧 GitHub 第一轮网站测试环境改造仍独立保留。本轮没有合并主分支或发布。
+
 # 2026-12-14 手机导航与慢加载
 
 - 浏览器和 PWA 由 `lib/app-shell.mjs` 统一处理页面切换。首次进入子页超过 160 毫秒显示目标提示，8 秒后可选择继续等、重试或返回。子页就绪即撤去提示。断网错误页或离线替代页不进入成功统计，重新加载只替换未成功的目标页，保留最近一次选中的书和章节。原生多 WebView 仍由安卓端接管。

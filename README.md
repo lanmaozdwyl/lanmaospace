@@ -29,6 +29,12 @@ python -m http.server 8766 --bind 127.0.0.1
 
 访问 http://127.0.0.1:8766/ ，停止预览按 Ctrl+C。
 
+### 阅读器界面与本地验证
+
+试读和创建复习卡弹窗跟随阅读器的四种配色。界面开发请参阅[配色与尺寸](docs/ui/foundations.md)、[基础组件](docs/ui/components.md)和[第一轮集成记录](docs/parallel/space-r1-integration.md)。进度算法位于 `lib/reader-progress.mjs`，书架、书签和正文共享。
+
+建议使用 Node.js 24、Python 3 和 JDK 17 或更高版本，设置 `JAVA_HOME` 并确认 javac 可运行。网页默认测试已经包含主题检查。隔离数据库另用 `node tests/permissions.test.mjs`，可设置 `PGLITE_MODULE` 指向外置 PGlite 的模块 URL。无需生产配置。
+
 ### 浏览器回归测试
 
 在干净的检出目录运行 `node scripts/build.mjs`，然后用 `node scripts/verify-browser.mjs` 验证构建好的 `dist/`。也可传入其他构建目录。测试可使用外部安装的 Playwright、Chrome 与 Python，分别把 `PLAYWRIGHT_MODULE`、`CHROME_BIN`、`PYTHON` 设为对应的入口文件或可执行文件路径。在已能直接导入 Playwright 且已安装其 Chromium 和 Python 的环境下可省略。无需给网站添加运行依赖。
@@ -36,6 +42,8 @@ python -m http.server 8766 --bind 127.0.0.1
 运行 `node --test tests/space.test.mjs` 时，指定 `LANMAO_CHROME_BIN` 可强制执行成员页的浏览器测试，路径错误会报告失败。没有显式指定时，尝试可用的 `CHROME_BIN` 或系统浏览器，找不到时单独报告跳过。
 
 测试在本机回环地址启动临时服务器，使用合成账号和隔离浏览器检查计时器、切书、成员主页、备份及故障重试，并拦截外网访问。真实服务另用 `node scripts/verify-live.mjs` 验收。需要查看跳转耗时，可在顶层页面控制台执行 `window.__lanmaoShellApi?.getNavigationSummary()`。数据为本页最近 40 次有效切换到目标框架加载并获得绘制机会的时间，分首次加载和复用，不代表网络延迟或所有异步内容加载完成。
+
+三页首屏另用[六图检查](docs/ui/visual-checks.md)。在已构建的目录运行 `node scripts/verify-space-visual.mjs dist "$evidence/screens"`，其中 `evidence` 先用 `mktemp -d` 创建。核对六个场景、图片与 JSON。完整浏览器回归另含试读、保存复习卡、学习页读回及进度模块缺失时的可见提示。
 
 ## 部署
 
