@@ -465,6 +465,56 @@ test('分页阅读按章节等权计算，空书为 0%，最后一页为 100%', 
     assert.equal(calculateReadingProgress(book, 4, 2, 2), 100);
 });
 
+test('分页进度限制章节和页码范围，合计后才舍入', () => {
+    const book = { chapters: [{}, {}, {}] };
+    assert.equal(calculateReadingProgress({}, 1, 2, 5), 0);
+    assert.equal(calculateReadingProgress(book, -1, 0, 2), 17, '从首章第一页开始');
+    assert.equal(calculateReadingProgress(book, 9, 1, 2), 83, '超出目录时取末章');
+    assert.equal(calculateReadingProgress(book, 0, 9, 2), 33, '超出本章页数时取末页');
+    assert.equal(calculateReadingProgress(book, 1, NaN, 0), 67, '页数无效时本章按一页计');
+    // 1 又 2/5 章占全书 46 又 2/3%，分别舍入再相加会误得 46%。
+    assert.equal(calculateReadingProgress(book, 1, 2, 5), 47);
+});
+
+test('长卷进度按章内比例计算，越界截断，比例不可用时回退到分页', () => {
+    const book = { chapters: [{}, {}, {}, {}, {}] };
+    const scroll = ratio => calculateReadingProgress(book, 1, 1, 2, ratio, true);
+    assert.equal(scroll(0), 20);
+    assert.equal(scroll(0.25), 25);
+    assert.equal(scroll(1), 40);
+    assert.equal(scroll(-0.5), 20);
+    assert.equal(scroll(1.5), 40);
+    for (const invalid of [undefined, null, NaN, '0.25']) {
+        assert.equal(scroll(invalid), 30, '按第 1/2 页回退，原比例为 ' + String(invalid));
+    }
+    assert.equal(calculateReadingProgress(book, 4, 1, 2, 1, true), 100);
+});
+
+test('PDF 进度只计文档页码，区分总页数回退和无效值', () => {
+    const pdf = { format: 'pdf', totalPages: 12, chapters: Array.from({ length: 12 }, () => ({})) };
+    assert.equal(calculateReadingProgress(pdf, 2, 3, 12), 25, '目录不重复计入进度');
+    assert.equal(calculateReadingProgress(pdf, 2, 3, 6, 1, true), 50, '优先使用传入页数，忽略滚动比例');
+    for (const total of [undefined, 0, '无效', NaN]) {
+        assert.equal(calculateReadingProgress(pdf, 2, 3, total), 25, '回退到书籍总页数');
+    }
+    assert.equal(calculateReadingProgress(pdf, 2, 3, -1), 0);
+    assert.equal(calculateReadingProgress(pdf, 2, 3, Infinity), 0);
+    assert.equal(calculateReadingProgress({ format: 'pdf' }, 2, 3, 0), 0);
+    assert.equal(calculateReadingProgress(pdf, 2, NaN, 12), 8, '无效页码按第一页计');
+    assert.equal(calculateReadingProgress(pdf, 2, 99, 12), 100);
+});
+
+test('进度计算可以反复读取冻结的书籍和章节，不修改输入', () => {
+    const chapters = Object.freeze([Object.freeze({ title: '合成章节' })]);
+    const book = Object.freeze({ chapters });
+    const pdf = Object.freeze({ format: 'pdf', totalPages: 8, chapters });
+    assert.equal(calculateReadingProgress(book, 0, 1, 4), 25);
+    assert.equal(calculateReadingProgress(book, 0, 1, 4, 0.5, true), 50);
+    assert.equal(calculateReadingProgress(pdf, 0, 1, 4), 25);
+    assert.equal(calculateReadingProgress(pdf, 0, 1), 13);
+    assert.equal(calculateReadingProgress(book, 0, 1, 4), 25);
+});
+
 test('存储空间异常与超限失败路径友好提示保障', () => {
     // 1. saveCustomBook 接受结果回调
     assert(jsSource.includes('function saveCustomBook(book, callback)'), 'saveCustomBook 必须支持回调通知写入状态');
