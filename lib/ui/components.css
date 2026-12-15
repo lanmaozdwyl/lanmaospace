@@ -1,0 +1,260 @@
+/* 公共组件按类启用。阅读器的两种原生弹窗复用同一套控件，学习页不在此范围。 */
+.lm-card,
+body dialog.lm-dialog,
+body.reader-body dialog.review-editor,
+.lm-btn,
+body .lm-field,
+body.reader-body dialog.review-editor button,
+body.reader-body dialog.review-editor select,
+body.reader-body dialog.review-editor textarea,
+body.reader-body dialog.review-editor input {
+    box-sizing: border-box;
+    min-width: 0;
+    font-family: var(--lm-font, var(--reader-font, system-ui, sans-serif));
+    font-size: var(--lm-text-size, 1rem);
+    line-height: var(--lm-line-height, 1.6);
+    letter-spacing: normal;
+    overflow-wrap: anywhere;
+}
+
+.lm-card,
+body dialog.lm-dialog,
+body.reader-body dialog.review-editor {
+    padding: var(--lm-space-4, 1rem);
+    color: var(--lm-text, var(--component-ink, var(--r-text, CanvasText)));
+    background: var(--lm-surface, var(--component-panel, var(--r-bg, Canvas)));
+    border: 1px solid var(--lm-border, var(--r-bar-border, #d6dce4));
+    border-radius: var(--lm-radius-panel, 1.25rem);
+    box-shadow: var(--lm-shadow, 0 8px 28px rgb(20 32 52 / 10%));
+}
+
+body dialog.lm-dialog,
+body.reader-body dialog.review-editor {
+    width: min(30rem, calc(100% - 2rem));
+    max-height: calc(var(--ui-height, 100vh) - 2rem);
+    margin: auto;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: var(--lm-space-3, .75rem);
+}
+
+dialog.lm-dialog::backdrop,
+body.reader-body dialog.review-editor::backdrop {
+    background: rgb(11 17 26 / 46%);
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+}
+
+/* 原生控件保留自己的箭头、日历和键盘操作。 */
+.lm-btn,
+body input.lm-field,
+body textarea.lm-field,
+select.lm-field,
+body.reader-body dialog.review-editor button,
+body.reader-body dialog.review-editor input,
+body.reader-body dialog.review-editor textarea,
+body.reader-body dialog.review-editor select {
+    min-width: 44px;
+    min-height: 44px;
+    max-width: 100%;
+    padding: var(--lm-space-2, .5rem) var(--lm-space-3, .75rem);
+    border-radius: var(--lm-radius-control, .75rem);
+    border: 1px solid var(--lm-border, var(--component-edge, #b9b4aa));
+    color: var(--lm-text, var(--component-ink, var(--r-text, CanvasText)));
+    background: var(--lm-bg, Canvas);
+    line-height: 1.5;
+}
+
+.lm-btn,
+body.reader-body dialog.review-editor button {
+    cursor: pointer;
+    font-weight: 500;
+    background: transparent;
+    white-space: normal;
+}
+
+.lm-btn.lm-btn--primary,
+body.reader-body dialog.review-editor > button:first-of-type,
+body.reader-body dialog.review-editor button[type="submit"] {
+    color: var(--lm-on-primary, var(--component-action-ink, #fff));
+    background: var(--lm-primary, var(--component-action-fill, #215d99));
+    border-color: transparent;
+    font-weight: 600;
+}
+
+@media (hover: hover) {
+    .lm-btn:enabled:hover,
+    body.reader-body dialog.review-editor button:enabled:hover {
+        box-shadow: inset 0 0 0 1px currentColor;
+    }
+}
+
+.lm-btn:enabled:active,
+body.reader-body dialog.review-editor button:enabled:active {
+    box-shadow: inset 0 0 0 2px currentColor;
+}
+
+.lm-btn:disabled,
+.lm-field:disabled,
+body.reader-body dialog.review-editor :disabled {
+    opacity: .55;
+    cursor: not-allowed;
+}
+
+body .lm-field,
+body.reader-body dialog.review-editor input,
+body.reader-body dialog.review-editor textarea,
+body.reader-body dialog.review-editor select {
+    display: block;
+    width: 100%;
+    margin: var(--lm-space-2, .5rem) 0 0;
+    font-size: max(16px, var(--lm-text-size, 1rem));
+    font-weight: 400;
+    -webkit-user-select: text;
+    user-select: text;
+}
+
+/* 扩大日历图标的点按区域，保留日期分段编辑。 */
+input.lm-field[type="date"]::-webkit-calendar-picker-indicator,
+body.reader-body dialog.review-editor input[type="date"]::-webkit-calendar-picker-indicator {
+    padding: 14px;
+    margin: -14px -12px -14px 0;
+}
+
+textarea.lm-field,
+body.reader-body dialog.review-editor textarea {
+    resize: vertical;
+}
+
+.lm-btn:focus-visible,
+body.reader-body dialog.review-editor button:focus-visible {
+    outline: 2px solid var(--lm-focus, var(--component-focus, CanvasText));
+    outline-offset: 2px;
+}
+
+/* 抵消 style.css 的全局 !important 焦点边框和光晕，给输入保留一圈清晰的实线。 */
+body .lm-field:focus,
+body.reader-body dialog.review-editor input:focus,
+body.reader-body dialog.review-editor textarea:focus,
+body.reader-body dialog.review-editor select:focus {
+    border-color: var(--lm-focus, var(--component-focus, CanvasText)) !important;
+    box-shadow: none !important;
+    outline: 2px solid var(--lm-focus, var(--component-focus, CanvasText));
+    outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body .lm-field,
+    body.reader-body dialog.review-editor input,
+    body.reader-body dialog.review-editor textarea {
+        transition: none;
+    }
+}
+
+/* 阅读器局部回退色，优先使用 --lm-* 主题变量。 */
+html[data-reader-theme] .lm-btn,
+html[data-reader-theme] .lm-field,
+body.reader-body dialog.review-editor {
+    --component-focus: #275c91;
+}
+
+html[data-reader-theme="dark"] .lm-btn,
+html[data-reader-theme="dark"] .lm-field,
+html[data-reader-theme="dark"] .lm-card,
+html[data-reader-theme="dark"] dialog.lm-dialog,
+html[data-reader-theme="dark"] body.reader-body dialog.review-editor {
+    --component-action-fill: #8cc6ff;
+    --component-action-ink: #102944;
+    --component-focus: #93caff;
+    --component-muted: #b3bbc6;
+    --component-ink: #e3e6eb;
+    --component-edge: #606976;
+    --component-panel: #22252b;
+}
+
+/* 与手机共用 dialog 规则同优先级，用站内可见视口定位，键盘升起后面板内滚动。 */
+html[data-reader-theme] body.reader-body dialog.review-editor[open] {
+    position: fixed;
+    inset: auto;
+    top: calc(var(--ui-top, 0px) + var(--ui-height, 100vh) / 2);
+    left: calc(var(--ui-left, 0px) + var(--ui-width, 100vw) / 2);
+    transform: translate(-50%, -50%);
+    margin: 0;
+    --safe-x: max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+    --safe-y: max(env(safe-area-inset-top, 0px), env(safe-area-inset-bottom, 0px));
+    width: min(29rem, calc(var(--ui-width, 100vw) - 2rem - 2 * var(--safe-x)));
+    max-height: calc(var(--ui-height, 100vh) - 24px - 2 * var(--safe-y));
+    padding: clamp(var(--lm-space-4, 1rem), 5.5vw, 1.5rem);
+}
+
+body.reader-body dialog.review-editor[open],
+body.reader-body dialog.review-editor > form {
+    display: grid;
+    grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr);
+    column-gap: var(--lm-space-3, .75rem);
+    align-content: start;
+}
+
+body.reader-body dialog.review-editor > :not(button),
+body.reader-body dialog.review-editor > form > :not(button) {
+    grid-column: 1 / -1;
+    min-width: 0;
+}
+
+body.reader-body dialog.review-editor h2 {
+    margin: 0;
+    font-size: 1.3em;
+    font-weight: 650;
+    line-height: 1.4;
+}
+
+body.reader-body dialog.review-editor blockquote {
+    margin: var(--lm-space-4, 1rem) 0 0;
+    padding-inline-start: var(--lm-space-3, .75rem);
+    border-inline-start: 3px solid var(--r-accent, var(--lm-primary, #215d99));
+    max-height: 8.5em;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    font-family: var(--reader-serif, serif);
+    line-height: 1.7;
+}
+
+body.reader-body dialog.review-editor > blockquote {
+    font-size: 1.1em;
+}
+
+body.reader-body dialog.review-editor > p,
+body.reader-body dialog.review-editor label,
+body.reader-body dialog.review-editor [role="status"]:not(:empty) {
+    margin: var(--lm-space-4, 1rem) 0 0;
+    font-size: .9375em;
+}
+
+body.reader-body dialog.review-editor label {
+    font-weight: 600;
+}
+
+body.reader-body dialog.review-editor > p,
+body.reader-body dialog.review-editor .practice-hint {
+    color: var(--lm-muted, var(--component-muted, #5e5951));
+    font-size: .875em;
+}
+
+body.reader-body dialog.review-editor .practice-hint {
+    margin-top: calc(var(--lm-space-1, .25rem) + 2px);
+}
+
+body.reader-body dialog.review-editor button {
+    margin-top: calc(var(--lm-space-4, 1rem) + var(--lm-space-1, .25rem));
+    min-height: 46px;
+    text-wrap: balance;
+}
+
+@media (max-width: 359px) {
+    body.reader-body dialog.review-editor > button {
+        grid-column: 1 / -1;
+    }
+    body.reader-body dialog.review-editor > button + button {
+        margin-top: var(--lm-space-3, .75rem);
+    }
+}
