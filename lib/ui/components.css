@@ -212,7 +212,8 @@ body.reader-body dialog.review-editor blockquote {
     margin: var(--lm-space-4, 1rem) 0 0;
     padding-inline-start: var(--lm-space-3, .75rem);
     border-inline-start: 3px solid var(--r-accent, var(--lm-primary, #215d99));
-    max-height: 8.5em;
+    /* 短屏至少显示两行引文，表单比试读多预留问题框的高度。 */
+    max-height: clamp(3.4em, calc(var(--ui-height, 100vh) - var(--review-reserve, 22.5rem)), 8.5em);
     overflow: auto;
     overflow-wrap: anywhere;
     font-family: var(--reader-serif, serif);
@@ -220,6 +221,7 @@ body.reader-body dialog.review-editor blockquote {
 }
 
 body.reader-body dialog.review-editor > blockquote {
+    --review-reserve: 16.5rem;
     font-size: 1.1em;
 }
 
@@ -248,6 +250,15 @@ body.reader-body dialog.review-editor button {
     margin-top: calc(var(--lm-space-4, 1rem) + var(--lm-space-1, .25rem));
     min-height: 46px;
     text-wrap: balance;
+}
+
+@media (max-height: 430px) {
+    body.reader-body dialog.review-editor blockquote,
+    body.reader-body dialog.review-editor > p,
+    body.reader-body dialog.review-editor label,
+    body.reader-body dialog.review-editor button {
+        margin-top: var(--lm-space-3, .75rem);
+    }
 }
 
 @media (max-width: 359px) {
