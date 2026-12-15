@@ -68,6 +68,10 @@ try {
         '/lib/app-shell.mjs': 'getNavigationSummary', '/reader.js': 'showReadRetry',
         '/lib/core/navigation-assets.mjs': 'prefetchAllowed', '/lib/core/navigation-timing.mjs': 'createNavigationTiming',
         '/lib/supabase-client.js': 'canRetryRead', '/focus.js': '__lanmaoEnsureFocusHost',
+        '/lib/ui/home-start.css': 'body.home-simple #home',
+        '/lib/ui/shelf-start.css': 'body.reader-body #view-bookshelf',
+        '/lib/ui/study-focus.css': 'body.study-page #focus',
+        '/lib/ui/login-start.css': 'body.login-page #login-intro',
     })) {
         const res = await fetch(origin + path);
         assert.equal(res.status, 200, path);
@@ -1772,6 +1776,128 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
         });
         assert.match(await page.locator('#ambient-mix [data-spatial-track="0"] [data-pan-label]').textContent(), /偏左 75%/);
         await page.locator('#ambient-mix [data-spatial-reset]').evaluate(el => el.click());
+    });
+
+    await scenario('shelf first-row progress stays above fixed bar before and after reading', 390, async (page, open) => {
+        await page.setViewportSize({width: 390, height: 844});
+        await open('/reader.html');
+        const firstCardSelector = '#shelf-books-grid .book-card-item[data-book]';
+        await page.locator('body[data-reader-ready] ' + firstCardSelector + ' .card-progress-pill span').first().waitFor();
+        await settleLayout(page);
+        const measureCard = () => page.locator(firstCardSelector).first().evaluate(card => {
+            const span = card.querySelector('.card-progress-pill span');
+            const sr = span.getBoundingClientRect();
+            const hr = document.querySelector('.shelf-header').getBoundingClientRect();
+            const hit = document.elementFromPoint((sr.left + sr.right) / 2, (sr.top + sr.bottom) / 2);
+            return {
+                scroll: document.querySelector('#view-bookshelf').scrollTop,
+                bottom: sr.bottom,
+                barTop: hr.top,
+                onCard: card.contains(hit),
+                status: span.innerText.trim(),
+            };
+        });
+        const initial = await measureCard();
+        assert.equal(initial.scroll, 0);
+        assert.ok(initial.bottom <= initial.barTop && initial.onCard, JSON.stringify(initial));
+
+        await page.locator(firstCardSelector).first().tap();
+        await page.waitForFunction(() => document.querySelector('#view-bookshelf').hidden && document.querySelector('#reader-content')?.textContent.trim().length > 0);
+        await page.touchscreen.tap(195, 422);
+        await page.locator('#reader-topbar:not(.menu-hidden) #btn-back-to-shelf').tap();
+        await page.locator('body[data-reader-ready] ' + firstCardSelector + ' .card-progress-pill span').first().waitFor();
+        await settleLayout(page);
+        const returned = await measureCard();
+        assert.ok(returned.bottom <= returned.barTop && returned.onCard, JSON.stringify(returned));
+        assert.match(returned.status, /已开始阅读|已读 \d+%/);
+    });
+
+    await scenario('home hero states support sample entry, collapsed focus, and due review', 390, async (page, open) => {
+        await page.setViewportSize({width: 390, height: 844});
+        await open('/');
+        await page.locator('.home-primary-action [data-action-name]').filter({hasText: /^开始试读$/}).waitFor();
+        await settleLayout(page);
+        await page.locator('.home-primary-action').tap();
+        await page.waitForFunction(() => [document, ...[...document.querySelectorAll('iframe')].map(f => f.contentDocument)]
+            .some(d => d?.querySelector('dialog.review-editor[open]')));
+
+        await open('/');
+        await page.waitForFunction(() => window.__lanmaoFocusHost);
+        await page.locator('#pomodoro-toggle').tap();
+        await page.locator('#pomodoro-start').tap();
+        await page.waitForFunction(() => window.__lanmaoFocusHost.getSnapshot().state.isRunning);
+        await page.locator('#pomodoro-close').tap();
+        await page.locator('#pomodoro-panel').waitFor({state: 'hidden'});
+        assert.deepEqual(await page.locator('#home .hero-cta [data-action-name]').allInnerTexts(), ['继续专注', '打开书架']);
+        await page.locator('#pomodoro-toggle').tap();
+        await page.locator('#pomodoro-reset').tap();
+        await page.locator('#pomodoro-close').tap();
+
+        await page.evaluate(() => {
+            const uid = '00000000-0000-4000-8000-000000000001';
+            localStorage.setItem('lanmao_reader_progress_v1:account:' + uid, JSON.stringify({bookId: 'flow', page: 2, hasRead: true}));
+            localStorage.setItem('lanmao_review_card:' + uid + ':r2', JSON.stringify({quote: '测试句', question: '测试问', due: '2000-01-01'}));
+            window.dispatchEvent(new Event('lanmao-cards-changed'));
+        });
+        assert.deepEqual(await page.locator('#home .hero-cta [data-action-name]').allInnerTexts(), ['复习 1 题', '继续阅读']);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    });
+
+    await scenario('guest login has no home loop, switches panels, and scrolls on short viewports', 390, async page => {
+        await page.route('**/lib/vendor/supabase-js-2.39.0.mjs*', route => route.fulfill({
+            contentType: 'application/javascript',
+            body: `export function createClient(){return {auth:{getSession:async()=>({data:{session:null}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})}};}`
+        }));
+        await page.setViewportSize({width: 390, height: 844});
+        const res = await page.goto(origin + '/login.html');
+        assert.equal(res.status(), 200);
+        await page.locator('#login-panel').waitFor();
+        assert.equal(await page.locator('a[href*="index.html"], #login-intro .memo-topbar :is(a,button,input,[tabindex])').count(), 0);
+        await page.locator('#go-register').tap();
+        await page.locator('#register-panel').waitFor({state: 'visible'});
+        await page.locator('#back-to-login').tap();
+        await page.locator('#login-panel').waitFor({state: 'visible'});
+        await page.locator('#go-forgot').tap();
+        await page.locator('#forgot-panel').waitFor({state: 'visible'});
+        await page.locator('#forgot-back').tap();
+        await page.locator('#login-panel').waitFor({state: 'visible'});
+
+        await page.setViewportSize({width: 360, height: 409});
+        await page.evaluate(() => {
+            document.querySelector('#login-status').textContent = '这是一条用于验证短屏滚动与长提示换行的测试消息。'.repeat(4);
+        });
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        await page.locator('#login-button').scrollIntoViewIfNeeded();
+        const btnHit = await page.locator('#login-button').evaluate(el => {
+            const r = el.getBoundingClientRect();
+            return r.height >= 44 && r.bottom <= innerHeight && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        });
+        assert.equal(btnHit, true);
+    });
+
+    await scenario('study focus controls fit 320px narrow screen and keep one running clock', 320, async (page, open) => {
+        await page.setViewportSize({width: 320, height: 568});
+        await open('/study/');
+        await page.locator('#focus-main-start').waitFor();
+        await settleLayout(page);
+        const layout = await page.evaluate(() => {
+            const dockTop = document.querySelector('.mobile-dock').getBoundingClientRect().top;
+            const btns = [...document.querySelectorAll('#focus .focus-controls button')];
+            return {
+                overflow: document.documentElement.scrollWidth - innerWidth,
+                count: btns.length,
+                visible: btns.every(el => {
+                    const r = el.getBoundingClientRect();
+                    return r.width >= 44 && r.height >= 44 && r.bottom <= dockTop && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+                }),
+            };
+        });
+        assert.deepEqual(layout, {overflow: 0, count: 5, visible: true});
+        await page.locator('#focus-main-start').tap();
+        await page.waitForFunction(() => document.querySelector('#focus-start-label').textContent === '暂停' && document.querySelector('#focus-main-timer').textContent !== '25:00');
+        await page.locator('#focus-main-start').tap();
+        await page.waitForFunction(() => document.querySelector('#focus-start-label').textContent === '继续' && document.querySelector('#focus-main-status').textContent === '已暂停');
+        assert.equal(await page.evaluate(() => window.fixture.timerStarts), 1);
     });
 } finally {
     try { await browser?.close(); } finally { server.kill(); }

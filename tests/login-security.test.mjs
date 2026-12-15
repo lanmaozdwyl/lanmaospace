@@ -183,13 +183,15 @@ test('登录页：重新发送确认邮件 60 秒动态倒计时冷却与连击�
     assert.equal(resendBtn.textContent, '重新发送确认邮件');
 });
 
-test('登录与认证页移动端人机工程学：返回首页入口导航、44px 触控靶心与刘海安全区避让', () => {
+test('登录与认证页移动端人机工程学：非交互品牌头与表单切换、44px 触控靶心及刘海安全区避让', () => {
     const loginHtml = readFileSync(new URL('../login.html', import.meta.url), 'utf8');
     const authCss = readFileSync(new URL('../auth.css', import.meta.url), 'utf8');
     const memoCss = readFileSync(new URL('../memo.css', import.meta.url), 'utf8');
 
-    // 1. 顶栏返回首页入口防死路由
-    assert(loginHtml.includes('href="index.html"') && loginHtml.includes('返回首页'), '登录页顶栏必须包含返回首页可点击链接以防移动端死路');
+    // 1. 顶栏采用非交互品牌标识（避免访客点击返回首页后触发登录页死循环），保留面板切换与找回入口
+    assert(loginHtml.includes('id="login-intro"') && loginHtml.includes('class="memo-topbar"'), '登录页顶栏必须保留品牌标识');
+    assert(!loginHtml.includes('href="index.html"') && !loginHtml.includes('返回首页'), '登录页不得保留返回首页死循环链接');
+    assert(loginHtml.includes('id="go-register"') && loginHtml.includes('id="back-to-login"') && loginHtml.includes('id="go-forgot"'), '登录页必须保留注册、返回登录与忘记密码切换入口');
 
     // 2. 44px 人机工程学触控靶心
     assert(authCss.includes('.password-toggle-btn') && authCss.includes('min-width: 44px') && authCss.includes('min-height: 44px'), '密码眼睛切换按钮必须具备不低于 44px 的触控靶心');
