@@ -1,0 +1,99 @@
+/* 只提供界面变量。正文排版与分页仍由阅读器控制。 */
+:root {
+    --lm-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+    --lm-text-size: 1rem;
+    --lm-line-height: 1.6;
+    --lm-space-1: 4px;
+    --lm-space-2: 8px;
+    --lm-space-3: 12px;
+    --lm-space-4: 16px;
+    --lm-radius-control: 12px;
+    --lm-radius-panel: 20px;
+
+    /* 默认及手动浅色 */
+    --lm-bg: #f3f8fe;
+    --lm-surface: #ffffff;
+    --lm-text: #152d4c;
+    --lm-muted: #385573;
+    --lm-border: #77889b;
+    --lm-primary: #0669d6;
+    --lm-on-primary: #ffffff;
+    --lm-focus: #102139;
+    --lm-shadow: 0 10px 28px -8px rgba(17, 43, 73, 0.20);
+}
+
+/* 站点未指定主题时跟随系统。只匹配 html，避免命中阅读配色按钮。 */
+@media (prefers-color-scheme: dark) {
+    html:not([data-theme]) {
+        --lm-bg: #101b2a;
+        --lm-surface: #192737;
+        --lm-text: #f5faff;
+        --lm-muted: #b6cde2;
+        --lm-border: #71869e;
+        --lm-primary: #a6d5ff;
+        --lm-on-primary: #101921;
+        --lm-focus: #3876b0;
+        --lm-shadow: 0 10px 28px -8px rgba(0, 0, 0, 0.48);
+    }
+}
+
+html[data-theme="dark"] {
+    --lm-bg: #101b2a;
+    --lm-surface: #192737;
+    --lm-text: #f5faff;
+    --lm-muted: #b6cde2;
+    --lm-border: #71869e;
+    --lm-primary: #a6d5ff;
+    --lm-on-primary: #101921;
+    --lm-focus: #3876b0;
+    --lm-shadow: 0 10px 28px -8px rgba(0, 0, 0, 0.48);
+}
+
+/* 与上两条选择器同权重。每张纸完整覆盖色板和阴影，优先于站点。 */
+html[data-reader-theme="parchment"] {
+    --lm-bg: #f7f1e5;
+    --lm-surface: #fffaf0;
+    --lm-text: #2c2720;
+    --lm-muted: #6b5c50;
+    --lm-border: #92826d;
+    --lm-primary: #0669d6;
+    --lm-on-primary: #ffffff;
+    --lm-focus: #102139;
+    --lm-shadow: 0 10px 28px -8px rgba(17, 43, 73, 0.20);
+}
+
+html[data-reader-theme="green"] {
+    --lm-bg: #edf5ee;
+    --lm-surface: #f8fcf8;
+    --lm-text: #213326;
+    --lm-muted: #516858;
+    --lm-border: #788b7b;
+    --lm-primary: #0669d6;
+    --lm-on-primary: #ffffff;
+    --lm-focus: #102139;
+    --lm-shadow: 0 10px 28px -8px rgba(17, 43, 73, 0.20);
+}
+
+html[data-reader-theme="white"] {
+    --lm-bg: #ffffff;
+    --lm-surface: #f5f5f7;
+    --lm-text: #1d1d1f;
+    --lm-muted: #616168;
+    --lm-border: #81818a;
+    --lm-primary: #0669d6;
+    --lm-on-primary: #ffffff;
+    --lm-focus: #102139;
+    --lm-shadow: 0 10px 28px -8px rgba(17, 43, 73, 0.20);
+}
+
+html[data-reader-theme="dark"] {
+    --lm-bg: #141416;
+    --lm-surface: #222226;
+    --lm-text: #e4e4e8;
+    --lm-muted: #b2b2bc;
+    --lm-border: #7c808e;
+    --lm-primary: #a6d5ff;
+    --lm-on-primary: #101921;
+    --lm-focus: #3876b0;
+    --lm-shadow: 0 10px 28px -8px rgba(0, 0, 0, 0.48);
+}
