@@ -14,41 +14,42 @@
     <link rel="stylesheet" href="auth.css">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐱</text></svg>">
     <link rel="stylesheet" href="motion.css">
+    <link rel="stylesheet" href="lib/ui/tokens.css">
+    <link rel="stylesheet" href="lib/ui/components.css">
+    <link rel="stylesheet" href="lib/ui/login-start.css">
 <script src="/lib/browser-basics.js?v=20261214a" defer></script>
 </head>
 <body class="login-page">
     <main class="memo-shell">
-        <div class="memo-topbar">
-            <a href="index.html" class="memo-topbar-link">蓝昴空间</a>
-            <a href="index.html" class="memo-topbar-back">← 返回首页</a>
-        </div>
-
-        <header class="memo-hero">
-            <p class="memo-eyebrow">SIGN IN · LANMAO SPACE</p>
-            <h1>读一段，记一个问题。<br><span class="gradient-text">明天回来复习。</span></h1>
-            <p>用邮箱登录即可继续阅读与学习。第一次来，可以注册后从一段短文开始。</p>
+        <header class="memo-hero" id="login-intro">
+            <div class="memo-topbar">
+                <svg width="26" height="26" aria-hidden="true"><use href="images/lanmao-icons.svg#cat"></use></svg>
+                蓝昴空间
+                <span lang="en">LANMAO SPACE</span>
+            </div>
+            <h1>读一段，<br>留个问题<span>给明天。</span></h1>
         </header>
 
         <!-- 登录 -->
-        <section class="memo-card" id="login-panel">
+        <section class="memo-card lm-card" id="login-panel">
             <h2>登录</h2>
-            <p>用邮箱和密码登录。登录成功后会回到你刚才想打开的页面。</p>
+            <p>用邮箱登录，回到刚才的页面。</p>
             <p class="memo-status auth-status" id="login-status" role="status" aria-live="polite"></p>
             <form id="login-form">
                 <div class="form-group">
                     <label for="login-email">邮箱</label>
-                    <input type="email" id="login-email" autocomplete="username" required>
+                    <input class="lm-field" type="email" id="login-email" autocomplete="username" required>
                 </div>
                 <div class="form-group">
                     <label for="login-password">密码</label>
                     <div class="password-input-wrap">
-                        <input type="password" id="login-password" data-password-field="true" autocomplete="current-password" required>
+                        <input class="lm-field" type="password" id="login-password" data-password-field="true" autocomplete="current-password" required>
                         <button type="button" class="password-toggle-btn" aria-label="显示密码" data-target="login-password" title="显示密码">
                             <span class="password-toggle-icon" aria-hidden="true">👁️</span>
                         </button>
                     </div>
                 </div>
-                <button type="submit" class="submit-btn" id="login-button"><span>登录</span></button>
+                <button type="submit" class="submit-btn lm-btn lm-btn--primary" id="login-button"><span>登录</span></button>
             </form>
             <div class="auth-links">
                 <button type="button" id="go-register">没有账号？去注册</button>
@@ -57,19 +58,19 @@
         </section>
 
         <!-- 注册 -->
-        <section class="memo-card" id="register-panel" hidden>
+        <section class="memo-card lm-card" id="register-panel" hidden>
             <h2>注册</h2>
-            <p>用邮箱注册一个账号。注册后可能需要先点确认邮件里的链接，再回来登录。</p>
+            <p>用邮箱创建账号。如果收到确认邮件，请点开邮件里的链接，再回来登录。</p>
             <p class="memo-status auth-status" id="register-status" role="status" aria-live="polite"></p>
             <form id="register-form">
                 <div class="form-group">
                     <label for="register-email">邮箱</label>
-                    <input type="email" id="register-email" autocomplete="email" required>
+                    <input class="lm-field" type="email" id="register-email" autocomplete="email" required>
                 </div>
                 <div class="form-group">
                     <label for="register-password">密码（至少 8 位，含英文字母和数字）</label>
                     <div class="password-input-wrap">
-                        <input type="password" id="register-password" data-password-field="true" autocomplete="new-password" minlength="8" maxlength="128" required>
+                        <input class="lm-field" type="password" id="register-password" data-password-field="true" autocomplete="new-password" minlength="8" maxlength="128" required>
                         <button type="button" class="password-toggle-btn" aria-label="显示密码" data-target="register-password" title="显示密码">
                             <span class="password-toggle-icon" aria-hidden="true">👁️</span>
                         </button>
@@ -78,13 +79,13 @@
                 <div class="form-group">
                     <label for="register-password-confirm">再输一次密码</label>
                     <div class="password-input-wrap">
-                        <input type="password" id="register-password-confirm" data-password-field="true" autocomplete="new-password" minlength="8" maxlength="128" required>
+                        <input class="lm-field" type="password" id="register-password-confirm" data-password-field="true" autocomplete="new-password" minlength="8" maxlength="128" required>
                         <button type="button" class="password-toggle-btn" aria-label="显示密码" data-target="register-password-confirm" title="显示密码">
                             <span class="password-toggle-icon" aria-hidden="true">👁️</span>
                         </button>
                     </div>
                 </div>
-                <button type="submit" class="submit-btn" id="register-button"><span>注册</span></button>
+                <button type="submit" class="submit-btn lm-btn lm-btn--primary" id="register-button"><span>注册</span></button>
             </form>
             <div class="auth-links">
                 <button type="button" id="back-to-login">已有账号？去登录</button>
