@@ -61,10 +61,22 @@ body.home-simple #home .hero-cta:focus-visible {
     transition: none;
 }
 
+/* 按湖景原图的 1200 × 450 比例淡入天空，避免深色下日晕上沿出现直线。 */
+@supports (aspect-ratio: 8 / 3) {
+    body.home-simple #home .hero-bg {
+        width: 100%;
+        height: var(--scene-height, auto);
+        aspect-ratio: 8 / 3;
+        -webkit-mask-image: linear-gradient(transparent, black 20%);
+        mask-image: linear-gradient(transparent, black 20%);
+    }
+}
+
 /* 中等宽度仍为左右构图，避免湖中小船落在学习入口下方。 */
 @media (min-width: 661px) and (max-width: 820px) {
     body.home-simple #home .hero-bg {
-        background-size: auto 38vw;
+        --scene-height: 38vw;
+        background-size: auto var(--scene-height);
         background-position: right bottom;
     }
 }
