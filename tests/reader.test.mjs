@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { calculateReadingProgress } from '../lib/reader-progress.mjs';
 
 const htmlSource = readFileSync(new URL('../reader.html', import.meta.url), 'utf8');
 const cssSource = readFileSync(new URL('../reader.css', import.meta.url), 'utf8');
@@ -441,44 +442,77 @@ test('P1 复验：自定义书籍刷新后书架网格卡片即时完整展示',
     assert(initFn.includes('initCustomBooksStorage('), 'init 流程必须调用 initCustomBooksStorage');
 });
 
-test('P2 复验：书架大厅与阅读器内页进度百分比 100% 严格对齐', () => {
-    // 1. 存在共享的统一进度函数
-    assert(jsSource.includes('function calculateReadingProgress('), '必须包含统一进度计算函数 calculateReadingProgress');
+test('书签、书架推荐、书籍网格和正文页脚共用阅读进度模块', () => {
+    const startup = jsSource.slice(jsSource.indexOf('async function startReader('));
+    const load = startup.indexOf("import('/lib/reader-progress.mjs')");
+    const bind = startup.indexOf('calculateReadingProgress = progress.calculateReadingProgress');
+    assert(load >= 0 && bind > load && bind < startup.indexOf('init();'), '初始化前必须加载并绑定进度函数');
 
-    // 2. 书架 Hero 与阅读器 Footer 均调用此函数
-    const heroFn = jsSource.slice(jsSource.indexOf('function updateBookshelfHero('), jsSource.indexOf('function renderBookshelfGrid('));
-    assert(heroFn.includes('calculateReadingProgress('), 'updateBookshelfHero 必须调用 calculateReadingProgress');
+    for (const name of ['toggleBookmark', 'updateBookshelfHero', 'renderBookshelfGrid', 'updateFooterInfo']) {
+        const start = jsSource.indexOf('function ' + name + '(');
+        const end = jsSource.indexOf('\n    }', start);
+        assert(start >= 0 && end > start, '找不到调用方 ' + name);
+        assert.match(jsSource.slice(start, end), /\bcalculateReadingProgress\(/, name + ' 必须调用统一进度函数');
+    }
+});
 
-    const footerFn = jsSource.slice(jsSource.indexOf('function updateFooterInfo('), jsSource.indexOf('function updateSlider('));
-    assert(footerFn.includes('calculateReadingProgress('), 'updateFooterInfo 必须调用 calculateReadingProgress');
+test('分页阅读按章节等权计算，空书为 0%，最后一页为 100%', () => {
+    const book = { chapters: Array.from({ length: 5 }, () => ({})) };
+    assert.equal(calculateReadingProgress.length, 6);
+    assert.equal(calculateReadingProgress(null, 0, 1, 1), 0);
+    assert.equal(calculateReadingProgress({ chapters: [] }, 0, 1, 1), 0);
+    assert.equal(calculateReadingProgress(book, 1, 1, 2), 30, '第二章第 1/2 页');
+    assert.equal(calculateReadingProgress(book, 4, 2, 2), 100);
+});
 
-    // 3. 算法精度隔离测试：《心流与学术生产力》五讲，第二讲第 1/2 页，结果必须为精确的 30%
-    const mockBook = {
-        chapters: [
-            { title: '第一讲' },
-            { title: '第二讲' },
-            { title: '第三讲' },
-            { title: '第四讲' },
-            { title: '第五讲' }
-        ]
-    };
-    const sandbox = {};
-    const extractedCalc = jsSource.slice(
-        jsSource.indexOf('function calculateReadingProgress('),
-        jsSource.indexOf('// ===== 4. 本地书籍离线持久化')
-    );
-    vm.runInNewContext(extractedCalc + '; sandbox.calc = calculateReadingProgress;', { sandbox, Math });
+test('分页进度限制章节和页码范围，合计后才舍入', () => {
+    const book = { chapters: [{}, {}, {}] };
+    assert.equal(calculateReadingProgress({}, 1, 2, 5), 0);
+    assert.equal(calculateReadingProgress(book, -1, 0, 2), 17, '从首章第一页开始');
+    assert.equal(calculateReadingProgress(book, 9, 1, 2), 83, '超出目录时取末章');
+    assert.equal(calculateReadingProgress(book, 0, 9, 2), 33, '超出本章页数时取末页');
+    assert.equal(calculateReadingProgress(book, 1, NaN, 0), 67, '页数无效时本章按一页计');
+    // 1 又 2/5 章占全书 46 又 2/3%，分别舍入再相加会误得 46%。
+    assert.equal(calculateReadingProgress(book, 1, 2, 5), 47);
+});
 
-    // 第二讲 (index 1), 第 1/2 页: 1 * 20% + (1/2) * 20% = 20% + 10% = 30%
-    const pct1 = sandbox.calc(mockBook, 1, 1, 2);
-    assert.equal(pct1, 30, '第二讲第 1/2 页两处口径必须完全一致为 30%');
+test('长卷进度按章内比例计算，越界截断，比例不可用时回退到分页', () => {
+    const book = { chapters: [{}, {}, {}, {}, {}] };
+    const scroll = ratio => calculateReadingProgress(book, 1, 1, 2, ratio, true);
+    assert.equal(scroll(0), 20);
+    assert.equal(scroll(0.25), 25);
+    assert.equal(scroll(1), 40);
+    assert.equal(scroll(-0.5), 20);
+    assert.equal(scroll(1.5), 40);
+    for (const invalid of [undefined, null, NaN, '0.25']) {
+        assert.equal(scroll(invalid), 30, '按第 1/2 页回退，原比例为 ' + String(invalid));
+    }
+    assert.equal(calculateReadingProgress(book, 4, 1, 2, 1, true), 100);
+});
 
-    // 未读/空书籍验证
-    assert.equal(sandbox.calc(null, 0, 1, 1), 0, '空书籍进度为 0%');
-    assert.equal(sandbox.calc({ chapters: [] }, 0, 1, 1), 0, '无章节进度为 0%');
+test('PDF 进度只计文档页码，区分总页数回退和无效值', () => {
+    const pdf = { format: 'pdf', totalPages: 12, chapters: Array.from({ length: 12 }, () => ({})) };
+    assert.equal(calculateReadingProgress(pdf, 2, 3, 12), 25, '目录不重复计入进度');
+    assert.equal(calculateReadingProgress(pdf, 2, 3, 6, 1, true), 50, '优先使用传入页数，忽略滚动比例');
+    for (const total of [undefined, 0, '无效', NaN]) {
+        assert.equal(calculateReadingProgress(pdf, 2, 3, total), 25, '回退到书籍总页数');
+    }
+    assert.equal(calculateReadingProgress(pdf, 2, 3, -1), 0);
+    assert.equal(calculateReadingProgress(pdf, 2, 3, Infinity), 0);
+    assert.equal(calculateReadingProgress({ format: 'pdf' }, 2, 3, 0), 0);
+    assert.equal(calculateReadingProgress(pdf, 2, NaN, 12), 8, '无效页码按第一页计');
+    assert.equal(calculateReadingProgress(pdf, 2, 99, 12), 100);
+});
 
-    // 最后一章最后一页必须精准达到 100%
-    assert.equal(sandbox.calc(mockBook, 4, 2, 2), 100, '全书读毕必须精准达到 100%');
+test('进度计算可以反复读取冻结的书籍和章节，不修改输入', () => {
+    const chapters = Object.freeze([Object.freeze({ title: '合成章节' })]);
+    const book = Object.freeze({ chapters });
+    const pdf = Object.freeze({ format: 'pdf', totalPages: 8, chapters });
+    assert.equal(calculateReadingProgress(book, 0, 1, 4), 25);
+    assert.equal(calculateReadingProgress(book, 0, 1, 4, 0.5, true), 50);
+    assert.equal(calculateReadingProgress(pdf, 0, 1, 4), 25);
+    assert.equal(calculateReadingProgress(pdf, 0, 1), 13);
+    assert.equal(calculateReadingProgress(book, 0, 1, 4), 25);
 });
 
 test('存储空间异常与超限失败路径友好提示保障', () => {
@@ -1123,8 +1157,10 @@ test('移动触屏防假死与双通道热区翻页/呼出菜单保障，以及�
     // 3. switchView 返回书架时必须保存进度并即刻刷新图书网格
     assert(/switchView\([^)]*\)\s*\{[\s\S]*?saveProgress\(\);[\s\S]*?renderBookshelfGrid\(\);/.test(js), '返回书架时必须先强制 saveProgress 并重新渲染 renderBookshelfGrid');
 
-    // 4. calculateReadingProgress 在长卷模式下支持 scrollRatio 真实滚动百分比
-    assert(js.includes('function calculateReadingProgress(book, chapterIndex, page, totalPages, scrollRatio, isScrollMode)'), '阅读进度计算函数需支持 scrollRatio 与 isScrollMode');
+    // 4. 同一位置切换阅读模式，只有长卷使用章内滚动比例
+    const book = { chapters: [{}, {}] };
+    assert.equal(calculateReadingProgress(book, 0, 1, 2, 0.8, true), 40);
+    assert.equal(calculateReadingProgress(book, 0, 1, 2, 0.8, false), 25);
 });
 
 
