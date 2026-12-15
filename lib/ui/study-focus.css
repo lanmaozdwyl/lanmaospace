@@ -122,6 +122,15 @@ body.study-page #focus .focus-next-pill-btn {
     font-weight: 600;
 }
 
+/* 320px 下给“开始下一步”留出两行，保持其余四个按钮可触。 */
+@media (min-width: 320px) and (max-width: 355px) {
+    body.study-page #focus #focus-main-start {
+        gap: 2px;
+        padding: 4px 1px;
+        line-height: 1.25;
+    }
+}
+
 body.study-page #focus .focus-btn-icon[aria-pressed="true"] {
     background: var(--lm-bg, #f3f8fe);
     color: var(--lm-primary, #0669d6);
