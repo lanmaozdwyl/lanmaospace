@@ -34,6 +34,7 @@ export const TESTS = [
     'tests/reader.test.mjs',
     'tests/reader-audio.test.mjs',
     'tests/ui-layout.test.mjs',
+    'tests/ui-tokens.test.mjs',
     'tests/reader-highlight.test.mjs',
     'tests/reader-gesture.test.mjs',
     'tests/reader-records.test.mjs',
