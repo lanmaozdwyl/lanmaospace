@@ -109,6 +109,31 @@ test('无系统浏览器仅允许本地成员页跳过，CI 强制执行，Playw
     }
 });
 
+test('Cloudflare Pages 静态构建环境缺工具时允许跳过，显式错配与普通/Actions 严格 CI 仍须报错', () => {
+    const available = () => false;
+    const cfEnv = {CI: 'true', CF_PAGES: '1'};
+    for (const probe of [{javac: missing}, {java: stub}, {javac: {status: 0, stderr: 'javac 11.0.2'}}]) {
+        assert.match(simulate(probe, cfEnv).result.skip, /安卓更新测试需要 JDK 17\+/);
+    }
+    assert.equal(findChrome({env: cfEnv, available}), undefined);
+    assert.equal(findChrome({env: cfEnv, available, playwright: true}), undefined);
+
+    // 同一 CF_PAGES 下，显式配置错误及真实编译/执行失败仍必须抛错
+    assert.throws(() => simulate({javac: missing}, {...cfEnv, JAVA_HOME: 'invalid home'}), /JAVA_HOME/);
+    assert.throws(() => simulate({compile: {status: 1, stderr: 'syntax error'}}, cfEnv), /syntax error/);
+    assert.throws(() => simulate({execute: {status: 1, stderr: 'AssertionError'}}, cfEnv), /AssertionError/);
+    for (const key of ['CHROME_BIN', 'LANMAO_CHROME_BIN']) {
+        assert.throws(() => findChrome({env: {...cfEnv, [key]: ''}, available}), new RegExp(key));
+        assert.throws(() => findChrome({env: {...cfEnv, [key]: join(resolve('tools'), 'missing')}, available}), new RegExp(key));
+    }
+
+    // CF_PAGES 为假值或处于 GitHub Actions 下，仍按严格 CI 强制报错
+    for (const strictEnv of [{CI: 'true', CF_PAGES: '0'}, {CI: 'true', CF_PAGES: 'false'}, {CI: 'true', CF_PAGES: '1', GITHUB_ACTIONS: 'true'}]) {
+        assert.throws(() => simulate({javac: missing}, strictEnv), /CI 环境/);
+        assert.throws(() => findChrome({env: strictEnv, available}), /CI 必须安装/);
+    }
+});
+
 test('Website checks 明确 JDK、Node、隔离浏览器、发布严审门禁与 Android 同步校验', () => {
     const workflow = readFileSync(new URL('../.github/workflows/checks.yml', import.meta.url), 'utf8');
     const checks = workflow.split('\n  deploy-pages:')[0];

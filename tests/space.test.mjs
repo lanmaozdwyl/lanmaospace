@@ -206,7 +206,7 @@ test('真实浏览器渲染：成员空间有一条动态时正常渲染卡片�
     const playwright = process.env.PLAYWRIGHT_MODULE
         ? await import(pathToFileURL(resolve(process.env.PLAYWRIGHT_MODULE)).href)
         : null;
-    const chromeBin = findChrome({playwright: true});
+    const chromeBin = findChrome({playwright: Boolean(playwright)});
     if (!chromeBin && !playwright) return t.skip('本地未找到 Chrome/Chromium，无法运行真实浏览器测试');
 
     const rootDir = fileURLToPath(new URL('../', import.meta.url));

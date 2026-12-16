@@ -6,7 +6,11 @@ import {homedir, tmpdir} from 'node:os';
 import {delimiter, join, resolve} from 'node:path';
 
 const root = new URL('../', import.meta.url);
-const inCI = env => [env.CI, env.GITHUB_ACTIONS].some(value => value && !/^(false|0)$/i.test(value));
+const isTruthy = value => Boolean(value && !/^(false|0)$/i.test(String(value).trim()));
+// Cloudflare Pages 静态构建容器会自动注入 CI=true 和 CF_PAGES=1，但不提供 JDK 17 或无头浏览器；
+// 完整门禁由 GitHub Actions Website checks 强制执行，普通 CI 与 GitHub Actions 下仍不得静默跳过。
+const isCloudflarePages = env => isTruthy(env.CF_PAGES) && !isTruthy(env.GITHUB_ACTIONS);
+const inCI = env => !isCloudflarePages(env) && [env.CI, env.GITHUB_ACTIONS].some(isTruthy);
 
 function requireSuccess(result, step) {
     if (result.error) throw new Error(step + ' 失败：' + result.error.message, {cause: result.error});
