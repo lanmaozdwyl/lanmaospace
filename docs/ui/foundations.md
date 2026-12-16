@@ -59,6 +59,6 @@
 
 ## 接入范围与复用
 
-第一轮在 `reader.html` 率先接入 [基础组件](components.md) 与主题变量；第二轮扩展至 `index.html`（`home-start.css`）、`study/index.html`（`study-focus.css`）和 `login.html`（`login-start.css`）；第三轮继续覆盖登录后子页 `account.html`（`account-start.css`）、`profile.html`（`profile-start.css`）和 `space.html`（`space-start.css`），均在原有页面样式之后加载，局部覆盖严格限定在各自页面作用域内。
+第一轮在 `reader.html` 率先接入 [基础组件](components.md) 与主题变量；第二轮扩展至 `index.html`（`home-start.css`）、`study/index.html`（`study-focus.css`）和 `login.html`（`login-start.css`）；第三轮继续覆盖登录后子页 `account.html`（`account-start.css`）、`profile.html`（`profile-start.css`）和 `space.html`（`space-start.css`）；第四轮收官接入 `memo.html`（`memo-start.css`）、`tools/index.html`（`tools-start.css`）与兜底页 `404.html`、`offline.html`（`fallback-start.css`），全站 11 个运行 HTML 页面均在原有页面样式之后加载，局部覆盖严格限定在各自页面作用域内并统一附带 `?v=` 缓存参数。
 
-修改变量后先跑默认测试，再按[首屏检查](visual-checks.md)、[第三轮门禁](r3-visual-gate.md)与完整浏览器回归复核各页面首屏与未改区块。试读和复习表单需另测纸张与系统配色相反的情况，尤其是按钮文字、日期和焦点，并使用真实表单打开并保存，避免只看静态色板。
+修改变量后先跑默认测试，再按[首屏检查](visual-checks.md)、[第三轮门禁](r3-visual-gate.md)、[全站发布门禁](release-visual-gate.md)与完整浏览器回归复核各页面首屏与未改区块。试读和复习表单需另测纸张与系统配色相反的情况，尤其是按钮文字、日期和焦点，并使用真实表单打开并保存，避免只看静态色板。

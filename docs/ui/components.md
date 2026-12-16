@@ -1,6 +1,6 @@
 # 阅读器基础组件
 
-在页面现有样式之后，依次加载 `lib/ui/tokens.css` 和 [`lib/ui/components.css`](../../lib/ui/components.css)。组件按类启用。未载入主题变量时，可单独加载后者预览，颜色优先沿用阅读纸张、正文和局部回退色。当前 `reader.html`、`index.html`、`study/index.html`、`login.html`、`account.html`、`profile.html` 与 `space.html` 均已载入上述基础样式，其中 `login.html` 的登录/注册容器、输入框与主提交按钮直接复用 `.lm-card`、`.lm-field` 与 `.lm-btn.lm-btn--primary`，七个页面另有各自的局部样式（`shelf-start.css`、`home-start.css`、`study-focus.css`、`login-start.css`、`account-start.css`、`profile-start.css`、`space-start.css`）限定作用域。
+在页面现有样式之后，依次加载 `lib/ui/tokens.css` 和 [`lib/ui/components.css`](../../lib/ui/components.css)（含统一 `?v=` 版本参数）。组件按类启用。未载入主题变量时，可单独加载后者预览，颜色优先沿用阅读纸张、正文和局部回退色。当前全站 11 个运行 HTML 页面（`reader.html`、`index.html`、`study/index.html`、`login.html`、`account.html`、`profile.html`、`space.html`、`memo.html`、`tools/index.html`、`404.html` 与 `offline.html`）均已载入上述基础样式，其中 `login.html` 的登录/注册容器、输入框与主提交按钮直接复用 `.lm-card`、`.lm-field` 与 `.lm-btn.lm-btn--primary`，其余页面配合各自的局部作用域样式（`shelf-start.css`、`home-start.css`、`study-focus.css`、`login-start.css`、`account-start.css`、`profile-start.css`、`space-start.css`、`memo-start.css`、`tools-start.css` 与 `fallback-start.css`）实现明暗双色适配。
 
 ## 最小用法
 

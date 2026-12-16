@@ -1,3 +1,9 @@
+# 蓝昴空间网站第四轮 · 本地集成候选
+
+- 先看[第四轮集成记录、复验与回退](docs/parallel/space-r4-integration.md)。在第三轮候选基础上，已将 `lib/ui/tokens.css`、`lib/ui/components.css` 与局部样式（`memo-start.css`、`tools-start.css`、`fallback-start.css`）接入 `memo.html`、`tools/index.html`、`404.html` 与 `offline.html`，清除兜底页内联样式并修复暗色按钮对比度，至此全站 11 个运行页面全部统一至 `--lm-*` 体系。
+- 全站 11 个 HTML 共 33 处 `lib/ui/*.css` 引用已统一对齐 `?v=20261215a`，`sw.js` 升级至 `lanmaospace-shell-v3` 补齐离线样式预缓存，`config/version.json` 升级至 `webVersion: "2026-12-15.1"`。
+- 新增全站 11 页 33 组深浅色首屏与发版一致性门禁 `scripts/verify-space-release-gate.mjs`（见[全站发布门禁](docs/ui/release-visual-gate.md)）与默认单测 `tests/release-gate.test.mjs`，`--strict-cache` 严审已归零通过；未修改主分支或推送远端。
+
 # 蓝昴空间网站第三轮 · 本地集成候选
 
 - 先看[第三轮集成记录、复验与回退](docs/parallel/space-r3-integration.md)。在第二轮候选基础上，已将 `lib/ui/tokens.css`、`lib/ui/components.css` 与局部样式（`account-start.css`、`profile-start.css`、`space-start.css`）接入 `account.html`、`profile.html` 与 `space.html`。
