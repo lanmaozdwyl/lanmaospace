@@ -18,6 +18,7 @@
 - 门禁与长期回归：
   - 窗口 D 新增 `scripts/verify-space-r3-gate.mjs` 与 [门禁说明](../ui/r3-visual-gate.md)，在本地回环与隔离浏览器中校验 7 个核心页面 × 3 档视口/配色共 21 组首屏，同时核对 `config/assets.json` 白名单覆盖与 `lib/ui/*.css` 的 `?v=` 缓存参数情况。
   - 提交 `0ac27121fd0c79fec2c239566427f1900033fb59` 在 `scripts/verify-browser.mjs` 新增 `/lib/ui/{account,profile,space}-start.css` HTTP 校验以及 `account.html` 脱敏切换、`profile.html` 预设与脏徽章的深色回归场景。
+  - 首轮全量干净归档复验中发现 `dist/` 仅拷贝 `config/version.json` 而故意不打包 `config/assets.json`，导致门禁脚本校验 `dist` 时报缺清单；提交 `7edf28b9dc1a08795acc57c38d242fb9a8c68c86` 修复 `scripts/verify-space-r3-gate.mjs` 在目标目录无清单时回退读取仓库 `config/assets.json`，并同步更新 [门禁说明](../ui/r3-visual-gate.md)，未改动任何线上运行文件。
 - 新增样式全部位于 `lib/ui/`，已纳入 `config/assets.json` 的运行清单，未修改服务端逻辑、权限策略、版本号或主分支。
 
 ## 本地复验
