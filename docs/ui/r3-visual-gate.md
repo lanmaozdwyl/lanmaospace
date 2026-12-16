@@ -8,7 +8,7 @@
 node scripts/verify-space-r3-gate.mjs <站点根目录> <全新输出目录> [--strict-cache]
 ```
 
-- **站点根目录**：支持源码工作树或构建后的 `dist/`，需包含 `index.html`、`reader.html`、`study/index.html`、`login.html`、`account.html`、`profile.html`、`space.html` 与 `config/assets.json`、`config/version.json`。
+- **站点根目录**：支持源码工作树或构建后的 `dist/`，需包含 `index.html`、`reader.html`、`study/index.html`、`login.html`、`account.html`、`profile.html`、`space.html` 与 `config/version.json`；当目标目录（如构建产物 `dist/`）未包含 `config/assets.json` 时，回退读取仓库根目录的 `config/assets.json`，并严格在 `<站点根目录>` 内校验页面与 `lib/ui/*.css` 文件存在性。
 - **输出目录**：必须是仓库外且尚未存在的路径（防止覆盖历史证据），运行后生成 21 张 PNG 截图与 `results.json`。
 - **可选 `--strict-cache`**：开启严格发版前缓存门禁。当任一上线 HTML 引用了未带 `?v=` 版本参数的 `lib/ui/*.css` 时返回非零退出码；日常本地迭代不传该参数时仅在 `results.json` 的 `cacheAudit` 中列出清单供总控核对。
 

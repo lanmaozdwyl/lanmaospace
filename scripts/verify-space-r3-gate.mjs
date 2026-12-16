@@ -44,7 +44,10 @@ function createOutput(root, output) {
 }
 
 function auditCacheAndManifest(root) {
-    const manifestPath = join(root, 'config/assets.json');
+    const repo = realpathSync.native(fileURLToPath(new URL('../', import.meta.url)));
+    const localManifest = join(root, 'config/assets.json');
+    const repoManifest = join(repo, 'config/assets.json');
+    const manifestPath = existsSync(localManifest) ? localManifest : repoManifest;
     const versionPath = join(root, 'config/version.json');
     assert.ok(existsSync(manifestPath), '缺少 config/assets.json');
     assert.ok(existsSync(versionPath), '缺少 config/version.json');
@@ -89,6 +92,7 @@ function auditCacheAndManifest(root) {
     assert.deepEqual(broken, [], '存在缺失或未入白名单的 lib/ui 样式: ' + JSON.stringify(broken));
     const unversioned = libUiRefs.filter(r => !r.hasVersion);
     return {
+        manifestSource: manifestPath === localManifest ? 'site' : 'repo',
         webVersion: version.webVersion,
         schemaVersion: version.schemaVersion,
         androidMinVersion: version.androidMinVersion,
