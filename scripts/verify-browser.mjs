@@ -232,6 +232,22 @@ try {
         await page.keyboard.press('Escape');
         await panel.waitFor({state:'hidden'});
         assert.equal(await timer.evaluate(el => el === document.activeElement), true);
+        await page.locator('#theme-toggle').tap();
+        assert.equal(await page.evaluate(() => document.body.dataset.theme), 'dark');
+        await timer.tap();
+        await panel.waitFor();
+        const darkStyle = await panel.evaluate(el => {
+            const s = getComputedStyle(el);
+            return {
+                backgroundColor: s.backgroundColor,
+                backdropFilter: s.backdropFilter,
+            };
+        });
+        assert.equal(darkStyle.backgroundColor, 'rgb(28, 28, 31)');
+        assert.equal(darkStyle.backdropFilter, 'none');
+        await page.locator('#theme-toggle').tap();
+        await panel.waitFor({state:'hidden'});
+        assert.equal(await page.evaluate(() => document.body.dataset.theme), 'light');
         await timer.tap();
         await panel.waitFor();
         await page.locator('#spotlight-trigger').tap();

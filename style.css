@@ -2459,6 +2459,12 @@ dialog.spotlight-modal::backdrop {
     padding: 0;
     margin: 0;
 }
+.spotlight-searchbox input::-webkit-search-cancel-button,
+.spotlight-searchbox input::-webkit-search-decoration {
+    -webkit-appearance: none;
+    appearance: none;
+    display: none;
+}
 .spotlight-esc-tip {
     font-size: 10px;
     padding: 3px 6px;
@@ -2897,7 +2903,7 @@ body[data-theme="dark"] .spotlight-footer kbd {
         color: #f5f5f7;
     }
     body:not([data-theme="light"]) .pomodoro-panel {
-        background: rgba(28, 28, 30, 0.92);
+        background: var(--ls-surface);
         border-color: rgba(255, 255, 255, 0.14);
         box-shadow: 0 20px 48px -8px rgba(0, 0, 0, 0.6);
         color: #f5f5f7;
@@ -2933,7 +2939,7 @@ body[data-theme="dark"] .pomodoro-toggle-btn {
     color: #f5f5f7;
 }
 body[data-theme="dark"] .pomodoro-panel {
-    background: rgba(28, 28, 30, 0.92);
+    background: var(--ls-surface);
     border-color: rgba(255, 255, 255, 0.14);
     box-shadow: 0 20px 48px -8px rgba(0, 0, 0, 0.6);
     color: #f5f5f7;
@@ -4839,6 +4845,8 @@ body.home-simple .hero-cta:hover svg { transform: none; }
     overflow-y: auto;
     overscroll-behavior: contain;
     background: var(--ls-surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
     color: var(--ls-text);
     box-shadow: var(--ls-shadow-pop);
 }

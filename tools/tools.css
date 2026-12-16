@@ -121,6 +121,13 @@
     transition: border-color 0.15s ease, background 0.15s ease;
 }
 
+.tools-search::-webkit-search-cancel-button,
+.tools-search::-webkit-search-decoration {
+    -webkit-appearance: none;
+    appearance: none;
+    display: none;
+}
+
 .tools-search::placeholder {
     color: var(--ls-muted);
 }

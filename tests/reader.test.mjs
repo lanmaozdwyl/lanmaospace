@@ -1209,6 +1209,20 @@ test('笔趣阁同款无限垂直连续长卷：底栏一键切换模式、触�
     assert(js.includes('triggerY = readerVp.scrollTop + readerVp.clientHeight * 0.3'), '视口滚动时必须根据纵向位置动态更新当前阅读章节与页眉');
 });
 
+test('阅读器自定义清空按钮的搜索框隐藏浏览器原生清除图标，避免双叉并排', () => {
+    const css = readFileSync(new URL('../reader.css', import.meta.url), 'utf8');
+    assert.match(
+        css,
+        /\.shelf-search-input::-webkit-search-cancel-button[\s\S]*?\{[^}]*display:\s*none\s*;/,
+        '书架搜索框需隐藏浏览器原生清除按钮，避免与 #shelf-search-clear 重复'
+    );
+    assert.match(
+        css,
+        /\.inbook-search-input::-webkit-search-cancel-button[\s\S]*?\{[^}]*display:\s*none\s*;/,
+        '书内正文搜索框需隐藏浏览器原生清除按钮，避免与 #reader-inbook-search-clear 重复'
+    );
+});
+
 
 
 
