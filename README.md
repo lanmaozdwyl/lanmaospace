@@ -31,7 +31,7 @@ python -m http.server 8766 --bind 127.0.0.1
 
 ### 阅读器界面与本地验证
 
-试读和创建复习卡弹窗跟随阅读器的四种配色。界面开发请参阅[配色与尺寸](docs/ui/foundations.md)、[基础组件](docs/ui/components.md)、[第一轮集成记录](docs/parallel/space-r1-integration.md)与[第二轮集成记录](docs/parallel/space-r2-integration.md)。首页、书架、学习空间与登录页已按页面隔离接入主题变量和局部样式，进度算法位于 `lib/reader-progress.mjs`，书架、书签和正文共享。
+试读和创建复习卡弹窗跟随阅读器的四种配色。界面开发请参阅[配色与尺寸](docs/ui/foundations.md)、[基础组件](docs/ui/components.md)、[第一轮集成记录](docs/parallel/space-r1-integration.md)、[第二轮集成记录](docs/parallel/space-r2-integration.md)与[第三轮集成记录](docs/parallel/space-r3-integration.md)。首页、书架、学习空间、登录页、账号安全、头像设置与成员空间已按页面隔离接入主题变量和局部样式，进度算法位于 `lib/reader-progress.mjs`，书架、书签和正文共享。
 
 建议使用 Node.js 24、Python 3 和 JDK 17 或更高版本，设置 `JAVA_HOME` 并确认 javac 可运行。网页默认测试已经包含主题检查。隔离数据库另用 `node tests/permissions.test.mjs`，可设置 `PGLITE_MODULE` 指向外置 PGlite 的模块 URL。无需生产配置。
 

@@ -1,3 +1,9 @@
+# 蓝昴空间网站第三轮 · 本地集成候选
+
+- 先看[第三轮集成记录、复验与回退](docs/parallel/space-r3-integration.md)。在第二轮候选基础上，已将 `lib/ui/tokens.css`、`lib/ui/components.css` 与局部样式（`account-start.css`、`profile-start.css`、`space-start.css`）接入 `account.html`、`profile.html` 与 `space.html`。
+- 新增全站 21 组深浅色首屏与 `?v=` 缓存审计门禁脚本 `scripts/verify-space-r3-gate.mjs`（见[门禁说明](docs/ui/r3-visual-gate.md)），并在 `scripts/verify-browser.mjs` 补充账号脱敏与头像预设深色回归场景。
+- 当前 7 个页面共 21 处 `lib/ui/*.css` 引用均尚未附带 `?v=` 缓存参数；正式发版前须统一对齐 `config/version.json`、预取列表并用 `--strict-cache` 检验通过。未修改服务端逻辑、权限或主分支。
+
 # 蓝昴空间网站第二轮 · 本地集成候选
 
 - 先看[第二轮集成记录、复验与回退](docs/parallel/space-r2-integration.md)。在第一轮候选基线上，已将 `lib/ui/tokens.css`、`lib/ui/components.css` 与四份页面局部样式（`home-start.css`、`shelf-start.css`、`study-focus.css`、`login-start.css`）分别接入 `index.html`、`reader.html`、`study/index.html` 和 `login.html`。
