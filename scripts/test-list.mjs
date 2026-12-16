@@ -44,6 +44,7 @@ export const TESTS = [
     'tests/sdk-vendor.test.mjs',
     'tests/supabase-client.test.mjs',
     'tests/reference-integrity.test.mjs',
+    'tests/release-gate.test.mjs',
     'tests/release-probe.test.mjs',
     'tests/guestbook-like.test.mjs',
     'tests/css-theme-guards.test.mjs',
