@@ -68,6 +68,7 @@ try {
         '/lib/app-shell.mjs': 'getNavigationSummary', '/reader.js': 'showReadRetry',
         '/lib/core/navigation-assets.mjs': 'prefetchAllowed', '/lib/core/navigation-timing.mjs': 'createNavigationTiming',
         '/lib/supabase-client.js': 'canRetryRead', '/focus.js': '__lanmaoEnsureFocusHost',
+        '/tools/': 'tools-search', '/404.html': '页面未找到', '/offline.html': '暂时无法连接',
         '/lib/ui/home-start.css': 'body.home-simple #home',
         '/lib/ui/shelf-start.css': 'body.reader-body #view-bookshelf',
         '/lib/ui/study-focus.css': 'body.study-page #focus',
@@ -75,6 +76,9 @@ try {
         '/lib/ui/account-start.css': 'body.account-page',
         '/lib/ui/profile-start.css': 'body.profile-page',
         '/lib/ui/space-start.css': 'body.space-page',
+        '/lib/ui/memo-start.css': 'body.memo-page',
+        '/lib/ui/tools-start.css': 'body.tools-page',
+        '/lib/ui/fallback-start.css': 'body.fallback-page',
     })) {
         const res = await fetch(origin + path);
         assert.equal(res.status, 200, path);
@@ -1966,6 +1970,72 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
             return {overflow, ok: btns.every(Boolean)};
         });
         assert.deepEqual(check, {overflow: 0, ok: true});
+    });
+
+    await scenario('memo page shows passphrase unlock and preserves 44px controls in dark mode', 360, async (page, open) => {
+        await page.emulateMedia({colorScheme: 'dark', reducedMotion: 'reduce'});
+        await page.setViewportSize({width: 360, height: 665});
+        await page.route('**/memo-config.js*', route => route.fulfill({
+            contentType: 'application/javascript',
+            body: 'window.LANMAO_MEMO_CONFIG={url:"https://fixture.supabase.co",anonKey:"' + 'x'.repeat(24) + '",ownerUid:"00000000-0000-4000-8000-000000000001"}',
+        }));
+        await open('/memo.html');
+        await page.locator('#passphrase-panel:not([hidden]) #unlock-button').waitFor();
+        await settleLayout(page);
+        const check = await page.evaluate(() => {
+            const overflow = document.documentElement.scrollWidth - innerWidth;
+            const btns = ['#memo-passphrase', '#unlock-button'].map(sel => {
+                const el = document.querySelector(sel);
+                el.scrollIntoView({block: 'center'});
+                const r = el.getBoundingClientRect();
+                return r.width >= 43.9 && r.height >= 43.9 && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            });
+            return {overflow, ok: document.body.classList.contains('memo-page') && btns.every(Boolean)};
+        });
+        assert.deepEqual(check, {overflow: 0, ok: true});
+    });
+
+    await scenario('tools page filters categories, clears search and resets empty state in dark mode', 360, async (page, open) => {
+        await page.emulateMedia({colorScheme: 'dark', reducedMotion: 'reduce'});
+        await page.setViewportSize({width: 360, height: 665});
+        await open('/tools/');
+        await page.locator('#tools-search').waitFor();
+        await settleLayout(page);
+        await page.locator('.filter-btn[data-filter="translate"]').tap();
+        assert.equal(await page.locator('.tool-card:not(.hidden)').count(), 4);
+        await page.locator('#tools-search').fill('no-such-tool-xyz');
+        await page.locator('#tools-empty').waitFor({state: 'visible'});
+        const resetCheck = await page.evaluate(() => {
+            const el = document.querySelector('#tools-empty-reset');
+            el.scrollIntoView({block: 'center'});
+            const r = el.getBoundingClientRect();
+            return r.width >= 43.9 && r.height >= 43.9 && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        });
+        assert.equal(resetCheck, true);
+        await page.locator('#tools-empty-reset').tap();
+        assert.equal(await page.locator('.tool-card:not(.hidden)').count(), 15);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+    });
+
+    await scenario('fallback 404 and offline pages keep readable centered cards and 44px home CTA in dark mode', 360, async page => {
+        await page.emulateMedia({colorScheme: 'dark', reducedMotion: 'reduce'});
+        await page.setViewportSize({width: 360, height: 665});
+        for (const route of ['/404.html', '/offline.html']) {
+            await page.goto(origin + route, {waitUntil: 'load'});
+            await settleLayout(page);
+            const check = await page.evaluate(() => {
+                const overflow = document.documentElement.scrollWidth - innerWidth;
+                const el = document.querySelector('a[href="/"]');
+                el.scrollIntoView({block: 'center'});
+                const r = el.getBoundingClientRect();
+                return {
+                    overflow,
+                    hasClass: document.body.classList.contains('fallback-page'),
+                    ok: r.width >= 43.9 && r.height >= 43.9 && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)),
+                };
+            });
+            assert.deepEqual(check, {overflow: 0, hasClass: true, ok: true});
+        }
     });
 } finally {
     try { await browser?.close(); } finally { server.kill(); }
