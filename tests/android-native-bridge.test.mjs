@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import {spawnSync} from 'node:child_process';
+import {runAppUpdatePolicy} from '../scripts/test-environment.mjs';
 
 const root = new URL('../', import.meta.url);
 const read = rel => fs.readFileSync(new URL(rel, root), 'utf8');
@@ -430,24 +431,7 @@ test('Android v1.3 支持远端版本更新检测、系统更新通知推送与�
 
 
 test('安卓更新按可用安装包判断，网页先发布、附件未就绪和查询失败不会误报', t => {
-    const javaBin = name => process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin', name) : name;
-    const run = (name, args) => spawnSync(javaBin(name), args, {
-        cwd: root, windowsHide: true, timeout: 30000, encoding: 'utf8',
-    });
-    const compiler = run('javac', ['-version']);
-    if (compiler.error?.code === 'ENOENT') return t.skip('运行安卓版本测试需要 JDK 17 或更新版本');
-    assert.equal(compiler.status, 0, compiler.error?.message || compiler.stderr);
-    const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'lanmao-update-policy-'));
-    try {
-        const compile = run('javac', ['--release', '17', '-encoding', 'UTF-8', '-d', dest,
-            'android/app/src/main/java/space/lanmao/app/AppUpdatePolicy.java', 'tests/java/AppUpdatePolicyTest.java']);
-        assert.equal(compile.status, 0, compile.error?.message || compile.stderr);
-        const result = run('java', ['-ea', '-cp', dest, 'space.lanmao.app.AppUpdatePolicyTest']);
-        assert.equal(result.status, 0, result.error?.message || result.stderr);
-        assert.match(result.stdout, /AppUpdatePolicy OK/);
-    } finally {
-        if (path.dirname(dest) === path.resolve(os.tmpdir()) && path.basename(dest).startsWith('lanmao-update-policy-')) {
-            fs.rmSync(dest, {recursive: true, force: true});
-        }
-    }
+    const result = runAppUpdatePolicy();
+    if (result.skip) return t.skip(result.skip);
+    assert.match(result.stdout, /AppUpdatePolicy OK/);
 });

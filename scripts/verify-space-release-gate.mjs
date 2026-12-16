@@ -4,6 +4,7 @@ import {spawn} from 'node:child_process';
 import {existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync} from 'node:fs';
 import {dirname, isAbsolute, join, resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
+import {findChrome} from './test-environment.mjs';
 
 const pages = [
     {name: 'home', path: '/', file: 'index.html', ready: '.home-primary-action [data-action-name]', primary: '.home-primary-action', guest: false},
@@ -428,7 +429,7 @@ if (isMain) {
         browser = await chromium.launch({
             headless: true,
             args: ['--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
-            executablePath: process.env.CHROME_BIN || undefined,
+            executablePath: findChrome({playwright: true}) || undefined,
         });
         report.browserVersion = browser.version();
         for (const spec of pages) {

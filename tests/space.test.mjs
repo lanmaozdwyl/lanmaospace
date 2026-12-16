@@ -2,12 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import http from 'node:http';
-import {execFile, spawnSync} from 'node:child_process';
+import {execFile} from 'node:child_process';
+import {pathToFileURL} from 'node:url';
 import {promisify} from 'node:util';
 import {readFileSync, existsSync, mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, extname, resolve, dirname, basename} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {findChrome} from '../scripts/test-environment.mjs';
 import {cleanSpace,cleanPost,memberId} from '../lib/space.mjs';
 import {applyFormat,renderMarkdown} from '../lib/space-md.mjs';
 import {exportOwnSpace,readSpaceUsage} from '../lib/space-export.mjs';
@@ -201,19 +203,11 @@ test('成员空间主页编辑：简介 0/600 实时字数统计、未保存修�
 });
 
 test('真实浏览器渲染：成员空间有一条动态时正常渲染卡片，不触发只读属性 TypeError', async (t) => {
-    const explicitChrome = process.env.LANMAO_CHROME_BIN;
-    if (explicitChrome && !existsSync(explicitChrome)) throw new Error('LANMAO_CHROME_BIN 未指向有效的 Chrome 程序');
-    // 宿主的 CHROME_BIN 可能是命令名或未安装的占位路径，继续查找 PATH 中的浏览器。
-    const hint = process.env.CHROME_BIN;
-    const chromeBin = explicitChrome || (hint && existsSync(hint) ? hint : null)
-        || ['google-chrome', 'chromium', 'chromium-browser'].find(bin => {
-            const res = spawnSync(bin, ['--version'], {stdio: 'ignore', timeout: 5000, windowsHide: true});
-            return res.status === 0;
-        });
-    if (!chromeBin) {
-        t.skip('环境未安装 Chrome/Chromium，跳过真实浏览器测试');
-        return;
-    }
+    const playwright = process.env.PLAYWRIGHT_MODULE
+        ? await import(pathToFileURL(resolve(process.env.PLAYWRIGHT_MODULE)).href)
+        : null;
+    const chromeBin = findChrome({playwright: true});
+    if (!chromeBin && !playwright) return t.skip('本地未找到 Chrome/Chromium，无法运行真实浏览器测试');
 
     const rootDir = fileURLToPath(new URL('../', import.meta.url));
     const mimeTypes = {
@@ -266,6 +260,8 @@ const client = {
 };
 export function isConfigured() { return false; }
 export async function getSupabase() { return client; }
+export async function getCachedSession() { return {data: {session: {user: {id: uid}}}, error: null}; }
+export function invalidateSessionCache() {}
 `;
     const server = http.createServer((req, res) => {
         const reqPath = new URL(req.url, 'http://127.0.0.1').pathname;
@@ -291,28 +287,54 @@ export async function getSupabase() { return client; }
     });
 
     const testRoot = resolve(tmpdir());
-    const profile = mkdtempSync(join(testRoot, 'lanmao-space-test-'));
+    const profile = playwright ? null : mkdtempSync(join(testRoot, 'lanmao-space-test-'));
+    let browser;
+    let context;
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     try {
         const { port } = server.address();
-        const { stdout } = await execFileAsync(chromeBin, [
-            '--headless',
-            '--user-data-dir=' + profile,
-            '--disable-background-networking',
-            '--no-first-run',
-            ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
-            '--disable-gpu',
-            '--virtual-time-budget=3000',
-            '--dump-dom',
-            `http://127.0.0.1:${port}/space.html`,
-        ], { timeout: 15000, windowsHide: true });
-        assert.match(stdout, /class="space-post"/, '真实浏览器应渲染出动态卡片');
-        assert.match(stdout, /data-post-id="post-chrome-1"/, '真实浏览器中卡片必须保留 data-post-id 属性');
-        assert.match(stdout, /<strong>真实浏览器<\/strong>/, '真实浏览器应正确渲染 Markdown 动态正文');
-        assert.doesNotMatch(stdout, /操作失败|个人空间暂不可用|TypeError/, '真实浏览器渲染一条动态时不能报错');
+        let rendered;
+        if (playwright) {
+            browser = await playwright.chromium.launch({headless: true, executablePath: chromeBin || undefined,
+                args: ['--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
+            context = await browser.newContext({serviceWorkers: 'block'});
+            const origin = `http://127.0.0.1:${port}`;
+            await context.route('**/*', route => {
+                const url = new URL(route.request().url());
+                if (url.pathname === '/lib/supabase-client.js') return route.fulfill({
+                    status: 200, contentType: 'application/javascript; charset=utf-8', body: mockSupabaseJs,
+                });
+                if (url.pathname === '/memo-config.js') return route.fulfill({
+                    status: 200, contentType: 'application/javascript; charset=utf-8',
+                    body: 'window.LANMAO_MEMO_CONFIG={url:"https://example.supabase.co",anonKey:"mock-anon-key-1234567890",ownerUid:"owner"};',
+                });
+                return url.origin === origin ? route.continue() : route.abort();
+            });
+            const page = await context.newPage();
+            const errors = [];
+            page.on('pageerror', error => errors.push(error.message));
+            await page.goto(origin + '/space.html');
+            await page.locator('[data-post-id="post-chrome-1"]').waitFor();
+            rendered = await page.locator('body').innerHTML();
+            assert.deepEqual(errors, [], '真实浏览器页面不能抛出 JavaScript 错误');
+        } else {
+            const {stdout} = await execFileAsync(chromeBin, [
+                '--headless', '--user-data-dir=' + profile, '--disable-background-networking',
+                '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+                '--no-first-run', ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+                '--disable-gpu', '--virtual-time-budget=3000', '--dump-dom', `http://127.0.0.1:${port}/space.html`,
+            ], {timeout: 15000, windowsHide: true});
+            rendered = stdout;
+        }
+        assert.match(rendered, /class="space-post"/, '真实浏览器应渲染出动态卡片');
+        assert.match(rendered, /data-post-id="post-chrome-1"/, '真实浏览器中卡片必须保留 data-post-id 属性');
+        assert.match(rendered, /<strong>真实浏览器<\/strong>/, '真实浏览器应正确渲染 Markdown 动态正文');
+        assert.doesNotMatch(rendered, /操作失败|个人空间暂不可用|TypeError/, '真实浏览器渲染一条动态时不能报错');
     } finally {
+        await context?.close();
+        await browser?.close();
         server.close();
-        if (dirname(resolve(profile)) === testRoot && basename(profile).startsWith('lanmao-space-test-')) {
+        if (profile && dirname(resolve(profile)) === testRoot && basename(profile).startsWith('lanmao-space-test-')) {
             rmSync(profile, {recursive: true, force: true, maxRetries: 3});
         }
     }

@@ -51,5 +51,6 @@ export const TESTS = [
     'tests/script-defer.test.mjs',
     'tests/reader-scroll-perf.test.mjs',
     'tests/schema-version.test.mjs',
+    'tests/test-environment.test.mjs',
     'tests/architecture-regressions.test.mjs',
 ];

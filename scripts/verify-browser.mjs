@@ -1,17 +1,20 @@
-// 可选的本机验收。只用合成账号，拦截所有非回环请求，不读取生产站数据。
+// 本地与 CI 在构建产物上验收。只用合成账号，拦截所有非回环请求，不读取生产站数据。
 // 运行前准备干净的 dist、Playwright 和 Chrome，设置方式见 README。
 import {strict as assert} from 'node:assert';
 import {spawn} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
+import {findChrome} from './test-environment.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const dist = resolve(root, process.argv[2] || 'dist');
 if (!existsSync(resolve(dist, 'reader.html'))) throw new Error('需要先构建网站发布目录。');
 const moduleUrl = process.env.PLAYWRIGHT_MODULE ? pathToFileURL(resolve(process.env.PLAYWRIGHT_MODULE)).href : 'playwright';
 const {chromium} = await import(moduleUrl);
-const server = spawn(process.env.PYTHON || 'python', ['-u', '-m', 'http.server', '0', '--bind', '127.0.0.1', '--directory', dist], {
+const executablePath = findChrome({playwright: true});
+const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+const server = spawn(python, ['-u', '-m', 'http.server', '0', '--bind', '127.0.0.1', '--directory', dist], {
     windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
 });
 let browser;
@@ -60,7 +63,11 @@ try {
         server.once('exit', () => { clearTimeout(timer); reject(new Error('本机 http.server 启动失败')); });
     });
     const origin = 'http://127.0.0.1:' + port;
-    browser = await chromium.launch({headless: true, executablePath: process.env.CHROME_BIN || undefined});
+    browser = await chromium.launch({
+        headless: true, executablePath,
+        args: ['--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
+    });
+    console.log('[browser]', browser.version(), executablePath ? 'Chrome/Chromium' : 'Playwright Chromium');
     for (const [path, marker] of Object.entries({
         '/': 'home-primary-action', '/login.html': 'login-form', '/study/': 'study-main',
         '/reader.html': 'reader-audio-panel', '/space.html': 'space-form', '/memo.html': 'memo-sync-status',
@@ -85,7 +92,15 @@ try {
         assert.ok((await res.text()).includes(marker), path);
     }
     console.log('PASS http.server status + markers');
+    const required = {
+        home: 'small Android home, legacy browser APIs and timer dismissal',
+        timer: 'active timer keeps a reading shortcut and player clears the controls',
+        reader: 'tap a book on the mobile shelf and read its first chapter',
+        retry: 'failed navigation retries latest book without caching an error page',
+    };
+    const passed = new Set();
     async function scenario(name, width, run) {
+        assert.ok(!passed.has(name), '重复浏览器场景 ' + name);
         const context = await browser.newContext({
             viewport: {width, height: 820}, isMobile: width < 700, hasTouch: width < 700, serviceWorkers: 'block',
         });
@@ -136,11 +151,13 @@ try {
                 })]);
             } finally { clearTimeout(timer); }
             assert.deepEqual(errors, []);
-            console.log('PASS', name, width);
+            assert.equal(new URL(page.url()).origin, origin, '场景必须打开本次构建的网站');
         } catch (error) {
             console.error('FAIL', name, errors.slice(0, 3));
             throw error;
         } finally { await context.close(); }
+        passed.add(name);
+        console.log('PASS', name, width);
     }
 
     async function prepareSlowBook(page, open, mode = 'scroll') {
@@ -184,7 +201,7 @@ try {
         requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     }));
 
-    await scenario('small Android home, legacy browser APIs and timer dismissal', 360, async (page, open) => {
+    await scenario(required.home, 360, async (page, open) => {
         await page.emulateMedia({reducedMotion: 'reduce'});
         await page.setViewportSize({width: 360, height: 665});
         await page.addInitScript(() => {
@@ -277,6 +294,17 @@ try {
         await page.waitForFunction(() => document.querySelector('#reader-content')?.textContent.includes('本地文件选择完成'));
         assert.equal(await quick.inputValue(), '');
         assert.equal(await page.locator('#shelf-file-input').inputValue(), '');
+    });
+
+    await scenario(required.reader, 360, async (page, open) => {
+        await page.setViewportSize({width: 360, height: 665});
+        await open('/reader.html');
+        await page.locator('body[data-reader-ready]').waitFor();
+        await page.locator('.book-card-item[data-book="flow"]').tap();
+        await page.locator('#view-reader').waitFor();
+        await page.locator('#reader-content p').filter({hasText: '深度工作的能力'}).first().waitFor();
+        assert.match(await page.locator('#reader-header-title').textContent(), /专注学习入门笔记/);
+        assert.match(await page.locator('#reader-header-chapter').textContent(), /第一讲/);
     });
 
     await scenario('reader search, form controls and dialogs use the paper theme', 360, async (page, open) => {
@@ -390,7 +418,7 @@ try {
         await first.dispose();
     });
 
-    await scenario('failed navigation retries latest book without caching an error page', 360, async (page,open) => {
+    await scenario(required.retry, 360, async (page,open) => {
         await page.emulateMedia({reducedMotion:'reduce'});
         let release;
         const gate = new Promise(resolve => { release = resolve; });
@@ -419,6 +447,9 @@ try {
         assert.equal(await page.locator('iframe[data-shell-pane="reader"]').count(), 1);
         assert.equal(await reader.locator('body').evaluate(() => new URL(location.href).searchParams.get('book')), 'flow');
         assert.equal(await reader.locator('body').evaluate(() => new URL(location.href).searchParams.get('chapter')), '1');
+        await reader.locator('#reader-content p').filter({hasText: '为什么微信读书'}).first().waitFor();
+        assert.match(await reader.locator('#reader-header-title').textContent(), /专注学习入门笔记/);
+        assert.match(await reader.locator('#reader-header-chapter').textContent(), /第二讲/);
     });
 
     await scenario('offline HTML and stale navigation do not cover the active tab', 360, async (page, open, go) => {
@@ -444,7 +475,7 @@ try {
         assert.equal(await notice.isVisible(), false);
     });
 
-    await scenario('active timer keeps a reading shortcut and player clears the controls', 360, async (page,open,go) => {
+    await scenario(required.timer, 360, async (page,open,go) => {
         await page.emulateMedia({reducedMotion:'no-preference'});
         await page.setViewportSize({width:360,height:665});
         await page.addInitScript(() => {
@@ -456,7 +487,22 @@ try {
         await page.locator('#pomodoro-toggle').tap();
         await page.locator('#pomodoro-start').tap();
         await page.waitForFunction(() => window.__lanmaoFocusHost.getSnapshot().state.isRunning);
+        const end = await page.evaluate(() => window.__lanmaoFocusHost.getSnapshot().state.endTime);
         await page.locator('#pomodoro-close').tap();
+        await page.locator('#pomodoro-panel').waitFor({state: 'hidden'});
+        const badge = page.locator('#pomodoro-mini-time');
+        await badge.waitFor();
+        const before = await badge.evaluate(el => ({
+            text: el.textContent, seconds: window.__lanmaoFocusHost.getSnapshot().state.remainingSeconds,
+        }));
+        await page.waitForFunction(({text, seconds}) =>
+            document.querySelector('#pomodoro-mini-time').textContent !== text &&
+            window.__lanmaoFocusHost.getSnapshot().state.remainingSeconds < seconds, before);
+        assert.deepEqual(await page.evaluate(() => {
+            const clock = window.__lanmaoFocusHost;
+            const {isRunning, endTime} = clock.getSnapshot().state;
+            return [isRunning, endTime, clock.getActiveTimerCount(), document.querySelector('#pomodoro-panel').hidden];
+        }), [true, end, 1, true]);
         const secondary = page.locator('.home-secondary-action');
         assert.equal(await secondary.getAttribute('href'), '/reader.html?book=flow');
         assert.equal(await page.locator('.home-primary-action').getAttribute('href'), '/study/#focus');
@@ -2037,6 +2083,12 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
             assert.deepEqual(check, {overflow: 0, hasClass: true, ok: true});
         }
     });
+
+    for (const name of Object.values(required)) {
+        assert.ok(passed.has(name), '必测浏览器场景未完成 ' + name);
+    }
+    assert.ok(passed.size >= 60, '浏览器全套至少应完成 60 个独立场景，实际完成 ' + passed.size);
+    console.log('PASS browser scenarios', passed.size, 'required', Object.keys(required).join(' '));
 } finally {
     try { await browser?.close(); } finally { server.kill(); }
 }
