@@ -72,6 +72,9 @@ try {
         '/lib/ui/shelf-start.css': 'body.reader-body #view-bookshelf',
         '/lib/ui/study-focus.css': 'body.study-page #focus',
         '/lib/ui/login-start.css': 'body.login-page #login-intro',
+        '/lib/ui/account-start.css': 'body.account-page',
+        '/lib/ui/profile-start.css': 'body.profile-page',
+        '/lib/ui/space-start.css': 'body.space-page',
     })) {
         const res = await fetch(origin + path);
         assert.equal(res.status, 200, path);
@@ -1913,6 +1916,56 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
         await page.locator('#focus-main-start').tap();
         await page.waitForFunction(() => document.querySelector('#focus-start-label').textContent === '继续' && document.querySelector('#focus-main-status').textContent === '已暂停');
         assert.equal(await page.evaluate(() => window.fixture.timerStarts), 1);
+    });
+
+    await scenario('account page toggles email mask and preserves 44px controls in dark mode', 360, async (page, open) => {
+        await page.emulateMedia({colorScheme: 'dark', reducedMotion: 'reduce'});
+        await page.setViewportSize({width: 360, height: 665});
+        await page.route('**/lib/vendor/supabase-js-2.39.0.mjs*', route => route.fulfill({
+            contentType: 'application/javascript',
+            body: `const user={id:'00000000-0000-4000-8000-000000000001',email:'member@example.invalid'};export function createClient(){return {auth:{getSession:async()=>({data:{session:{user}}}),getUser:async()=>({data:{user}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})}};}`
+        }));
+        await open('/account.html');
+        await page.locator('#account-actions:not([hidden]) #account-reset-password').waitFor();
+        await settleLayout(page);
+        assert.equal(await page.locator('#account-email').innerText(), 'me***r@example.invalid');
+        await page.locator('#account-toggle-mask').tap();
+        assert.equal(await page.locator('#account-email').innerText(), 'member@example.invalid');
+        const check = await page.evaluate(() => {
+            const overflow = document.documentElement.scrollWidth - innerWidth;
+            const btns = ['#account-toggle-mask', '#account-reset-password', '#account-signout-all'].map(sel => {
+                const el = document.querySelector(sel);
+                el.scrollIntoView({block: 'center'});
+                const r = el.getBoundingClientRect();
+                return r.width >= 43.9 && r.height >= 43.9 && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            });
+            return {overflow, ok: btns.every(Boolean)};
+        });
+        assert.deepEqual(check, {overflow: 0, ok: true});
+    });
+
+    await scenario('profile page toggles avatar presets and dirty badge in dark mode', 360, async (page, open) => {
+        await page.emulateMedia({colorScheme: 'dark', reducedMotion: 'reduce'});
+        await page.setViewportSize({width: 360, height: 665});
+        await open('/profile.html');
+        await page.locator('#avatar-presets .avatar-preset').first().waitFor();
+        await settleLayout(page);
+        assert.equal(await page.locator('#avatar-dirty-badge').isHidden(), true);
+        const second = page.locator('#avatar-presets .avatar-preset').nth(1);
+        await second.tap();
+        assert.equal(await second.getAttribute('aria-pressed'), 'true');
+        assert.equal(await page.locator('#avatar-dirty-badge').isVisible(), true);
+        const check = await page.evaluate(() => {
+            const overflow = document.documentElement.scrollWidth - innerWidth;
+            const btns = ['#avatar-presets .avatar-preset', '#avatar-colors .avatar-color', '#save-avatar', '#reset-avatar'].map(sel => {
+                const el = document.querySelector(sel);
+                el.scrollIntoView({block: 'center'});
+                const r = el.getBoundingClientRect();
+                return r.width >= 43.9 && r.height >= 43.9 && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            });
+            return {overflow, ok: btns.every(Boolean)};
+        });
+        assert.deepEqual(check, {overflow: 0, ok: true});
     });
 } finally {
     try { await browser?.close(); } finally { server.kill(); }
