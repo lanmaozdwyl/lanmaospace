@@ -1,0 +1,156 @@
+/* 账号安全页局部界面变量与组件对齐，限定 html[lang][lang] body.account-page */
+html[lang][lang] body.account-page {
+    background: var(--lm-bg, #f3f8fe);
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.account-page .space-nav {
+    background: var(--lm-surface, #ffffff);
+    border-bottom-color: var(--lm-border, #77889b);
+}
+
+html[lang][lang] body.account-page .space-nav > a:first-child,
+html[lang][lang] body.account-page .space-nav > div a,
+html[lang][lang] body.account-page .space-nav button {
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.account-page .space-shell > header {
+    padding-bottom: var(--lm-space-4, 16px);
+}
+
+html[lang][lang] body.account-page .space-eyebrow,
+html[lang][lang] body.account-page .space-shell > header > p:not(.space-eyebrow),
+html[lang][lang] body.account-page #account-status {
+    color: var(--lm-muted, #385573);
+}
+
+html[lang][lang] body.account-page .space-shell h1 {
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.account-page .space-card,
+html[lang][lang] body.account-page .account-identity-card {
+    background: var(--lm-surface, #ffffff);
+    border: 1px solid var(--lm-border, #77889b);
+    border-radius: var(--lm-radius-panel, 20px);
+    box-shadow: var(--lm-shadow, none);
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.account-page .space-card h2 {
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.account-page .space-card p,
+html[lang][lang] body.account-page .account-info-label,
+html[lang][lang] body.account-page .account-identity-id,
+html[lang][lang] body.account-page .account-info-hint {
+    color: var(--lm-muted, #385573);
+}
+
+html[lang][lang] body.account-page .account-identity-header {
+    border-bottom-color: var(--lm-border, #77889b);
+}
+
+html[lang][lang] body.account-page .account-identity-badge {
+    background: rgba(29, 114, 55, 0.12);
+    color: #155c2b;
+    border: 1px solid rgba(29, 114, 55, 0.35);
+}
+
+html[lang][lang] body.account-page .account-info-value {
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.account-page .account-mask-btn {
+    min-width: 44px;
+    min-height: 44px;
+    border: 1px solid var(--lm-border, #77889b);
+    border-radius: var(--lm-radius-control, 12px);
+    background: var(--lm-bg, #f3f8fe);
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.account-page #account-mask-icon {
+    opacity: 0.95;
+}
+
+html[lang][lang] body.account-page .space-shell #account-reset-password {
+    min-height: 44px;
+    padding: 10px 18px;
+    border-radius: var(--lm-radius-control, 12px);
+    background: var(--lm-primary, #0669d6);
+    color: var(--lm-on-primary, #ffffff);
+    border: 1px solid transparent;
+    font-weight: 600;
+}
+
+html[lang][lang] body.account-page .space-shell #account-signout-all {
+    min-height: 44px;
+    padding: 10px 18px;
+    border-radius: var(--lm-radius-control, 12px);
+    background: var(--lm-surface, #ffffff);
+    border: 1.5px solid #b42318;
+    color: #b42318;
+    font-weight: 600;
+}
+
+html[lang][lang] body.account-page .space-shell #account-reset-status,
+html[lang][lang] body.account-page .space-shell #account-signout-status {
+    margin-top: var(--lm-space-2, 8px);
+    color: var(--lm-muted, #385573);
+}
+
+html[lang][lang] body.account-page #account-actions > section.space-card:last-child {
+    background: transparent;
+    border: 0;
+    border-top: 1px solid var(--lm-border, #77889b);
+    border-radius: 0;
+    box-shadow: none;
+}
+
+html[lang][lang] body.account-page #account-actions > section.space-card:last-child h2,
+html[lang][lang] body.account-page #account-actions > section.space-card:last-child p {
+    color: var(--lm-muted, #385573);
+}
+
+html[lang][lang] body.account-page .space-shell :focus-visible,
+html[lang][lang] body.account-page .space-nav :focus-visible {
+    outline: 3px solid var(--lm-focus, #102139);
+    outline-offset: 2px;
+}
+
+html[lang][lang] body.account-page[data-theme="dark"] .account-identity-badge {
+    background: rgba(74, 222, 128, 0.14);
+    color: #86efac;
+    border-color: rgba(134, 239, 172, 0.35);
+}
+
+html[lang][lang] body.account-page[data-theme="dark"] .space-shell #account-signout-all {
+    background: var(--lm-surface, #192737);
+    border-color: #fca5a5;
+    color: #fca5a5;
+}
+
+@media (prefers-color-scheme: dark) {
+    html[lang][lang] body.account-page:not([data-theme="light"]) .account-identity-badge {
+        background: rgba(74, 222, 128, 0.14);
+        color: #86efac;
+        border-color: rgba(134, 239, 172, 0.35);
+    }
+
+    html[lang][lang] body.account-page:not([data-theme="light"]) .space-shell #account-signout-all {
+        background: var(--lm-surface, #192737);
+        border-color: #fca5a5;
+        color: #fca5a5;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html[lang][lang] body.account-page .space-shell button,
+    html[lang][lang] body.account-page .space-nav button,
+    html[lang][lang] body.account-page .space-nav a {
+        transition: none;
+    }
+}
