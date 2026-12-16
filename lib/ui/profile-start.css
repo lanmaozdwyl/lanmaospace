@@ -1,0 +1,111 @@
+/* 头像设置页局部主题变量与控件对齐，限定 html[lang][lang] body.profile-page */
+html[lang][lang] body.profile-page {
+    background: var(--lm-bg, #f3f8fe);
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.profile-page .memo-topbar {
+    border-bottom-color: var(--lm-border, #77889b);
+}
+
+html[lang][lang] body.profile-page .memo-topbar a,
+html[lang][lang] body.profile-page .memo-topbar-links button {
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.profile-page .memo-eyebrow,
+html[lang][lang] body.profile-page .memo-hero > p:not(.memo-eyebrow),
+html[lang][lang] body.profile-page .profile-note,
+html[lang][lang] body.profile-page .profile-status {
+    color: var(--lm-muted, #385573);
+}
+
+html[lang][lang] body.profile-page .memo-hero h1 {
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.profile-page .memo-hero .gradient-text {
+    background: none;
+    color: var(--lm-primary, #0669d6);
+    -webkit-text-fill-color: currentColor;
+}
+
+html[lang][lang] body.profile-page .memo-card {
+    background: var(--lm-surface, #ffffff);
+    border: 1px solid var(--lm-border, #77889b);
+    border-radius: var(--lm-radius-panel, 20px);
+    box-shadow: var(--lm-shadow, none);
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.profile-page .profile-card h2,
+html[lang][lang] body.profile-page .profile-card h3 {
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.profile-page .avatar-preset {
+    background: var(--lm-bg, #f3f8fe);
+    border: 1.5px solid var(--lm-border, #77889b);
+}
+
+html[lang][lang] body.profile-page .avatar-preset.is-selected,
+html[lang][lang] body.profile-page .avatar-color.is-selected {
+    border-color: var(--lm-primary, #0669d6);
+    box-shadow: 0 0 0 2px var(--lm-surface, #ffffff), 0 0 0 4px var(--lm-primary, #0669d6);
+}
+
+html[lang][lang] body.profile-page #avatar-upload {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    min-height: 44px;
+    padding: var(--lm-space-2, 8px) var(--lm-space-3, 12px);
+    border: 1px dashed var(--lm-border, #77889b);
+    border-radius: var(--lm-radius-control, 12px);
+    background: var(--lm-bg, #f3f8fe);
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.profile-page .profile-actions {
+    gap: var(--lm-space-3, 12px);
+    margin-top: var(--lm-space-3, 12px);
+}
+
+html[lang][lang] body.profile-page .profile-save {
+    min-height: 44px;
+    padding: 0 20px;
+    border-radius: var(--lm-radius-control, 12px);
+    background: var(--lm-primary, #0669d6);
+    color: var(--lm-on-primary, #ffffff);
+    font-weight: 600;
+}
+
+html[lang][lang] body.profile-page .profile-reset {
+    min-height: 44px;
+    padding: 0 18px;
+    border-radius: var(--lm-radius-control, 12px);
+    background: var(--lm-surface, #ffffff);
+    border: 1px solid var(--lm-border, #77889b);
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.profile-page .avatar-preset:focus-visible,
+html[lang][lang] body.profile-page .avatar-color:focus-visible,
+html[lang][lang] body.profile-page .profile-save:focus-visible,
+html[lang][lang] body.profile-page .profile-reset:focus-visible,
+html[lang][lang] body.profile-page #avatar-upload:focus-visible,
+html[lang][lang] body.profile-page .memo-topbar a:focus-visible,
+html[lang][lang] body.profile-page .memo-topbar button:focus-visible {
+    outline: 3px solid var(--lm-focus, #102139);
+    outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html[lang][lang] body.profile-page .avatar-preset,
+    html[lang][lang] body.profile-page .avatar-color,
+    html[lang][lang] body.profile-page .profile-save,
+    html[lang][lang] body.profile-page .profile-reset,
+    html[lang][lang] body.profile-page .profile-dirty-badge {
+        transition: none;
+    }
+}
