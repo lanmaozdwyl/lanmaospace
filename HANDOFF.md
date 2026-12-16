@@ -1,3 +1,27 @@
+# 蓝昴空间网站第四轮 · 本地集成候选
+
+- 先看[第四轮集成记录、复验与回退](docs/parallel/space-r4-integration.md)。在第三轮候选基础上，已将 `lib/ui/tokens.css`、`lib/ui/components.css` 与局部样式（`memo-start.css`、`tools-start.css`、`fallback-start.css`）接入 `memo.html`、`tools/index.html`、`404.html` 与 `offline.html`，清除兜底页内联样式并修复暗色按钮对比度，至此全站 11 个运行页面全部统一至 `--lm-*` 体系。
+- 全站 11 个 HTML 共 33 处 `lib/ui/*.css` 引用已统一对齐 `?v=20261215a`，`sw.js` 升级至 `lanmaospace-shell-v3` 补齐离线样式预缓存，`config/version.json` 升级至 `webVersion: "2026-12-15.1"`。
+- 新增全站 11 页 33 组深浅色首屏与发版一致性门禁 `scripts/verify-space-release-gate.mjs`（见[全站发布门禁](docs/ui/release-visual-gate.md)）与默认单测 `tests/release-gate.test.mjs`，`--strict-cache` 严审已归零通过；未修改主分支或推送远端。
+
+# 蓝昴空间网站第三轮 · 本地集成候选
+
+- 先看[第三轮集成记录、复验与回退](docs/parallel/space-r3-integration.md)。在第二轮候选基础上，已将 `lib/ui/tokens.css`、`lib/ui/components.css` 与局部样式（`account-start.css`、`profile-start.css`、`space-start.css`）接入 `account.html`、`profile.html` 与 `space.html`。
+- 新增全站 21 组深浅色首屏与 `?v=` 缓存审计门禁脚本 `scripts/verify-space-r3-gate.mjs`（见[门禁说明](docs/ui/r3-visual-gate.md)），并在 `scripts/verify-browser.mjs` 补充账号脱敏与头像预设深色回归场景。
+- 当前 7 个页面共 21 处 `lib/ui/*.css` 引用均尚未附带 `?v=` 缓存参数；正式发版前须统一对齐 `config/version.json`、预取列表并用 `--strict-cache` 检验通过。未修改服务端逻辑、权限或主分支。
+
+# 蓝昴空间网站第二轮 · 本地集成候选
+
+- 先看[第二轮集成记录、复验与回退](docs/parallel/space-r2-integration.md)。在第一轮候选基线上，已将 `lib/ui/tokens.css`、`lib/ui/components.css` 与四份页面局部样式（`home-start.css`、`shelf-start.css`、`study-focus.css`、`login-start.css`）分别接入 `index.html`、`reader.html`、`study/index.html` 和 `login.html`。
+- 主要可见改进：首页 390px 宽主次入口层级与深色日晕淡边、手机书架 390×844 首排未读与返回已读进度避开固定工具栏、学习页计时盘湖景衬底与 320/360 窄屏五键底栏避让、登录页移除访客返回首页死循环并统一登录/注册/找回切换体验。
+- 协调了 `tests/login-security.test.mjs` 与 `tests/mobile.test.mjs` 对登录页顶栏的旧回环断言，并在 `scripts/verify-browser.mjs` 补充四页首屏与书架进度遮挡长期回归用例。未修改服务端逻辑、权限、版本号或主分支；上线前需统一核对 `lib/ui/` 样式 `?v=` 缓存参数、预取列表与真机软键盘/WebView。
+
+# 蓝昴空间网站第一轮 · 本地集成候选
+
+- 先看[集成记录、复验与回退](docs/parallel/space-r1-integration.md)。页面仅接入 reader.html，原有 CSS 后依次加载 tokens 和 components。当前全站变量供后续复用，首页及学习空间仍沿用原样式。
+- 进度模块为必需资源。预加载和动态导入路径必须一致。保留既有记录和版本 2 备份。上线前重新核对缓存、首屏预取、真机软键盘和 WebView。
+- 测试用 Node 24、Python 3、JDK 17+、外置 Playwright 与 PGlite。必要时分别配置成员页的 LANMAO_CHROME_BIN 和 Playwright 的 CHROME_BIN。旧 GitHub 第一轮网站测试环境改造仍独立保留。本轮没有合并主分支或发布。
+
 # 2026-12-14 手机导航与慢加载
 
 - 浏览器和 PWA 由 `lib/app-shell.mjs` 统一处理页面切换。首次进入子页超过 160 毫秒显示目标提示，8 秒后可选择继续等、重试或返回。子页就绪即撤去提示。断网错误页或离线替代页不进入成功统计，重新加载只替换未成功的目标页，保留最近一次选中的书和章节。原生多 WebView 仍由安卓端接管。

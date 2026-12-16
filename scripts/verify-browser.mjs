@@ -1,17 +1,20 @@
-// 可选的本机验收。只用合成账号，拦截所有非回环请求，不读取生产站数据。
+// 本地与 CI 在构建产物上验收。只用合成账号，拦截所有非回环请求，不读取生产站数据。
 // 运行前准备干净的 dist、Playwright 和 Chrome，设置方式见 README。
 import {strict as assert} from 'node:assert';
 import {spawn} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
+import {findChrome} from './test-environment.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const dist = resolve(root, process.argv[2] || 'dist');
 if (!existsSync(resolve(dist, 'reader.html'))) throw new Error('需要先构建网站发布目录。');
 const moduleUrl = process.env.PLAYWRIGHT_MODULE ? pathToFileURL(resolve(process.env.PLAYWRIGHT_MODULE)).href : 'playwright';
 const {chromium} = await import(moduleUrl);
-const server = spawn(process.env.PYTHON || 'python', ['-u', '-m', 'http.server', '0', '--bind', '127.0.0.1', '--directory', dist], {
+const executablePath = findChrome({playwright: true});
+const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+const server = spawn(python, ['-u', '-m', 'http.server', '0', '--bind', '127.0.0.1', '--directory', dist], {
     windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
 });
 let browser;
@@ -60,7 +63,11 @@ try {
         server.once('exit', () => { clearTimeout(timer); reject(new Error('本机 http.server 启动失败')); });
     });
     const origin = 'http://127.0.0.1:' + port;
-    browser = await chromium.launch({headless: true, executablePath: process.env.CHROME_BIN || undefined});
+    browser = await chromium.launch({
+        headless: true, executablePath,
+        args: ['--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
+    });
+    console.log('[browser]', browser.version(), executablePath ? 'Chrome/Chromium' : 'Playwright Chromium');
     for (const [path, marker] of Object.entries({
         '/': 'home-primary-action', '/login.html': 'login-form', '/study/': 'study-main',
         '/reader.html': 'reader-audio-panel', '/space.html': 'space-form', '/memo.html': 'memo-sync-status',
@@ -68,13 +75,32 @@ try {
         '/lib/app-shell.mjs': 'getNavigationSummary', '/reader.js': 'showReadRetry',
         '/lib/core/navigation-assets.mjs': 'prefetchAllowed', '/lib/core/navigation-timing.mjs': 'createNavigationTiming',
         '/lib/supabase-client.js': 'canRetryRead', '/focus.js': '__lanmaoEnsureFocusHost',
+        '/tools/': 'tools-search', '/404.html': '页面未找到', '/offline.html': '暂时无法连接',
+        '/lib/ui/home-start.css': 'body.home-simple #home',
+        '/lib/ui/shelf-start.css': 'body.reader-body #view-bookshelf',
+        '/lib/ui/study-focus.css': 'body.study-page #focus',
+        '/lib/ui/login-start.css': 'body.login-page #login-intro',
+        '/lib/ui/account-start.css': 'body.account-page',
+        '/lib/ui/profile-start.css': 'body.profile-page',
+        '/lib/ui/space-start.css': 'body.space-page',
+        '/lib/ui/memo-start.css': 'body.memo-page',
+        '/lib/ui/tools-start.css': 'body.tools-page',
+        '/lib/ui/fallback-start.css': 'body.fallback-page',
     })) {
         const res = await fetch(origin + path);
         assert.equal(res.status, 200, path);
         assert.ok((await res.text()).includes(marker), path);
     }
     console.log('PASS http.server status + markers');
+    const required = {
+        home: 'small Android home, legacy browser APIs and timer dismissal',
+        timer: 'active timer keeps a reading shortcut and player clears the controls',
+        reader: 'tap a book on the mobile shelf and read its first chapter',
+        retry: 'failed navigation retries latest book without caching an error page',
+    };
+    const passed = new Set();
     async function scenario(name, width, run) {
+        assert.ok(!passed.has(name), '重复浏览器场景 ' + name);
         const context = await browser.newContext({
             viewport: {width, height: 820}, isMobile: width < 700, hasTouch: width < 700, serviceWorkers: 'block',
         });
@@ -125,11 +151,13 @@ try {
                 })]);
             } finally { clearTimeout(timer); }
             assert.deepEqual(errors, []);
-            console.log('PASS', name, width);
+            assert.equal(new URL(page.url()).origin, origin, '场景必须打开本次构建的网站');
         } catch (error) {
             console.error('FAIL', name, errors.slice(0, 3));
             throw error;
         } finally { await context.close(); }
+        passed.add(name);
+        console.log('PASS', name, width);
     }
 
     async function prepareSlowBook(page, open, mode = 'scroll') {
@@ -173,7 +201,7 @@ try {
         requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     }));
 
-    await scenario('small Android home, legacy browser APIs and timer dismissal', 360, async (page, open) => {
+    await scenario(required.home, 360, async (page, open) => {
         await page.emulateMedia({reducedMotion: 'reduce'});
         await page.setViewportSize({width: 360, height: 665});
         await page.addInitScript(() => {
@@ -204,6 +232,22 @@ try {
         await page.keyboard.press('Escape');
         await panel.waitFor({state:'hidden'});
         assert.equal(await timer.evaluate(el => el === document.activeElement), true);
+        await page.locator('#theme-toggle').tap();
+        assert.equal(await page.evaluate(() => document.body.dataset.theme), 'dark');
+        await timer.tap();
+        await panel.waitFor();
+        const darkStyle = await panel.evaluate(el => {
+            const s = getComputedStyle(el);
+            return {
+                backgroundColor: s.backgroundColor,
+                backdropFilter: s.backdropFilter,
+            };
+        });
+        assert.equal(darkStyle.backgroundColor, 'rgb(28, 28, 31)');
+        assert.equal(darkStyle.backdropFilter, 'none');
+        await page.locator('#theme-toggle').tap();
+        await panel.waitFor({state:'hidden'});
+        assert.equal(await page.evaluate(() => document.body.dataset.theme), 'light');
         await timer.tap();
         await panel.waitFor();
         await page.locator('#spotlight-trigger').tap();
@@ -268,6 +312,17 @@ try {
         assert.equal(await page.locator('#shelf-file-input').inputValue(), '');
     });
 
+    await scenario(required.reader, 360, async (page, open) => {
+        await page.setViewportSize({width: 360, height: 665});
+        await open('/reader.html');
+        await page.locator('body[data-reader-ready]').waitFor();
+        await page.locator('.book-card-item[data-book="flow"]').tap();
+        await page.locator('#view-reader').waitFor();
+        await page.locator('#reader-content p').filter({hasText: '深度工作的能力'}).first().waitFor();
+        assert.match(await page.locator('#reader-header-title').textContent(), /专注学习入门笔记/);
+        assert.match(await page.locator('#reader-header-chapter').textContent(), /第一讲/);
+    });
+
     await scenario('reader search, form controls and dialogs use the paper theme', 360, async (page, open) => {
         await page.emulateMedia({colorScheme:'dark', reducedMotion:'reduce'});
         await open('/reader.html');
@@ -294,6 +349,51 @@ try {
             });
             assert.deepEqual(result, [paper === 'dark' ? 'dark' : 'light', 3, true, true, true, true], paper);
         }
+    });
+
+    await scenario('sample and review editor follow the paper and save a card', 360, async (page, open) => {
+        await page.emulateMedia({colorScheme: 'dark', reducedMotion: 'reduce'});
+        await page.setViewportSize({width: 360, height: 665});
+        await open('/reader.html?book=prince&chapter=0&sample=1');
+        const dialog = page.locator('dialog.review-editor[open]');
+        await dialog.waitFor();
+        assert.equal(await page.locator('html').getAttribute('data-reader-theme'), 'parchment');
+        const checkPanel = async () => {
+            const result = await dialog.evaluate(panel => {
+                const {top, bottom} = panel.getBoundingClientRect();
+                const style = getComputedStyle(panel);
+                const targets = [...panel.querySelectorAll('button, input, textarea, select')];
+                return {
+                    paper: style.getPropertyValue('--lm-surface').trim(),
+                    background: style.backgroundColor,
+                    fits: top >= 0 && bottom <= innerHeight && panel.scrollWidth <= panel.clientWidth,
+                    touch: targets.length > 0 && targets.every(el => el.offsetWidth >= 44 && el.offsetHeight >= 44),
+                };
+            });
+            assert.deepEqual(result, {paper: '#fffaf0', background: 'rgb(255, 250, 240)', fits: true, touch: true});
+        };
+        await checkPanel();
+        await dialog.getByRole('button', {name: '划下这段，出一道题'}).tap();
+        const field = dialog.locator('textarea');
+        await field.waitFor();
+        await checkPanel();
+        assert.ok(await field.evaluate(el => el === document.activeElement));
+        const question = '为什么要把书送给这个人？';
+        await field.fill(question);
+        await dialog.locator('button[type=submit]').tap();
+        await dialog.waitFor({state: 'hidden'});
+        await open('/study/');
+        await page.locator('#card-manager > summary').tap();
+        const saved = page.locator('#card-edit textarea');
+        await saved.waitFor();
+        assert.equal(await saved.inputValue(), question);
+    });
+
+    await scenario('missing progress module reports a visible reader startup error', 390, async (page, open) => {
+        await page.route('**/lib/reader-progress.mjs*', route => route.fulfill({status: 404, body: ''}));
+        await open('/reader.html');
+        await page.locator('#reader-session-status').filter({hasText: '暂时无法打开书架'}).waitFor();
+        assert.equal(await page.locator('body[data-reader-ready]').count(), 0);
     });
 
     await scenario('active dock preserves page, study links use one history entry', 360, async (page, open, go) => {
@@ -334,7 +434,7 @@ try {
         await first.dispose();
     });
 
-    await scenario('failed navigation retries latest book without caching an error page', 360, async (page,open) => {
+    await scenario(required.retry, 360, async (page,open) => {
         await page.emulateMedia({reducedMotion:'reduce'});
         let release;
         const gate = new Promise(resolve => { release = resolve; });
@@ -363,6 +463,9 @@ try {
         assert.equal(await page.locator('iframe[data-shell-pane="reader"]').count(), 1);
         assert.equal(await reader.locator('body').evaluate(() => new URL(location.href).searchParams.get('book')), 'flow');
         assert.equal(await reader.locator('body').evaluate(() => new URL(location.href).searchParams.get('chapter')), '1');
+        await reader.locator('#reader-content p').filter({hasText: '为什么微信读书'}).first().waitFor();
+        assert.match(await reader.locator('#reader-header-title').textContent(), /专注学习入门笔记/);
+        assert.match(await reader.locator('#reader-header-chapter').textContent(), /第二讲/);
     });
 
     await scenario('offline HTML and stale navigation do not cover the active tab', 360, async (page, open, go) => {
@@ -388,7 +491,7 @@ try {
         assert.equal(await notice.isVisible(), false);
     });
 
-    await scenario('active timer keeps a reading shortcut and player clears the controls', 360, async (page,open,go) => {
+    await scenario(required.timer, 360, async (page,open,go) => {
         await page.emulateMedia({reducedMotion:'no-preference'});
         await page.setViewportSize({width:360,height:665});
         await page.addInitScript(() => {
@@ -400,7 +503,22 @@ try {
         await page.locator('#pomodoro-toggle').tap();
         await page.locator('#pomodoro-start').tap();
         await page.waitForFunction(() => window.__lanmaoFocusHost.getSnapshot().state.isRunning);
+        const end = await page.evaluate(() => window.__lanmaoFocusHost.getSnapshot().state.endTime);
         await page.locator('#pomodoro-close').tap();
+        await page.locator('#pomodoro-panel').waitFor({state: 'hidden'});
+        const badge = page.locator('#pomodoro-mini-time');
+        await badge.waitFor();
+        const before = await badge.evaluate(el => ({
+            text: el.textContent, seconds: window.__lanmaoFocusHost.getSnapshot().state.remainingSeconds,
+        }));
+        await page.waitForFunction(({text, seconds}) =>
+            document.querySelector('#pomodoro-mini-time').textContent !== text &&
+            window.__lanmaoFocusHost.getSnapshot().state.remainingSeconds < seconds, before);
+        assert.deepEqual(await page.evaluate(() => {
+            const clock = window.__lanmaoFocusHost;
+            const {isRunning, endTime} = clock.getSnapshot().state;
+            return [isRunning, endTime, clock.getActiveTimerCount(), document.querySelector('#pomodoro-panel').hidden];
+        }), [true, end, 1, true]);
         const secondary = page.locator('.home-secondary-action');
         assert.equal(await secondary.getAttribute('href'), '/reader.html?book=flow');
         assert.equal(await page.locator('.home-primary-action').getAttribute('href'), '/study/#focus');
@@ -1728,6 +1846,265 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
         assert.match(await page.locator('#ambient-mix [data-spatial-track="0"] [data-pan-label]').textContent(), /偏左 75%/);
         await page.locator('#ambient-mix [data-spatial-reset]').evaluate(el => el.click());
     });
+
+    await scenario('shelf first-row progress stays above fixed bar before and after reading', 390, async (page, open) => {
+        await page.setViewportSize({width: 390, height: 844});
+        await open('/reader.html');
+        const firstCardSelector = '#shelf-books-grid .book-card-item[data-book]';
+        await page.locator('body[data-reader-ready] ' + firstCardSelector + ' .card-progress-pill span').first().waitFor();
+        await settleLayout(page);
+        const measureCard = () => page.locator(firstCardSelector).first().evaluate(card => {
+            const span = card.querySelector('.card-progress-pill span');
+            const sr = span.getBoundingClientRect();
+            const hr = document.querySelector('.shelf-header').getBoundingClientRect();
+            const hit = document.elementFromPoint((sr.left + sr.right) / 2, (sr.top + sr.bottom) / 2);
+            return {
+                scroll: document.querySelector('#view-bookshelf').scrollTop,
+                bottom: sr.bottom,
+                barTop: hr.top,
+                onCard: card.contains(hit),
+                status: span.innerText.trim(),
+            };
+        });
+        const initial = await measureCard();
+        assert.equal(initial.scroll, 0);
+        assert.ok(initial.bottom <= initial.barTop && initial.onCard, JSON.stringify(initial));
+
+        await page.locator(firstCardSelector).first().tap();
+        await page.waitForFunction(() => document.querySelector('#view-bookshelf').hidden && document.querySelector('#reader-content')?.textContent.trim().length > 0);
+        await page.touchscreen.tap(195, 422);
+        await page.locator('#reader-topbar:not(.menu-hidden) #btn-back-to-shelf').tap();
+        await page.locator('body[data-reader-ready] ' + firstCardSelector + ' .card-progress-pill span').first().waitFor();
+        await settleLayout(page);
+        const returned = await measureCard();
+        assert.ok(returned.bottom <= returned.barTop && returned.onCard, JSON.stringify(returned));
+        assert.match(returned.status, /已开始阅读|已读 \d+%/);
+    });
+
+    await scenario('home hero states support sample entry, collapsed focus, and due review', 390, async (page, open) => {
+        await page.setViewportSize({width: 390, height: 844});
+        await open('/');
+        await page.locator('.home-primary-action [data-action-name]').filter({hasText: /^开始试读$/}).waitFor();
+        await settleLayout(page);
+
+        // 1. 无阅读进度时，启动并收起计时面板应保持「继续专注 / 打开书架」
+        await page.waitForFunction(() => window.__lanmaoFocusHost);
+        await page.locator('#pomodoro-toggle').tap();
+        await page.locator('#pomodoro-start').tap();
+        await page.waitForFunction(() => window.__lanmaoFocusHost.getSnapshot().state.isRunning);
+        await page.locator('#pomodoro-close').tap();
+        await page.locator('#pomodoro-panel').waitFor({state: 'hidden'});
+        assert.deepEqual(await page.locator('#home .hero-cta [data-action-name]').allInnerTexts(), ['继续专注', '打开书架']);
+        await page.locator('#pomodoro-toggle').tap();
+        await page.locator('#pomodoro-reset').tap();
+        await page.locator('#pomodoro-close').tap();
+
+        // 2. 点击「开始试读」直达试读弹窗（会写入 prince 阅读进度）
+        await page.locator('.home-primary-action').tap();
+        await page.waitForFunction(() => [document, ...[...document.querySelectorAll('iframe')].map(f => f.contentDocument)]
+            .some(d => d?.querySelector('dialog.review-editor[open]')));
+
+        // 3. 有阅读进度后回到首页，收起计时应保持「继续专注 / 继续阅读」，到期复习显示「复习 1 题 / 继续阅读」
+        await open('/');
+        await page.waitForFunction(() => window.__lanmaoFocusHost);
+        await page.locator('#pomodoro-toggle').tap();
+        await page.locator('#pomodoro-start').tap();
+        await page.waitForFunction(() => window.__lanmaoFocusHost.getSnapshot().state.isRunning);
+        await page.locator('#pomodoro-close').tap();
+        await page.locator('#pomodoro-panel').waitFor({state: 'hidden'});
+        assert.deepEqual(await page.locator('#home .hero-cta [data-action-name]').allInnerTexts(), ['继续专注', '继续阅读']);
+        await page.locator('#pomodoro-toggle').tap();
+        await page.locator('#pomodoro-reset').tap();
+        await page.locator('#pomodoro-close').tap();
+
+        await page.evaluate(() => {
+            const uid = '00000000-0000-4000-8000-000000000001';
+            localStorage.setItem('lanmao_reader_progress_v1:account:' + uid, JSON.stringify({bookId: 'flow', page: 2, hasRead: true}));
+            localStorage.setItem('lanmao_review_card:' + uid + ':r2', JSON.stringify({quote: '测试句', question: '测试问', due: '2000-01-01'}));
+            window.dispatchEvent(new Event('lanmao-cards-changed'));
+        });
+        assert.deepEqual(await page.locator('#home .hero-cta [data-action-name]').allInnerTexts(), ['复习 1 题', '继续阅读']);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    });
+
+    await scenario('guest login has no home loop, switches panels, and scrolls on short viewports', 390, async page => {
+        await page.route('**/lib/vendor/supabase-js-2.39.0.mjs*', route => route.fulfill({
+            contentType: 'application/javascript',
+            body: `export function createClient(){return {auth:{getSession:async()=>({data:{session:null}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})}};}`
+        }));
+        await page.setViewportSize({width: 390, height: 844});
+        const res = await page.goto(origin + '/login.html');
+        assert.equal(res.status(), 200);
+        await page.locator('#login-panel').waitFor();
+        assert.equal(await page.locator('a[href*="index.html"], #login-intro .memo-topbar :is(a,button,input,[tabindex])').count(), 0);
+        await page.locator('#go-register').tap();
+        await page.locator('#register-panel').waitFor({state: 'visible'});
+        await page.locator('#back-to-login').tap();
+        await page.locator('#login-panel').waitFor({state: 'visible'});
+        await page.locator('#go-forgot').tap();
+        await page.locator('#forgot-panel').waitFor({state: 'visible'});
+        await page.locator('#forgot-back').tap();
+        await page.locator('#login-panel').waitFor({state: 'visible'});
+
+        await page.setViewportSize({width: 360, height: 409});
+        await page.evaluate(() => {
+            document.querySelector('#login-status').textContent = '这是一条用于验证短屏滚动与长提示换行的测试消息。'.repeat(4);
+        });
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        await page.locator('#login-button').scrollIntoViewIfNeeded();
+        const btnHit = await page.locator('#login-button').evaluate(el => {
+            const r = el.getBoundingClientRect();
+            return r.height >= 44 && r.bottom <= innerHeight && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        });
+        assert.equal(btnHit, true);
+    });
+
+    await scenario('study focus controls fit 320px narrow screen and keep one running clock', 320, async (page, open) => {
+        await page.setViewportSize({width: 320, height: 568});
+        await open('/study/');
+        await page.locator('#focus-main-start').waitFor();
+        await settleLayout(page);
+        const layout = await page.evaluate(() => {
+            const dockTop = document.querySelector('.mobile-dock').getBoundingClientRect().top;
+            const btns = [...document.querySelectorAll('#focus .focus-controls button')];
+            return {
+                overflow: document.documentElement.scrollWidth - innerWidth,
+                count: btns.length,
+                visible: btns.every(el => {
+                    const r = el.getBoundingClientRect();
+                    return r.width >= 44 && r.height >= 44 && r.bottom <= dockTop && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+                }),
+            };
+        });
+        assert.deepEqual(layout, {overflow: 0, count: 5, visible: true});
+        await page.locator('#focus-main-start').tap();
+        await page.waitForFunction(() => document.querySelector('#focus-start-label').textContent === '暂停' && document.querySelector('#focus-main-timer').textContent !== '25:00');
+        await page.locator('#focus-main-start').tap();
+        await page.waitForFunction(() => document.querySelector('#focus-start-label').textContent === '继续' && document.querySelector('#focus-main-status').textContent === '已暂停');
+        assert.equal(await page.evaluate(() => window.fixture.timerStarts), 1);
+    });
+
+    await scenario('account page toggles email mask and preserves 44px controls in dark mode', 360, async (page, open) => {
+        await page.emulateMedia({colorScheme: 'dark', reducedMotion: 'reduce'});
+        await page.setViewportSize({width: 360, height: 665});
+        await page.route('**/lib/vendor/supabase-js-2.39.0.mjs*', route => route.fulfill({
+            contentType: 'application/javascript',
+            body: `const user={id:'00000000-0000-4000-8000-000000000001',email:'member@example.invalid'};export function createClient(){return {auth:{getSession:async()=>({data:{session:{user}}}),getUser:async()=>({data:{user}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})}};}`
+        }));
+        await open('/account.html');
+        await page.locator('#account-actions:not([hidden]) #account-reset-password').waitFor();
+        await settleLayout(page);
+        assert.equal(await page.locator('#account-email').innerText(), 'me***r@example.invalid');
+        await page.locator('#account-toggle-mask').tap();
+        assert.equal(await page.locator('#account-email').innerText(), 'member@example.invalid');
+        const check = await page.evaluate(() => {
+            const overflow = document.documentElement.scrollWidth - innerWidth;
+            const btns = ['#account-toggle-mask', '#account-reset-password', '#account-signout-all'].map(sel => {
+                const el = document.querySelector(sel);
+                el.scrollIntoView({block: 'center'});
+                const r = el.getBoundingClientRect();
+                return r.width >= 43.9 && r.height >= 43.9 && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            });
+            return {overflow, ok: btns.every(Boolean)};
+        });
+        assert.deepEqual(check, {overflow: 0, ok: true});
+    });
+
+    await scenario('profile page toggles avatar presets and dirty badge in dark mode', 360, async (page, open) => {
+        await page.emulateMedia({colorScheme: 'dark', reducedMotion: 'reduce'});
+        await page.setViewportSize({width: 360, height: 665});
+        await open('/profile.html');
+        await page.locator('#avatar-presets .avatar-preset').first().waitFor();
+        await settleLayout(page);
+        assert.equal(await page.locator('#avatar-dirty-badge').isHidden(), true);
+        const second = page.locator('#avatar-presets .avatar-preset').nth(1);
+        await second.tap();
+        assert.equal(await second.getAttribute('aria-pressed'), 'true');
+        assert.equal(await page.locator('#avatar-dirty-badge').isVisible(), true);
+        const check = await page.evaluate(() => {
+            const overflow = document.documentElement.scrollWidth - innerWidth;
+            const btns = ['#avatar-presets .avatar-preset', '#avatar-colors .avatar-color', '#save-avatar', '#reset-avatar'].map(sel => {
+                const el = document.querySelector(sel);
+                el.scrollIntoView({block: 'center'});
+                const r = el.getBoundingClientRect();
+                return r.width >= 43.9 && r.height >= 43.9 && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            });
+            return {overflow, ok: btns.every(Boolean)};
+        });
+        assert.deepEqual(check, {overflow: 0, ok: true});
+    });
+
+    await scenario('memo page shows passphrase unlock and preserves 44px controls in dark mode', 360, async (page, open) => {
+        await page.emulateMedia({colorScheme: 'dark', reducedMotion: 'reduce'});
+        await page.setViewportSize({width: 360, height: 665});
+        await page.route('**/memo-config.js*', route => route.fulfill({
+            contentType: 'application/javascript',
+            body: 'window.LANMAO_MEMO_CONFIG={url:"https://fixture.supabase.co",anonKey:"' + 'x'.repeat(24) + '",ownerUid:"00000000-0000-4000-8000-000000000001"}',
+        }));
+        await open('/memo.html');
+        await page.locator('#passphrase-panel:not([hidden]) #unlock-button').waitFor();
+        await settleLayout(page);
+        const check = await page.evaluate(() => {
+            const overflow = document.documentElement.scrollWidth - innerWidth;
+            const btns = ['#memo-passphrase', '#unlock-button'].map(sel => {
+                const el = document.querySelector(sel);
+                el.scrollIntoView({block: 'center'});
+                const r = el.getBoundingClientRect();
+                return r.width >= 43.9 && r.height >= 43.9 && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            });
+            return {overflow, ok: document.body.classList.contains('memo-page') && btns.every(Boolean)};
+        });
+        assert.deepEqual(check, {overflow: 0, ok: true});
+    });
+
+    await scenario('tools page filters categories, clears search and resets empty state in dark mode', 360, async (page, open) => {
+        await page.emulateMedia({colorScheme: 'dark', reducedMotion: 'reduce'});
+        await page.setViewportSize({width: 360, height: 665});
+        await open('/tools/');
+        await page.locator('#tools-search').waitFor();
+        await settleLayout(page);
+        await page.locator('.filter-btn[data-filter="translate"]').tap();
+        assert.equal(await page.locator('.tool-card:not(.hidden)').count(), 4);
+        await page.locator('#tools-search').fill('no-such-tool-xyz');
+        await page.locator('#tools-empty').waitFor({state: 'visible'});
+        const resetCheck = await page.evaluate(() => {
+            const el = document.querySelector('#tools-empty-reset');
+            el.scrollIntoView({block: 'center'});
+            const r = el.getBoundingClientRect();
+            return r.width >= 43.9 && r.height >= 43.9 && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        });
+        assert.equal(resetCheck, true);
+        await page.locator('#tools-empty-reset').tap();
+        assert.equal(await page.locator('.tool-card:not(.hidden)').count(), 15);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+    });
+
+    await scenario('fallback 404 and offline pages keep readable centered cards and 44px home CTA in dark mode', 360, async page => {
+        await page.emulateMedia({colorScheme: 'dark', reducedMotion: 'reduce'});
+        await page.setViewportSize({width: 360, height: 665});
+        for (const route of ['/404.html', '/offline.html']) {
+            await page.goto(origin + route, {waitUntil: 'load'});
+            await settleLayout(page);
+            const check = await page.evaluate(() => {
+                const overflow = document.documentElement.scrollWidth - innerWidth;
+                const el = document.querySelector('a[href="/"]');
+                el.scrollIntoView({block: 'center'});
+                const r = el.getBoundingClientRect();
+                return {
+                    overflow,
+                    hasClass: document.body.classList.contains('fallback-page'),
+                    ok: r.width >= 43.9 && r.height >= 43.9 && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)),
+                };
+            });
+            assert.deepEqual(check, {overflow: 0, hasClass: true, ok: true});
+        }
+    });
+
+    for (const name of Object.values(required)) {
+        assert.ok(passed.has(name), '必测浏览器场景未完成 ' + name);
+    }
+    assert.ok(passed.size >= 60, '浏览器全套至少应完成 60 个独立场景，实际完成 ' + passed.size);
+    console.log('PASS browser scenarios', passed.size, 'required', Object.keys(required).join(' '));
 } finally {
     try { await browser?.close(); } finally { server.kill(); }
 }

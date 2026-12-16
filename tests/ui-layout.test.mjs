@@ -146,3 +146,29 @@ test('不安全来源和缺少随机数时不伪造 UUID，不用普通随机数
     runInNewContext(script,{isSecureContext:true,crypto});
     assert.throws(() => crypto.randomUUID(), /fixture unavailable/);
 });
+
+test('首页 Spotlight 隐藏浏览器原生清除图标，深色顶栏番茄钟浮层采用不透明表面并关闭嵌套模糊', async () => {
+    const { readFileSync } = await import('node:fs');
+    const styleCss = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+
+    assert.match(
+        styleCss,
+        /\.spotlight-searchbox input::-webkit-search-cancel-button[\s\S]*?\{[^}]*display:\s*none\s*;/,
+        'Spotlight 搜索框需隐藏 Chromium/WebKit 原生清空图标，避免与自定义清空按钮并排重复'
+    );
+    assert.match(
+        styleCss,
+        /body:not\(\[data-theme="light"\]\)\s*\.pomodoro-panel\s*\{\s*background:\s*var\(--ls-surface\);/,
+        '跟随系统深色模式时，番茄钟浮层背景需使用不透明表面变量 var(--ls-surface)'
+    );
+    assert.match(
+        styleCss,
+        /body\[data-theme="dark"\]\s*\.pomodoro-panel\s*\{\s*background:\s*var\(--ls-surface\);/,
+        '手动切换深色模式时，番茄钟浮层背景需使用不透明表面变量 var(--ls-surface)'
+    );
+    assert.match(
+        styleCss,
+        /\.home-nav-tools\s+\.pomodoro-panel\s*\{[^}]*backdrop-filter:\s*none;/,
+        '顶栏番茄钟浮层需禁用嵌套 backdrop-filter，避免透明混合透出 Hero 文案'
+    );
+});

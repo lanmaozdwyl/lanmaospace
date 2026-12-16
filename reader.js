@@ -83,6 +83,7 @@
     const LEGACY_OWNER_KEY = 'lanmao_reader_legacy_backup_owner';
     let readerStorage;
     let readerRecords;
+    let calculateReadingProgress;
     let readerDatabaseName;
     let readerUserId;
     let readerSessionActive = false;
@@ -299,33 +300,6 @@
                 readerStorage.setItem(STORAGE_KEY_BOOK_PROGRESS, JSON.stringify(map));
             }
         } catch (_) {}
-    }
-
-        // ===== 统一阅读进度计算 (书架大厅与阅读器页统一口径) =====
-    function calculateReadingProgress(book, chapterIndex, page, totalPages, scrollRatio, isScrollMode) {
-        // PDF 的目录项和页码描述同一位置，不能再按章节权重叠加一次。
-        if (book?.format === 'pdf') {
-            const total = Number(totalPages) || Number(book.totalPages);
-            if (!Number.isFinite(total) || total <= 0) return 0;
-            const current = Math.max(1, Math.min(total, Number(page) || 1));
-            return Math.round(current / total * 100);
-        }
-        if (!book || !book.chapters || book.chapters.length === 0) return 0;
-        const totalChapters = book.chapters.length;
-        chapterIndex = Math.max(0, Math.min(totalChapters - 1, chapterIndex || 0));
-        const chapterWeight = 100 / totalChapters;
-
-        let currentChapterProgress = 0;
-        if (isScrollMode && typeof scrollRatio === 'number' && !isNaN(scrollRatio)) {
-            currentChapterProgress = Math.min(1, Math.max(0, scrollRatio)) * chapterWeight;
-        } else {
-            const safeTotalPages = Math.max(1, totalPages || 1);
-            const safePage = Math.max(1, Math.min(safeTotalPages, page || 1));
-            currentChapterProgress = (safePage / safeTotalPages) * chapterWeight;
-        }
-
-        const overallPct = Math.min(100, Math.round(chapterIndex * chapterWeight + currentChapterProgress));
-        return overallPct;
     }
 
     // ===== 4. 本地书籍离线持久化 (IndexedDB + LocalStorage 镜像兜底) =====
@@ -3710,17 +3684,17 @@
         updateBookmarkButtonState();
         if (!footerInfo || !footerPercent) return;
 
-        if (!state.isPdfMode && state.settings.mode === 'scroll') {
-            const viewport = document.getElementById('reader-viewport');
-            const scrollRatio = getChapterScrollAnchor(viewport).scrollRatio;
-            const totalChapters = state.currentBook ? state.currentBook.chapters.length : 1;
-            const chapterWeight = 100 / totalChapters;
-            const pct = Math.min(100, Math.round(state.currentChapterIndex * chapterWeight + scrollRatio * chapterWeight));
+        const isScroll = !state.isPdfMode && state.settings.mode === 'scroll';
+        const scrollRatio = isScroll
+            ? getChapterScrollAnchor(document.getElementById('reader-viewport')).scrollRatio : 0;
+        const pct = calculateReadingProgress(
+            state.currentBook, state.currentChapterIndex, state.currentPage, state.totalPages, scrollRatio, isScroll
+        );
+        if (isScroll) {
             if (footerInfo.textContent !== '连续滚动模式') footerInfo.textContent = '连续滚动模式';
             if (footerPercent.textContent !== pct + '%') footerPercent.textContent = pct + '%';
         } else {
             footerInfo.textContent = `第 ${state.currentPage} / ${state.totalPages} 页`;
-            const pct = calculateReadingProgress(state.currentBook, state.currentChapterIndex, state.currentPage, state.totalPages);
             footerPercent.textContent = pct + '%';
         }
     }
@@ -6877,13 +6851,16 @@
     async function startReader() {
         const pending = document.getElementById('reader-session-status');
         try {
-            const [{getSupabase, getCachedSession}, {readerAccountKey, readerAccountStorage}, bookDbMod, workerMod, records] = await Promise.all([
+            const [{getSupabase, getCachedSession}, {readerAccountKey, readerAccountStorage}, bookDbMod, workerMod, records, progress] = await Promise.all([
                 import('/lib/supabase-client.js'),
                 import('/lib/reader-account.mjs'),
                 import('/lib/reader-book-db.mjs').catch(() => null),
                 import('/lib/reader-worker-client.mjs').catch(() => null),
                 import('/lib/reader-records.mjs?v=20261213j'),
+                import('/lib/reader-progress.mjs'),
             ]);
+            calculateReadingProgress = progress.calculateReadingProgress;
+            if (typeof calculateReadingProgress !== 'function') throw new Error('阅读进度模块不可用');
             const client = await getSupabase();
             const {data, error} = await getCachedSession({client});
             if (error) throw error;

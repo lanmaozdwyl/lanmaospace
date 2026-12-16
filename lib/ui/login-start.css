@@ -1,0 +1,161 @@
+/* 旧容器在桌面按视口留白。只在介绍和两张表单上维持 20px 页边距。 */
+body.login-page #login-intro,
+body.login-page #login-panel,
+body.login-page #register-panel {
+    margin-inline: min(0px, 20px - 4vw);
+    color: var(--lm-text, #152d4c);
+    overflow-wrap: anywhere;
+}
+
+body.login-page #login-intro {
+    margin-bottom: var(--lm-space-4, 16px);
+}
+
+body.login-page #login-intro .memo-topbar {
+    justify-content: flex-start;
+    min-height: 60px;
+    gap: var(--lm-space-2, 8px);
+    margin: 0;
+    border: 0;
+    font-size: 17px;
+    font-weight: 650;
+}
+
+body.login-page #login-intro svg {
+    color: var(--lm-primary, #0669d6);
+}
+
+body.login-page #login-intro .memo-topbar span {
+    margin-left: auto;
+    font-size: 11px;
+    letter-spacing: .13em;
+    font-weight: 600;
+    color: var(--lm-muted, #385573);
+}
+
+body.login-page #login-intro h1 {
+    margin: 0;
+    border-radius: var(--lm-radius-panel, 20px);
+    padding: 1em 40% 1em 5%;
+    font: 650 clamp(1.125rem, 5.7vw, 1.5625rem)/1.45 "Songti SC", "Noto Serif CJK SC", serif;
+    letter-spacing: 0;
+    color: inherit;
+    background:
+        linear-gradient(90deg, var(--lm-bg, #f3f8fe) 48%, transparent 72%),
+        url("../../images/lanmao-lake.svg") right bottom / auto 100% no-repeat var(--lm-bg, #f3f8fe);
+}
+
+body.login-page #login-intro h1 span {
+    display: inline-block;
+}
+
+body.login-page #login-panel,
+body.login-page #register-panel {
+    background: var(--lm-surface, white);
+    box-shadow: var(--lm-shadow, 0 6px 24px #152d4c18);
+    padding-bottom: var(--lm-space-3, 12px);
+}
+
+body.login-page #login-panel h2,
+body.login-page #register-panel h2 {
+    color: inherit;
+    font-size: 1.375rem;
+    margin-bottom: var(--lm-space-1, 4px);
+}
+
+body.login-page #login-panel > p:not(.auth-status),
+body.login-page #register-panel > p:not(.auth-status),
+body.login-page #login-panel label,
+body.login-page #register-panel label {
+    color: var(--lm-muted, #385573);
+    font-size: .875rem;
+    text-wrap: pretty;
+}
+
+body.login-page #login-panel #login-status:not(:empty) {
+    color: var(--lm-text, #152d4c);
+    border-left: 3px solid var(--ls-danger, #c02222);
+}
+
+body.login-page #login-panel .lm-field,
+body.login-page #register-panel .lm-field {
+    background: var(--lm-bg, #f3f8fe);
+    color: var(--lm-text, #152d4c);
+    border-color: var(--lm-border, #77889b);
+    font-size: max(16px, var(--lm-text-size, 1rem));
+    min-height: 48px;
+    margin: 0;
+}
+
+body.login-page #login-panel .lm-field:focus,
+body.login-page #register-panel .lm-field:focus {
+    outline: 2px solid var(--lm-focus, #102139);
+    outline-offset: -2px;
+}
+
+body.login-page #login-panel .password-toggle-btn,
+body.login-page #register-panel .password-toggle-btn {
+    opacity: 1;
+}
+
+body.login-page #login-panel .lm-btn--primary,
+body.login-page #register-panel .lm-btn--primary {
+    background: var(--lm-primary, #0669d6);
+    color: var(--lm-on-primary, white);
+    font-size: var(--lm-text-size, 1rem);
+    min-height: 48px;
+    font-weight: 600;
+}
+
+body.login-page #login-panel .auth-links,
+body.login-page #register-panel .auth-links {
+    margin-top: var(--lm-space-3, 12px);
+    padding-top: var(--lm-space-2, 8px);
+}
+
+body.login-page #login-panel .auth-links button,
+body.login-page #register-panel .auth-links button {
+    color: var(--lm-primary, #0669d6);
+    max-width: 100%;
+    white-space: normal;
+}
+
+body.login-page #login-panel #go-forgot {
+    color: var(--lm-muted, #385573);
+}
+
+body.login-page #login-panel button:focus-visible,
+body.login-page #register-panel button:focus-visible {
+    outline: 3px solid var(--lm-focus, #102139);
+    outline-offset: 2px;
+}
+
+body.login-page #login-panel .password-toggle-btn:focus-visible,
+body.login-page #register-panel .password-toggle-btn:focus-visible {
+    filter: none;
+    outline-offset: -3px;
+}
+
+/* 短屏优先为表单留空间，较长的状态消息仍可随页面滚动。 */
+@media (max-height: 700px) {
+    body.login-page #login-intro .memo-topbar {
+        min-height: 50px;
+    }
+
+    body.login-page #login-intro h1 {
+        padding-block: .7em;
+    }
+
+    body.login-page #login-panel .form-group,
+    body.login-page #register-panel .form-group {
+        margin-bottom: var(--lm-space-3, 12px);
+    }
+}
+
+/* 键盘移动到下一项时给焦点环留出上下空间。 */
+body.login-page #login-panel input,
+body.login-page #register-panel input,
+body.login-page #login-panel button,
+body.login-page #register-panel button {
+    scroll-margin-block: var(--lm-space-3, 12px);
+}

@@ -27,5 +27,5 @@ test('移动端顶栏桌面导航重影净化：商店/常见问题/头像与备
  const mobileCss = fs.readFileSync(new URL('../mobile.css', import.meta.url), 'utf8');
  assert(mobileCss.includes('.mobile-enabled .shop-nav-links'), 'mobile.css 必须在启用手机底栏时隐藏商店与 FAQ 页的冗余桌面顶栏链接');
  assert(mobileCss.includes('.mobile-enabled .memo-topbar-links'), 'mobile.css 必须在启用手机底栏时隐藏头像设置页的冗余桌面顶栏链接');
- assert(mobileCss.includes(':not(.memo-topbar-back)'), '登录页的返回首页链接必须予以保留以防死路');
+ assert(mobileCss.includes(':not(.memo-topbar-back)'), '保留其余子页顶栏返回链接（.memo-topbar-back）的移动端显示规则');
 });

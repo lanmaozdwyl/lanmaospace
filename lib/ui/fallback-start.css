@@ -1,0 +1,112 @@
+/* 404 与离线兜底页局部界面变量与组件对齐，限定 html[lang][lang] body.fallback-page */
+html[lang][lang] body.fallback-page {
+    min-height: 100vh;
+    min-height: 100dvh;
+    margin: 0;
+    background: var(--lm-bg, #f3f8fe);
+    color: var(--lm-text, #152d4c);
+    font-family: var(--lm-font, system-ui, sans-serif);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: calc(24px + env(safe-area-inset-top, 0px)) 20px calc(24px + env(safe-area-inset-bottom, 0px));
+}
+
+html[lang][lang] body.fallback-page .fallback-shell {
+    width: 100%;
+    max-width: 480px;
+}
+
+html[lang][lang] body.fallback-page .fallback-card {
+    background: var(--lm-surface, #ffffff);
+    border: 1px solid var(--lm-border, #77889b);
+    border-radius: var(--lm-radius-panel, 20px);
+    box-shadow: var(--lm-shadow, none);
+    padding: 36px 28px;
+    text-align: center;
+}
+
+html[lang][lang] body.fallback-page.fallback-offline .fallback-card {
+    text-align: left;
+}
+
+html[lang][lang] body.fallback-page .fallback-eyebrow {
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    color: var(--lm-muted, #385573);
+    margin: 0 0 12px;
+}
+
+html[lang][lang] body.fallback-page .fallback-code {
+    font-size: clamp(3rem, 12vw, 4.75rem);
+    font-weight: 700;
+    line-height: 1.05;
+    letter-spacing: -0.04em;
+    color: var(--lm-primary, #0669d6);
+    margin: 0 0 12px;
+}
+
+html[lang][lang] body.fallback-page .fallback-title,
+html[lang][lang] body.fallback-page .fallback-title-lg {
+    color: var(--lm-text, #152d4c);
+    font-weight: 700;
+    margin: 0 0 12px;
+}
+
+html[lang][lang] body.fallback-page .fallback-title {
+    font-size: 1.25rem;
+    line-height: 1.4;
+}
+
+html[lang][lang] body.fallback-page .fallback-title-lg {
+    font-size: clamp(1.75rem, 6vw, 2.25rem);
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+}
+
+html[lang][lang] body.fallback-page .fallback-desc {
+    color: var(--lm-muted, #385573);
+    font-size: 0.9375rem;
+    line-height: var(--lm-line-height, 1.6);
+    margin: 0 0 24px;
+}
+
+html[lang][lang] body.fallback-page .fallback-actions {
+    display: flex;
+    justify-content: center;
+}
+
+html[lang][lang] body.fallback-page.fallback-offline .fallback-actions {
+    justify-content: flex-start;
+}
+
+html[lang][lang] body.fallback-page .fallback-cta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    min-width: 140px;
+    padding: 10px 24px;
+    border-radius: 999px;
+    background: var(--lm-primary, #0669d6);
+    color: var(--lm-on-primary, #ffffff);
+    font-weight: 600;
+    text-decoration: none;
+    transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+html[lang][lang] body.fallback-page .fallback-cta:hover {
+    opacity: 0.92;
+}
+
+html[lang][lang] body.fallback-page .fallback-cta:focus-visible {
+    outline: 3px solid var(--lm-focus, #102139);
+    outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html[lang][lang] body.fallback-page .fallback-cta {
+        transition: none;
+    }
+}

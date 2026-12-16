@@ -1,0 +1,102 @@
+/* 保留湖景和日期。阅读、计时、复习共用同一组动态入口。 */
+body.home-simple #home .hero-content {
+    width: 25rem;
+    overflow-wrap: anywhere;
+}
+
+body.home-simple #home .hero-eyebrow,
+body.home-simple #home .hero-subtitle {
+    color: var(--lm-muted, var(--lake-quiet));
+}
+
+body.home-simple #home .hero-title {
+    color: var(--lm-text, var(--lake-ink));
+    font: 700 clamp(2.75rem, 4.6vw, 3.75rem)/1.2 "Songti SC", "Noto Serif CJK SC", SimSun, serif;
+    letter-spacing: .055em;
+}
+
+body.home-simple #home .home-hero-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: var(--lm-space-3, 12px);
+    align-items: stretch;
+    max-width: 20rem;
+}
+
+body.home-simple #home .hero-cta {
+    min-height: 48px;
+    padding: 10px var(--lm-space-3, 12px);
+    border-radius: var(--lm-radius-control, 12px);
+    font-size: var(--lm-text-size, 1rem);
+    text-align: center;
+    text-wrap: balance;
+    transition-property: box-shadow, transform;
+}
+
+body.home-simple #home .home-primary-action {
+    color: var(--lm-on-primary, #fff);
+    background: var(--lm-primary, #0669d6);
+    box-shadow: var(--lm-shadow, none);
+}
+
+body.home-simple #home .home-secondary-action {
+    color: var(--lm-text, var(--lake-ink));
+    background: var(--lm-surface, var(--ls-elevated));
+    border-color: var(--lm-border, var(--ls-border));
+    font-weight: 500;
+}
+
+@media (hover: hover) {
+    body.home-simple #home .hero-cta:hover [data-action-name] {
+        text-decoration: underline;
+        text-underline-offset: .2em;
+    }
+}
+
+/* 焦点环两侧都垫底色，避免渐变山色削弱键盘焦点。 */
+body.home-simple #home .hero-cta:focus-visible {
+    outline: 3px solid var(--lm-focus, var(--lake-ink));
+    outline-offset: 3px;
+    box-shadow: 0 0 0 8px var(--lm-bg, var(--home-hero-bg));
+    transition: none;
+}
+
+/* 按湖景原图的 1200 × 450 比例淡入天空，避免深色下日晕上沿出现直线。 */
+@supports (aspect-ratio: 8 / 3) {
+    body.home-simple #home .hero-bg {
+        width: 100%;
+        height: var(--scene-height, auto);
+        aspect-ratio: 8 / 3;
+        -webkit-mask-image: linear-gradient(transparent, black 20%);
+        mask-image: linear-gradient(transparent, black 20%);
+    }
+}
+
+/* 中等宽度仍为左右构图，避免湖中小船落在学习入口下方。 */
+@media (min-width: 661px) and (max-width: 820px) {
+    body.home-simple #home .hero-bg {
+        --scene-height: 38vw;
+        background-size: auto var(--scene-height);
+        background-position: right bottom;
+    }
+}
+
+@media (max-width: 660px) {
+    body.home-simple #home {
+        --scene-height: clamp(144px, 48vw, 240px);
+        padding: 24px var(--lm-space-4, 16px) calc(var(--scene-height) - 12px);
+    }
+
+    body.home-simple #home .hero-title {
+        font-size: clamp(2.125rem, 10vw, 2.75rem);
+    }
+
+    body.home-simple #home .home-hero-actions {
+        margin-inline: auto;
+    }
+
+    body.home-simple #home .hero-cta {
+        padding-inline: var(--lm-space-2, 8px);
+        font-size: .9375rem;
+    }
+}

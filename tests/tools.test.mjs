@@ -75,4 +75,6 @@ test('工具站分类数量智能徽章与空状态重置结构规范',()=>{
  assert.match(html,/class="tools-search-clear"/);
  assert.match(html,/class="filter-count"/);
  assert.match(source,/updateCategoryCounts/);
+ const css=readFileSync(new URL('../tools/tools.css',import.meta.url),'utf8');
+ assert.match(css,/\.tools-search::-webkit-search-cancel-button[\s\S]*?\{[^}]*display:\s*none\s*;/);
 });
