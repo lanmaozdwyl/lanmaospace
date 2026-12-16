@@ -1,0 +1,141 @@
+/* 成员空间页局部主题变量与控件对齐，限定 html[lang][lang] body.space-page */
+html[lang][lang] body.space-page {
+    background: var(--lm-bg, #f3f8fe);
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.space-page .space-nav {
+    background: var(--lm-surface, #ffffff);
+    border-bottom-color: var(--lm-border, #77889b);
+}
+
+html[lang][lang] body.space-page .space-nav > a:first-child,
+html[lang][lang] body.space-page .space-nav > div a,
+html[lang][lang] body.space-page .space-nav button {
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.space-page .space-shell > header {
+    padding-bottom: var(--lm-space-4, 16px);
+}
+
+html[lang][lang] body.space-page .space-eyebrow,
+html[lang][lang] body.space-page .space-shell > header > p:not(.space-eyebrow),
+html[lang][lang] body.space-page #space-status,
+html[lang][lang] body.space-page .space-post time,
+html[lang][lang] body.space-page .space-counter-badge {
+    color: var(--lm-muted, #385573);
+}
+
+html[lang][lang] body.space-page .space-shell h1,
+html[lang][lang] body.space-page .space-card h2,
+html[lang][lang] body.space-page .space-card h3 {
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.space-page .space-card {
+    background: var(--lm-surface, #ffffff);
+    border: 1px solid var(--lm-border, #77889b);
+    border-radius: var(--lm-radius-panel, 20px);
+    box-shadow: var(--lm-shadow, none);
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.space-page .space-card p,
+html[lang][lang] body.space-page .space-card label {
+    color: var(--lm-muted, #385573);
+}
+
+html[lang][lang] body.space-page .space-shell a {
+    color: var(--lm-primary, #0669d6);
+}
+
+html[lang][lang] body.space-page .space-avatar,
+html[lang][lang] body.space-page #edit-post-form,
+html[lang][lang] body.space-page .member-grid a {
+    background: var(--lm-bg, #f3f8fe);
+    border-color: var(--lm-border, #77889b);
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.space-page .member-grid a {
+    border-radius: var(--lm-radius-control, 12px);
+}
+
+html[lang][lang] body.space-page .space-post {
+    border-top-color: var(--lm-border, #77889b);
+}
+
+html[lang][lang] body.space-page .space-card :is(input:not([type="checkbox"]), textarea, select) {
+    background: var(--lm-bg, #f3f8fe);
+    border: 1px solid var(--lm-border, #77889b);
+    border-radius: var(--lm-radius-control, 12px);
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.space-page .space-card :is(input:not([type="checkbox"]), textarea, select):focus {
+    border-color: var(--lm-primary, #0669d6);
+    background: var(--lm-surface, #ffffff);
+    box-shadow: none;
+    outline: 3px solid var(--lm-focus, #102139);
+    outline-offset: 0;
+}
+
+html[lang][lang] body.space-page .space-shell button:not(.md-btn):not(.md-tab):not([type="submit"]) {
+    min-height: 44px;
+    border-radius: var(--lm-radius-control, 12px);
+    background: var(--lm-surface, #ffffff);
+    border: 1px solid var(--lm-border, #77889b);
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.space-page .space-shell button[type="submit"],
+html[lang][lang] body.space-page .space-shell .md-tab[aria-pressed="true"] {
+    min-height: 44px;
+    border-radius: var(--lm-radius-control, 12px);
+    background: var(--lm-primary, #0669d6);
+    border: 1px solid transparent;
+    color: var(--lm-on-primary, #ffffff);
+    font-weight: 600;
+}
+
+html[lang][lang] body.space-page .space-shell .md-btn,
+html[lang][lang] body.space-page .space-shell .md-tab:not([aria-pressed="true"]) {
+    background: var(--lm-bg, #f3f8fe);
+    border-color: var(--lm-border, #77889b);
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.space-page #member-search-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--lm-space-2, 8px);
+}
+
+html[lang][lang] body.space-page #member-search-form label {
+    flex: 1 0 100%;
+    margin-bottom: 0;
+}
+
+html[lang][lang] body.space-page #member-search-form button {
+    margin: 0;
+}
+
+html[lang][lang] body.space-page .space-pager {
+    gap: var(--lm-space-2, 8px);
+    margin-top: var(--lm-space-3, 12px);
+}
+
+html[lang][lang] body.space-page .space-shell :focus-visible,
+html[lang][lang] body.space-page .space-nav :focus-visible {
+    outline: 3px solid var(--lm-focus, #102139);
+    outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html[lang][lang] body.space-page .space-shell *,
+    html[lang][lang] body.space-page .space-nav * {
+        transition: none;
+    }
+}
