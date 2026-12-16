@@ -1,0 +1,189 @@
+/* 备忘录页局部界面变量与组件对齐，限定 html[lang][lang] body.memo-page */
+html[lang][lang] body.memo-page {
+    background: var(--lm-bg, #f3f8fe);
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.memo-page .memo-topbar {
+    border-bottom: 1px solid var(--lm-border, #77889b);
+    padding-bottom: var(--lm-space-3, 12px);
+    margin-bottom: 32px;
+}
+
+html[lang][lang] body.memo-page .memo-topbar a,
+html[lang][lang] body.memo-page .memo-topbar-links a {
+    color: var(--lm-text, #152d4c);
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+}
+
+html[lang][lang] body.memo-page .memo-topbar a:hover,
+html[lang][lang] body.memo-page .memo-topbar-links a:hover {
+    color: var(--lm-primary, #0669d6);
+}
+
+html[lang][lang] body.memo-page .memo-eyebrow,
+html[lang][lang] body.memo-page .memo-hero p,
+html[lang][lang] body.memo-page .memo-card > p,
+html[lang][lang] body.memo-page .memo-note,
+html[lang][lang] body.memo-page .memo-sync-hint,
+html[lang][lang] body.memo-page .memo-status,
+html[lang][lang] body.memo-page .memo-item time,
+html[lang][lang] body.memo-page .memo-empty,
+html[lang][lang] body.memo-page .memo-counter-badge,
+html[lang][lang] body.memo-page .memo-footer {
+    color: var(--lm-muted, #385573);
+}
+
+html[lang][lang] body.memo-page .memo-hero h1,
+html[lang][lang] body.memo-page .memo-card h2,
+html[lang][lang] body.memo-page .memo-card .form-group label,
+html[lang][lang] body.memo-page .memo-item h3,
+html[lang][lang] body.memo-page .memo-check {
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.memo-page .memo-hero .gradient-text {
+    color: var(--lm-primary, #0669d6);
+    background: none;
+    -webkit-text-fill-color: currentColor;
+}
+
+html[lang][lang] body.memo-page .memo-card {
+    background: var(--lm-surface, #ffffff);
+    border: 1px solid var(--lm-border, #77889b);
+    border-radius: var(--lm-radius-panel, 20px);
+    box-shadow: var(--lm-shadow, none);
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.memo-page .memo-card .form-group :is(input:not([type="checkbox"]):not([type="file"]), textarea, select) {
+    min-height: 44px;
+    background: var(--lm-bg, #f3f8fe);
+    border: 1px solid var(--lm-border, #77889b);
+    border-radius: var(--lm-radius-control, 12px);
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.memo-page .memo-card .form-group :is(input:not([type="checkbox"]):not([type="file"]), textarea, select)::placeholder {
+    color: var(--lm-muted, #385573);
+}
+
+html[lang][lang] body.memo-page .memo-card input[type="file"]::file-selector-button {
+    min-height: 44px;
+    background: var(--lm-surface, #ffffff);
+    border: 1px solid var(--lm-border, #77889b);
+    border-radius: var(--lm-radius-control, 12px);
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.memo-page .memo-card .submit-btn {
+    min-height: 44px;
+    padding: 0 20px;
+    border-radius: var(--lm-radius-control, 12px);
+    background: var(--lm-primary, #0669d6);
+    color: var(--lm-on-primary, #ffffff);
+    border: 1px solid transparent;
+    font-weight: 600;
+}
+
+html[lang][lang] body.memo-page .memo-btn-secondary,
+html[lang][lang] body.memo-page .memo-item-actions button,
+html[lang][lang] body.memo-page .memo-file-row button {
+    min-height: 44px;
+    padding: 0 18px;
+    border-radius: var(--lm-radius-control, 12px);
+    background: var(--lm-bg, #f3f8fe);
+    border: 1px solid var(--lm-border, #77889b);
+    color: var(--lm-text, #152d4c);
+    font-weight: 500;
+}
+
+html[lang][lang] body.memo-page #owner-signout-button {
+    min-height: 44px;
+    background: var(--lm-bg, #f3f8fe);
+    border: 1px solid var(--lm-border, #77889b);
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.memo-page #owner-signout-button:hover {
+    border-color: var(--lm-primary, #0669d6);
+    color: var(--lm-primary, #0669d6);
+}
+
+html[lang][lang] body.memo-page #clear-draft-button.confirming {
+    background: rgba(180, 35, 24, 0.10);
+    border: 1.5px solid #b42318;
+    color: #b42318;
+}
+
+html[lang][lang] body.memo-page .memo-item,
+html[lang][lang] body.memo-page .memo-backup,
+html[lang][lang] body.memo-page .memo-notice,
+html[lang][lang] body.memo-page .memo-file-row,
+html[lang][lang] body.memo-page .memo-backup-reminder,
+html[lang][lang] body.memo-page .memo-sync-summary {
+    background: var(--lm-bg, #f3f8fe);
+    border: 1px solid var(--lm-border, #77889b);
+    color: var(--lm-text, #152d4c);
+    border-radius: var(--lm-radius-panel, 20px);
+}
+
+html[lang][lang] body.memo-page .memo-item p {
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.memo-page dialog.memo-preview {
+    background: var(--lm-surface, #ffffff);
+    color: var(--lm-text, #152d4c);
+    border: 1px solid var(--lm-border, #77889b);
+    border-radius: var(--lm-radius-panel, 20px);
+    box-shadow: var(--lm-shadow, none);
+}
+
+html[lang][lang] body.memo-page .memo-tag-pill {
+    min-height: 36px;
+    padding: 6px 14px;
+    background: var(--lm-bg, #f3f8fe);
+    border: 1px solid var(--lm-border, #77889b);
+    color: var(--lm-text, #152d4c);
+}
+
+html[lang][lang] body.memo-page .memo-tag-pill.active {
+    background: var(--lm-primary, #0669d6);
+    border-color: var(--lm-primary, #0669d6);
+    color: var(--lm-on-primary, #ffffff);
+}
+
+html[lang][lang] body.memo-page .memo-footer a {
+    color: var(--lm-primary, #0669d6);
+}
+
+html[lang][lang] body.memo-page .memo-shell :focus-visible {
+    outline: 3px solid var(--lm-focus, #102139);
+    outline-offset: 2px;
+}
+
+html[lang][lang] body.memo-page[data-theme="dark"] #clear-draft-button.confirming {
+    background: rgba(252, 165, 165, 0.16);
+    border-color: #fca5a5;
+    color: #fca5a5;
+}
+
+@media (prefers-color-scheme: dark) {
+    html[lang][lang] body.memo-page:not([data-theme="light"]) #clear-draft-button.confirming {
+        background: rgba(252, 165, 165, 0.16);
+        border-color: #fca5a5;
+        color: #fca5a5;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html[lang][lang] body.memo-page .memo-shell button,
+    html[lang][lang] body.memo-page .memo-shell a,
+    html[lang][lang] body.memo-page .memo-shell input,
+    html[lang][lang] body.memo-page .memo-shell textarea {
+        transition: none;
+    }
+}
