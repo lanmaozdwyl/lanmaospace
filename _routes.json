@@ -2,7 +2,9 @@
   "version": 1,
   "include": [
     "/sbproxy",
-    "/sbproxy/*"
+    "/sbproxy/*",
+    "/lanmaospace.apk",
+    "/lanmaospace.apk.sha256"
   ],
   "exclude": []
 }

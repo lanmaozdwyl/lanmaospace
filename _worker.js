@@ -1,9 +1,11 @@
-// Supabase 反向代理（Cloudflare Pages 高级模式 _worker.js）
+// Supabase 与安装包发布反向代理（Cloudflare Pages 高级模式 _worker.js）
 // 路由规则：
-//   /sbproxy/rest/v1/*   ->  转发表格数据接口，权限仍由 Supabase RLS 决定
-//   /sbproxy/storage/v1/*->  转发存储接口（头像等）
-//   其余 /sbproxy/*      ->  一律 403，包括 /auth/v1 和 /realtime/v1
-//   非 /sbproxy 路径     ->  正常返回网站静态文件
+//   /lanmaospace.apk        -> 流式反代最新 GitHub Release APK（国内免跳转直下）
+//   /lanmaospace.apk.sha256 -> 流式反代对应 SHA-256 校验文件
+//   /sbproxy/rest/v1/*      -> 转发表格数据接口，权限仍由 Supabase RLS 决定
+//   /sbproxy/storage/v1/*   -> 转发存储接口（头像等）
+//   其余 /sbproxy/*         -> 一律 403，包括 /auth/v1 和 /realtime/v1
+//   非上述路径              -> 正常返回网站静态文件
 //
 // 为什么不再原样透传：代理只校验"有没有带 apikey"，而 anon key 本来就印在前端里，
 // 任何人都能拿来通过。放行 /auth/v1 等于用本站域名开放了密码撞库（token）、
@@ -17,6 +19,23 @@
 const UPSTREAM = "https://kyhhzaftsyakibdisiqj.supabase.co";
 const ALLOWED_PATH_ROOTS = ["/rest/v1", "/storage/v1"];
 const ALLOWED_ORIGINS = ["https://lanmaospace-app.pages.dev"];
+const RELEASE_ASSET_BASE = "https://github.com/lanmaozdwyl/lanmaospace/releases/latest/download";
+const RELEASE_ASSETS = {
+    "/lanmaospace.apk": {
+        upstream: `${RELEASE_ASSET_BASE}/lanmaospace.apk`,
+        contentType: "application/vnd.android.package-archive",
+        disposition: 'attachment; filename="lanmaospace.apk"',
+        cacheControl: "public, max-age=300",
+    },
+    "/lanmaospace.apk.sha256": {
+        upstream: `${RELEASE_ASSET_BASE}/lanmaospace.apk.sha256`,
+        contentType: "text/plain; charset=utf-8",
+        disposition: 'inline; filename="lanmaospace.apk.sha256"',
+        cacheControl: "public, max-age=300",
+    },
+};
+const RELEASE_PASSTHROUGH_HEADERS = ["range", "if-none-match", "if-modified-since"];
+const ALLOWED_ASSET_STATUSES = new Set([200, 206, 304, 416]);
 // 转发前删掉的请求头：Cookie 会把访问者的站内凭据捎到上游，
 // Host 与 CF-* 是本站节点的连接信息，对上游没有意义。
 const STRIPPED_HEADERS = [
@@ -29,9 +48,82 @@ function isAllowedPath(path) {
     return ALLOWED_PATH_ROOTS.some(root => path === root || path.startsWith(`${root}/`));
 }
 
+function assetErrorResponse(status, message, extraHeaders = {}) {
+    return new Response(message, {
+        status,
+        headers: {
+            "cache-control": "no-store",
+            "content-type": "text/plain; charset=utf-8",
+            "x-content-type-options": "nosniff",
+            ...extraHeaders,
+        },
+    });
+}
+
+async function proxyReleaseAsset(request, asset) {
+    if (request.method !== "GET" && request.method !== "HEAD") {
+        return assetErrorResponse(405, "method not allowed", { allow: "GET, HEAD" });
+    }
+
+    const reqHeaders = new Headers({
+        "user-agent": "LanmaoSpace-Pages-Proxy/1.0",
+    });
+    for (const name of RELEASE_PASSTHROUGH_HEADERS) {
+        const value = request.headers.get(name);
+        if (value) reqHeaders.set(name, value);
+    }
+
+    let upstream;
+    try {
+        upstream = await fetch(new Request(asset.upstream, {
+            method: request.method,
+            headers: reqHeaders,
+            redirect: "follow",
+        }));
+    } catch {
+        return assetErrorResponse(502, "upstream unavailable");
+    }
+
+    if (!ALLOWED_ASSET_STATUSES.has(upstream.status)) {
+        upstream.body?.cancel?.().catch(() => {});
+        return assetErrorResponse(502, "upstream unavailable");
+    }
+
+    const headers = new Headers({
+        "content-type": asset.contentType,
+        "content-disposition": asset.disposition,
+        "cache-control": upstream.status === 416 ? "no-store" : asset.cacheControl,
+        "x-content-type-options": "nosniff",
+        "strict-transport-security": "max-age=31536000; includeSubDomains; preload",
+        "referrer-policy": "strict-origin-when-cross-origin",
+        "x-frame-options": "SAMEORIGIN",
+    });
+    for (const name of ["etag", "last-modified", "accept-ranges", "content-range"]) {
+        const value = upstream.headers.get(name);
+        if (value) headers.set(name, value);
+    }
+    const contentLength = upstream.headers.get("content-length");
+    if (contentLength && !upstream.headers.has("content-encoding")) {
+        headers.set("content-length", contentLength);
+    }
+
+    let body = upstream.body;
+    if (request.method === "HEAD" || upstream.status === 304 || upstream.status === 416) {
+        upstream.body?.cancel?.().catch(() => {});
+        body = null;
+    }
+    return new Response(body, {
+        status: upstream.status,
+        headers,
+    });
+}
+
 export default {
     async fetch(request, env) {
         const url = new URL(request.url);
+        if (Object.hasOwn(RELEASE_ASSETS, url.pathname)) {
+            return proxyReleaseAsset(request, RELEASE_ASSETS[url.pathname]);
+        }
         if (url.pathname !== "/sbproxy" && !url.pathname.startsWith("/sbproxy/")) {
             return env.ASSETS.fetch(request);
         }
