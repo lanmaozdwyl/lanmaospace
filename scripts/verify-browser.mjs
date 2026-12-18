@@ -792,17 +792,17 @@ try {
         assert.equal(await page.evaluate(() => document.activeElement?.id), 'reader-btn-toc');
     });
 
-    async function preparePdf(page, open, mode = 'scroll', {large = false, seedOnly = false} = {}) {
+    async function preparePdf(page, open, mode = 'scroll', {large = false, seedOnly = false, pageCount = 8} = {}) {
         await open('/study/');
-        await page.evaluate(async ({mode, large}) => {
+        await page.evaluate(async ({mode, large, pageCount}) => {
             const {createReaderBookDb} = await import('/lib/reader-book-db.mjs');
             const suffix = ':account:00000000-0000-4000-8000-000000000001';
             const db = createReaderBookDb({dbName: 'lanmao_reader_db_v1' + suffix});
-            const pages = Array.from({length: 8}, (_, i) => i + 3);
+            const pages = Array.from({length: pageCount}, (_, i) => i + 3);
             const mediaBox = large ? '4800 6800' : '420 600';
             const objects = [
                 '<< /Type /Catalog /Pages 2 0 R >>',
-                '<< /Type /Pages /Kids [' + pages.map(i => i + ' 0 R').join(' ') + '] /Count 8 >>',
+                '<< /Type /Pages /Kids [' + pages.map(i => i + ' 0 R').join(' ') + '] /Count ' + pageCount + ' >>',
                 ...pages.map(() => '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + mediaBox + '] /Resources << >> >>'),
             ];
             const offsets = [];
@@ -812,20 +812,21 @@ try {
                 pdf += offsets.length + ' 0 obj\n' + obj + '\nendobj\n';
             }
             const start = pdf.length;
-            pdf += 'xref\n0 11\n0000000000 65535 f \n' + offsets.join('') +
-                'trailer\n<< /Size 11 /Root 1 0 R >>\nstartxref\n' + start + '\n%%EOF\n';
+            const size = objects.length + 1;
+            pdf += 'xref\n0 ' + size + '\n0000000000 65535 f \n' + offsets.join('') +
+                'trailer\n<< /Size ' + size + ' /Root 1 0 R >>\nstartxref\n' + start + '\n%%EOF\n';
             if (!await db.saveBook({id: 'paper', title: '合成测试文档', format: 'pdf', chapters: [{title: '测试文档', page: 1}],
                 pdfData: new TextEncoder().encode(pdf).buffer})) throw Error('写入测试 PDF 失败');
             const save = (key, value) => localStorage.setItem('lanmao_reader_' + key + suffix, JSON.stringify(value));
             save('settings_v1', {animMode: mode});
-            save('book_progress_v2', {paper: {chapterIndex: 2, page: 3, totalPages: 8, mode: 'scroll', scrollRatio: 0}});
-        }, {mode, large});
+            save('book_progress_v2', {paper: {chapterIndex: 2, page: 3, totalPages: pageCount, mode: 'scroll', scrollRatio: 0}});
+        }, {mode, large, pageCount});
         if (seedOnly) return;
         await open('/reader.html?book=paper');
         if (mode === 'scroll') {
             await page.locator('#pdf-flipbook-container .reader-load-error button').click();
         }
-        await page.waitForFunction(() => document.getElementById('reader-header-chapter')?.textContent.includes('/ 8 页'));
+        await page.waitForFunction(total => document.getElementById('reader-header-chapter')?.textContent.includes('/ ' + total + ' 页'), pageCount);
     }
 
     async function pdfState(page) {
@@ -882,7 +883,36 @@ try {
         });
     }
 
+    await scenario('PDF without WebGL and modern Promise APIs, long table of contents', 390, async (page, open) => {
+        await page.addInitScript(() => {
+            if (!location.pathname.startsWith('/reader')) return;
+            delete Promise.withResolvers;
+            Object.defineProperty(window, 'WebGL2RenderingContext', {value: undefined});
+            Object.defineProperty(window, 'Worker', {value: undefined});
+            Object.defineProperty(window, 'structuredClone', {value: undefined});
+        });
+        await preparePdf(page, open, 'slide', {pageCount: 307});
+        assert.equal(await page.locator('#reader-toc-list .toc-item').count(), 0);
+        const canvas = page.locator('#pdf-flipbook-container canvas:visible').first();
+        assert.equal(await canvas.evaluate(node => !!node.getContext('2d')), true);
+        await page.evaluate(() => document.getElementById('reader-btn-toc').click());
+        const list = page.locator('#reader-toc-list');
+        assert.equal(await list.locator('.toc-item').count(), 100);
+        await list.locator('.toc-range').selectOption('300');
+        assert.equal(await list.locator('.toc-item').count(), 7);
+        await list.locator('.toc-item').last().click();
+        await page.waitForFunction(() => document.getElementById('reader-footer-info').textContent === '第 307 / 307 页');
+        assert.equal((await pdfState(page)).chapter, 306);
+        await page.reload();
+        await page.waitForFunction(() => document.getElementById('reader-footer-info').textContent === '第 307 / 307 页');
+        await page.evaluate(() => document.getElementById('reader-btn-toc').click());
+        assert.equal(await list.locator('.toc-item.active').textContent(), '第 307 页');
+    });
+
     async function observePdf(page) {
+        await page.addInitScript(() => {
+            Object.defineProperty(navigator, 'deviceMemory', {value: 8, configurable: true});
+        });
         await page.route('**/lib/pageflipopen/pageflipopen.js*', async route => {
             const response = await route.fetch();
             const body=await response.text();
@@ -958,6 +988,9 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
 
         assert.ok(info.pixels<=8*1024*1024);
         assert.ok(info.cache<=6);
+        await page.evaluate(() => window.dispatchEvent(new Event('lanmao-trim-memory')));
+        await page.waitForFunction(() => window.pdfMeter.loader._cache.size === 1);
+        assert.equal(await page.evaluate(() => window.pdfMeter.loader._cache.has(5)), true);
         await page.evaluate(()=>{const {instance}=window.pdfMeter;instance.next();instance.next()});
         await page.waitForFunction(()=>window.pdfMeter.instance.currentPage===7);
         assert.equal((await pdfState(page)).page,7);
@@ -1423,6 +1456,12 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
         const search = page.locator('#shelf-search-input');
         await search.fill('小王子');
         await page.waitForFunction(()=>document.querySelectorAll('#shelf-books-grid .book-card-item:not([hidden])').length===1);
+        const match = page.locator('#shelf-books-grid .book-card-item:not([hidden])');
+        const originalCard = await match.elementHandle();
+        await page.locator('#shelf-sort-select').selectOption('title');
+        assert.equal(await match.count(), 1);
+        assert.ok(await match.evaluate((card, original) => card === original, originalCard), '排序后应复用原卡片并保留筛选');
+        await originalCard.dispose();
         for (const width of [280,320,360,412,640,641,768,820]) {
             await page.setViewportSize({width,height:690});
             await settleLayout(page);

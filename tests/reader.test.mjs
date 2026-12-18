@@ -76,7 +76,7 @@ test('我的书架总览大厅与微信读书沉浸伴读器双视图 SPA 架构
 
     // JS 视图切换机制
     assert(jsSource.includes('function switchView('), '需实现 switchView 双视图平滑切换引擎');
-    assert(jsSource.includes('updateBookshelfHero()'), '需包含书架 Hero 卡片进度更新逻辑');
+    assert(jsSource.includes('updateBookshelfHero(last)'), '书架推荐卡片应使用本次读取的最近进度');
     assert(jsSource.includes("switchView('bookshelf')"), '需默认导向我的书架大厅');
 });
 
@@ -429,17 +429,15 @@ test('全站宣传文案真实严谨性：杜绝实现导向与绝对化营销�
     assert(!htmlSource.includes('杜绝乱码'), 'reader.html 杜绝“杜绝乱码”等绝对承诺');
 });
 
-test('P1 复验：自定义书籍刷新后书架网格卡片即时完整展示', () => {
-    // 1. initCustomBooksStorage 同步加载后立即渲染网格
-    assert(jsSource.includes('initCustomBooksStorage'), '需初始化自定义书籍存储');
-    // 确保同步读取后执行了 renderBookshelfGrid
-    const initStorageFn = jsSource.slice(jsSource.indexOf('function initCustomBooksStorage'), jsSource.indexOf('function saveCustomBook'));
-    assert(initStorageFn.includes('renderBookshelfGrid();'), 'initCustomBooksStorage 内部必须在读取 localStorage 镜像后同步执行 renderBookshelfGrid');
-    assert(initStorageFn.includes('updateBookshelfHero();'), 'initCustomBooksStorage 内部必须同步更新 updateBookshelfHero');
-
-    // 2. 初始化流程无需等待即可呈现本地导入书
-    const initFn = jsSource.slice(jsSource.indexOf('function init()'), jsSource.indexOf('// ===== 15. DOM 就绪自启动'));
-    assert(initFn.includes('initCustomBooksStorage('), 'init 流程必须调用 initCustomBooksStorage');
+test('初始视图负责首次绘制，补入本机书籍后按需刷新，推荐和卡片共用一份进度', () => {
+    const init = jsSource.slice(jsSource.indexOf('function initCustomBooksStorage'), jsSource.indexOf('function saveCustomBook'));
+    assert.match(init, /hasNew && state\.activeView === 'bookshelf'\) refreshBookshelf\(\)/);
+    assert.doesNotMatch(init, /renderBookshelfGrid\(|updateBookshelfHero\(/);
+    const refresh = jsSource.slice(jsSource.indexOf('function refreshBookshelf('), jsSource.indexOf('function updateBookshelfHero('));
+    assert.equal(refresh.match(/readProgress\(\)/g)?.length, 1);
+    assert.match(refresh, /updateBookshelfHero\(last\)[\s\S]*renderBookshelfGrid\(byBook\)/);
+    const startup = jsSource.slice(jsSource.indexOf('async function startReader('));
+    assert.doesNotMatch(startup, /import\(['"][^'"]*reader-worker-client/);
 });
 
 test('书签、书架推荐、书籍网格和正文页脚共用阅读进度模块', () => {
@@ -684,8 +682,10 @@ test('在线阅读器升级：TXT 3D 拟真翻页 (@openpageflip/core) 与 PDF 3
     assert(jsSource.includes('function paginateChapterContent('), '需实现基于段落和容器几何的 TXT 动态分页算法');
     assert(jsSource.includes("setAttribute('data-density', 'soft')"), '书页节点需设置 data-density 属性');
 
-    // 4. PDF 引擎约束：调用 PageFlipOpen.setPdfWorkerSrc('/pdf.worker.mjs') 并通过 new PageFlipOpen 初始化
-    assert(jsSource.includes("PageFlipOpen.setPdfWorkerSrc('/pdf.worker.mjs')"), '必须调用 setPdfWorkerSrc 指定本地 worker 路径');
+    // 4. PDF 阅读引擎与本机 Worker 版本同步。
+    const engineVersion = jsSource.match(/pageflipopen\.js\?v=([a-z0-9]+)/i)?.[1];
+    assert.ok(engineVersion);
+    assert(jsSource.includes("PageFlipOpen.setPdfWorkerSrc('/pdf.worker.mjs?v=" + engineVersion + "')"), '必须使用同版本的本地 PDF Worker');
     assert(jsSource.includes('new window.PageFlipOpen('), '必须通过 new PageFlipOpen 初始化 PDF 翻页');
     assert(jsSource.includes("flipDuration: 600"), '需配置 flipDuration 动画时长');
     assert(jsSource.includes("String.fromCharCode(...uint8) === '%PDF-'"), '本地 PDF 需识别以连字符结尾的完整五字节文件头');
@@ -714,7 +714,8 @@ test('缺陷修复：PDF 多页快速加载与底部上一页/下一页、手势
 
     // 2. reader.js 中 PDF 目录与总页数即时同步
     assert(jsSource.includes('book.totalPages = total'), 'onReady 需同步更新 book.totalPages');
-    assert(jsSource.includes('book.chapters = Array.from({ length: total }'), '需根据总页数即时生成 PDF 各页章节目录');
+    assert(!jsSource.includes('book.chapters = Array.from({ length: total }'), '大 PDF 不应一次生成全书页码对象');
+    assert(jsSource.includes('state.currentChapterIndex = pageNum - 1'), 'PDF 页码必须与目录下标对应');
     assert(jsSource.includes('state.isPdfMode && state.pdfFlipInstance'), 'goToChapter 需对 PDF 模式直接调用 flipTo');
 
     // 3. 底部导航栏在 PDF 模式下切换为上一页/下一页
@@ -737,7 +738,7 @@ test('体验优化：大文件导入反馈 Loading 遮罩与防重点击保护�
     // 3. JS 状态流与互斥响应
     assert(jsSource.includes('function setImportingState('), '必须包含 setImportingState 统筹禁用与遮罩显示');
     assert(jsSource.includes('pdfNotice.hidden = !state.isPdfMode'), 'applySettings 需实时同步 PDF 提示可见性');
-    assert(jsSource.includes("showToast('📑 PDF 文档固定采用 3D 画册翻页模式"), 'PDF 模式下点击非适用动效需给出友好指引');
+    assert(jsSource.includes("showToast('📑 PDF 使用固定版面"), 'PDF 模式下点击非适用动效需给出友好指引');
 });
 
 test('效率区工程：正文排版矩阵控制（行距/段距/版心/一键恢复）与响应式变量驱动', () => {
@@ -1169,7 +1170,8 @@ test('移动触屏防假死与双通道热区翻页/呼出菜单保障，以及�
     assert(js.includes('tapMaxMs: 450'), '手势机需配置 450ms 点按从容判定时间');
 
     // 3. switchView 返回书架时必须保存进度并即刻刷新图书网格
-    assert(/switchView\([^)]*\)\s*\{[\s\S]*?saveProgress\(\);[\s\S]*?renderBookshelfGrid\(\);/.test(js), '返回书架时必须先强制 saveProgress 并重新渲染 renderBookshelfGrid');
+    const switchView = js.slice(js.indexOf('function switchView('), js.indexOf('function shelfCoverMarkup('));
+    assert.match(switchView, /saveProgress\(\);[\s\S]*?refreshBookshelf\(\);/, '返回书架时必须先保存进度再刷新书架');
 
     // 4. 同一位置切换阅读模式，只有长卷使用章内滚动比例
     const book = { chapters: [{}, {}] };

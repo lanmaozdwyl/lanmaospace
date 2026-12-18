@@ -67,8 +67,9 @@ public class OfflineAssetResolver {
             if (path.contains("..") || path.contains("\\")) return null;
             if ("/sbproxy".equals(path) || path.startsWith("/sbproxy/")) return null;
 
-            boolean online = isOnline();
-            if (!online && isOnlineOnlyRoute(path)) {
+            // Avoid a ConnectivityManager round trip for every bundled script, image and font.
+            boolean requiresNetwork = isOnlineOnlyRoute(path);
+            if (requiresNetwork && !isOnline()) {
                 return openAsset("web/offline.html");
             }
 
@@ -77,7 +78,7 @@ public class OfflineAssetResolver {
             WebResourceResponse response = openAsset(assetPath);
             if (response != null) return response;
 
-            if (!online && request.isForMainFrame()) {
+            if (!requiresNetwork && request.isForMainFrame() && !isOnline()) {
                 return openAsset("web/offline.html");
             }
             return null;

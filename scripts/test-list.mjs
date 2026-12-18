@@ -13,6 +13,7 @@ export const TESTS = [
     'tests/reader-storage.test.mjs',
     'tests/reader-book-db.test.mjs',
     'tests/reader-backup.test.mjs',
+    'tests/reader-pdf.test.mjs',
     'tests/reader-worker.test.mjs',
     'tests/memo.test.mjs',
     'tests/guestbook-admin.test.mjs',

@@ -259,6 +259,12 @@ test('Android 清单、原生类、构建脚本与 CI 工作流具备全部 v1.2
     assert.ok(resolver.includes('range'), '必须跳过 Range 请求以避免音频分片异常');
     assert.match(resolver, /isOnline\(\)\s*\{[\s\S]*catch\s*\(Throwable/, 'isOnline 必须捕获 Android 11-13 ConnectivityManager 异常');
     assert.match(resolver, /shouldInterceptRequest\([^)]*\)\s*\{[\s\S]*catch\s*\(Throwable/, 'shouldInterceptRequest 必须捕获 Throwable 防止 IO 线程崩溃');
+    const intercept = resolver.slice(resolver.indexOf('public WebResourceResponse shouldInterceptRequest'), resolver.indexOf('private String mapBundledAsset'));
+    assert.match(intercept, /requiresNetwork && !isOnline\(\)[\s\S]*openAsset\(assetPath\)[\s\S]*request.isForMainFrame\(\) && !isOnline\(\)/);
+    assert.equal(intercept.match(/isOnline\(\)/g)?.length, 2, '内置资源命中不应查询网络');
+    assert.match(mainActivity, /static ServiceWorkerClientCompat bundledWorkerClient\(final OfflineAssetResolver resolver\)/, '进程级回调不能持有 Activity');
+    assert.match(mainActivity, /onTrimMemory\(int level\)[\s\S]*?trimReaderMemory\(\)/);
+    assert.ok(mainActivity.includes('lanmao-trim-memory') && read('reader.js').includes('lanmao-trim-memory'));
 
     const service = read('android/app/src/main/java/space/lanmao/app/LanmaoForegroundService.java');
     assert.ok(service.includes('FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK'));

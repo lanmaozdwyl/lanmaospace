@@ -20,6 +20,8 @@
  * JavaScript code in this page
  */
 
+import "./lib/pdf-compat.mjs?v=20261217b";
+
 /******/ // The require scope
 /******/ var __webpack_require__ = {};
 /******/ 
@@ -56402,11 +56404,6 @@ class WorkerTask {
   }
 }
 class WorkerMessageHandler {
-  static {
-    if (typeof window === "undefined" && !isNodeJS && typeof self !== "undefined" && typeof self.postMessage === "function" && "onmessage" in self) {
-      this.initializeFromPort(self);
-    }
-  }
   static setup(handler, port) {
     let testMessageProcessed = false;
     handler.on("test", data => {
@@ -56966,6 +56963,11 @@ class WorkerMessageHandler {
     this.setup(handler, port);
     handler.send("ready", null);
   }
+}
+
+// Keep the same initialization order on WebViews without class static blocks.
+if (typeof window === "undefined" && !isNodeJS && typeof self !== "undefined" && typeof self.postMessage === "function" && "onmessage" in self) {
+  WorkerMessageHandler.initializeFromPort(self);
 }
 
 ;// ./src/pdf.worker.js

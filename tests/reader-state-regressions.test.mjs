@@ -95,9 +95,10 @@ function backupFixture(database = null) {
         },
         showToast: message => notices.push(message),
         updateBookmarkCountBadge() {}, updateBookmarkButtonState() {},
-        renderBookmarksList() {}, renderBookshelfGrid() {}, updateBookshelfHero() {},
+        renderBookmarksList() {}, refreshBookshelf() {},
     };
     vm.createContext(c);
+    vm.runInContext(source.slice(source.indexOf('    const storedTextBooks ='), source.indexOf('    function saveCustomBook(')), c);
     for (const [from, to] of [
         ['saveSettings', 'loadBookProgress'],
         ['saveBookmarks', 'getBookBookmarks'],
@@ -172,7 +173,7 @@ test('网络直链拒绝网页与无效 PDF，保留显式书名并等待实际�
         fetch: async (...args) => typeof response === 'function' ? response(...args) : response,
         saveOnlineBook: async book => { if (writable) saved.push(book); return writable; },
         showToast: message => notices.push(message), closeDrawer: () => closed++,
-        renderBookshelfGrid() {}, updateBookshelfHero() {},
+        refreshBookshelf() {},
     });
     const decoder = source.indexOf('    function decodeBookText(');
     const parser = source.indexOf('    function parseUploadedFile(');
@@ -349,6 +350,53 @@ test('PDF 只有在 IndexedDB 完成后才算保存，失败仍可临时阅读',
     assert.deepEqual(results, [true, false]);
 });
 
+test('文本书仅在写库完成且离开正文后换成目录，不改动共享章节或未保存的原文', async () => {
+    const {c} = backupFixture();
+    let committed = false;
+    c.bookDb = {saveBook: async () => committed, loadChapter: async () => null};
+    const original = [{title: '开篇', content: ['需要保留的正文']}];
+    const book = {id:'local', title:'本机书', chapters: original};
+    const save = () => new Promise(resolve => c.saveCustomBook(book, resolve));
+    assert.equal(await save(), false);
+    c.unloadStoredBook(book);
+    assert.equal(book.chapters, original);
+    committed = true;
+    c.state.activeView = 'reader';
+    c.state.currentBook = book;
+    assert.equal(await save(), true);
+    assert.equal(book.chapters, original);
+    c.state.activeView = 'bookshelf';
+    c.unloadStoredBook(book);
+    assert.equal(book.chapters[0]._lazy, true);
+    assert.equal(book.chapters[0].content, undefined);
+    assert.equal(original[0].content[0], '需要保留的正文');
+});
+
+test('读取远处章节只保留当前位置附近的副本，过期预取不能重新占用书架内存', async () => {
+    const book = {id: 'book', chapters: Array.from({length: 20}, () => ({_lazy: true}))};
+    const state = {currentBook: book, activeView: 'reader', currentChapterIndex: 0, settings: {mode: 'flip'}};
+    let release;
+    const context = vm.createContext({state, bookDb: {
+        async loadChapter(bookId, index) {
+            if (index === 2) await new Promise(resolve => { release = resolve; });
+            return {bookId, index, content: ['第 ' + index + ' 章']};
+        },
+    }});
+    vm.runInContext(source.slice(source.indexOf('    const chapterLoads ='), source.indexOf('    function prefetchNextChapter(')), context);
+    const first = await context.ensureChapterLoaded(book, 0);
+    const pending = context.ensureChapterLoaded(book, 2);
+    state.currentChapterIndex = 19;
+    await context.ensureChapterLoaded(book, 19);
+    assert.equal(book.chapters[0]._lazy, true);
+    assert.equal(first.content[0], '第 0 章');
+    assert.equal(book.chapters[19].content[0], '第 19 章');
+    state.activeView = 'bookshelf';
+    context.releaseDistantChapters();
+    release();
+    await pending;
+    assert.ok(book.chapters.every(chapter => chapter._lazy && !chapter.content));
+});
+
 test('PDF 仅在持久化成功且可重新读取时释放二进制，临时阅读和打开中的文档不被提前释放', async () => {
     const {c} = backupFixture();
     const bytes = new TextEncoder().encode('%PDF-1.4').buffer;
@@ -501,7 +549,7 @@ async function onlineSearch(name, nextFunction, searchResults, download, save = 
         fetch: async url => url.endsWith('/qa.txt') ? download() : {ok: true, json: async () => searchResults},
         parseUploadedFile: (_, text) => ({chapters: [{title: '正文', content: [text]}]}),
         saveOnlineBook: async book => {if (save) saved.push(book); return save;},
-        renderBookshelfGrid() {}, updateBookshelfHero() {},
+        refreshBookshelf() {},
         showToast: text => notices.push(text), console: {error() {}},
     });
     const start = source.indexOf('    async function ' + name + '(');

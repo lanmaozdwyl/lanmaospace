@@ -10,13 +10,13 @@
     <link rel="stylesheet" href="style.css?v=20261214a">
     <link rel="stylesheet" href="lib/openpageflip/openpageflip.css">
     <link rel="stylesheet" href="lib/pageflipopen/pageflipopen.css">
-    <link rel="stylesheet" href="reader.css?v=20261214a">
+    <link rel="stylesheet" href="reader.css?v=20261217b">
     <link rel="stylesheet" href="lib/ui/tokens.css?v=20261215a">
     <link rel="stylesheet" href="lib/ui/components.css?v=20261215a">
     <link rel="stylesheet" href="lib/ui/shelf-start.css?v=20261215a">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📖</text></svg>">
     <link rel="manifest" href="manifest.json">
-    <link rel="preload" as="script" href="reader.js?v=20261217a">
+    <link rel="preload" as="script" href="reader.js?v=20261217b">
     <link rel="modulepreload" href="/lib/reader-account.mjs?v=20261217a">
     <link rel="modulepreload" href="/lib/reader-progress.mjs?v=20261217a">
     <link rel="modulepreload" href="/lib/reader-records.mjs?v=20261217a">
@@ -444,7 +444,7 @@
             <div class="drawer-body settings-body">
                 <!-- PDF 固定版面画册模式专属防呆与特性提示 -->
                 <div class="pdf-settings-notice" id="pdf-settings-notice" hidden>
-                    <div class="pdf-notice-badge">📑 PDF 3D 画册阅读中</div>
+                    <div class="pdf-notice-badge">📑 PDF 固定版面</div>
                     <p>当前文档为固定版面 PDF，字号与版心排版由原始文件呈现。支持直接拖拽手势翻页与双击放大。</p>
                 </div>
 
@@ -760,13 +760,13 @@
     <script src="memo-config.js" defer></script>
     <script type="module" src="auth-guard.js"></script>
     <script src="lib/openpageflip/openpageflip.js" defer></script>
-    <!-- pageflipopen.js 约 1.9 MB，只有 PDF 3D 翻页用得到，由 reader.js 按需注入。 -->
+    <!-- PDF 阅读组件由 reader.js 在首次打开 PDF 时加载。 -->
     <script src="reader-books.js" defer></script>
     <script src="reader-highlight.js?v=20261213a" defer></script>
     <script src="reader-gesture.js" defer></script>
-    <script src="reader.js?v=20261217a" defer></script>
+    <script src="reader.js?v=20261217b" defer></script>
     <script type="module" src="/focus.js?v=20261217a"></script>
     <script type="module" src="reader-audio.js?v=20261213i"></script>
-    <script type="module" src="/lib/app-shell.mjs?v=20261217a"></script>
+    <script type="module" src="/lib/app-shell.mjs?v=20261217b"></script>
 </body>
 </html>

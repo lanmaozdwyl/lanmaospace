@@ -58,6 +58,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.Locale;
 import org.json.JSONObject;
 
@@ -99,6 +100,7 @@ public class MainActivity extends Activity {
  }
 
  private OfflineAssetResolver assetResolver;
+ private final HashMap<String,String> bridgeScripts=new HashMap<>();
  private LinearLayout rootLayout;
  private FrameLayout webContainer;
  private ProgressBar progressBar;
@@ -612,6 +614,7 @@ public class MainActivity extends Activity {
   WebView prev=activeWebView();
   if(prev!=null){
    // Keep inactive tabs invisible instead of calling onPause() so ambient playback & timers stay alive.
+   if(activeTab==TAB_READER)trimReaderMemory();
    prev.setVisibility(View.INVISIBLE);
    prev.clearFocus();
   }
@@ -860,6 +863,15 @@ public class MainActivity extends Activity {
   }
  }
 
+ // The process-wide controller must not retain a destroyed activity and its WebViews.
+ private static ServiceWorkerClientCompat bundledWorkerClient(final OfflineAssetResolver resolver){
+  return new ServiceWorkerClientCompat(){
+   @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request){
+    return resolver.shouldInterceptRequest(request);
+   }
+  };
+ }
+
  @Override protected void onCreate(Bundle state){
   super.onCreate(state);
   installCrashRecorder();
@@ -873,24 +885,27 @@ public class MainActivity extends Activity {
   try{
    if(WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE)
       &&WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST)){
-    ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(new ServiceWorkerClientCompat(){
-     @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest request){
-      try{return assetResolver.shouldInterceptRequest(request);}catch(Throwable ignored){return null;}
-     }
-    });
+    ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(bundledWorkerClient(assetResolver));
    }
   }catch(Throwable ignored){}
   bridgeReady=WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER);
   registerPauseReceiver();
   selectTab(TAB_HOME);
   showLastCrashIfAny();
-  AppUpdateChecker.checkForUpdates(this,false);
+  // The first onResume also covers cold start.
  }
 
  private void injectAssetScript(WebView view,String assetName,String errorNotice){
-  try(InputStream in=getAssets().open(assetName);ByteArrayOutputStream bytes=new ByteArrayOutputStream()){
-   byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)bytes.write(b,0,n);
-   view.evaluateJavascript(bytes.toString("UTF-8"),null);
+  try{
+   String script=bridgeScripts.get(assetName);
+   if(script==null){
+    try(InputStream in=getAssets().open(assetName);ByteArrayOutputStream bytes=new ByteArrayOutputStream()){
+     byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)bytes.write(b,0,n);
+     script=bytes.toString("UTF-8");
+     bridgeScripts.put(assetName,script);
+    }
+   }
+   view.evaluateJavascript(script,null);
   }catch(Exception e){
    if(errorNotice!=null)note(errorNotice);
   }
@@ -1070,6 +1085,22 @@ public class MainActivity extends Activity {
    }
   }catch(Throwable ignored){}
   AppUpdateChecker.checkForUpdates(this,false);
+ }
+
+ private void trimReaderMemory(){
+  WebView reader=tabViews[TAB_READER];
+  if(reader==null)return;
+  try{
+   String url=reader.getUrl();
+   if(url!=null&&trusted(Uri.parse(url))){
+    reader.evaluateJavascript("window.dispatchEvent(new Event('lanmao-trim-memory'))",null);
+   }
+  }catch(RuntimeException ignored){}
+ }
+
+ @Override public void onTrimMemory(int level){
+  super.onTrimMemory(level);
+  if(level>=TRIM_MEMORY_RUNNING_LOW)trimReaderMemory();
  }
 
  @Override protected void onPause(){

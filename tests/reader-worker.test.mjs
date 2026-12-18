@@ -124,6 +124,28 @@ test('createReaderWorkerClient：小任务主线程快速返回、大任务零�
     client.dispose();
 });
 
+test('回收空闲解析线程不打断正在进行的导入，下次任务可重新创建线程', async () => {
+    const workers = [];
+    class ControlledWorker {
+        constructor() { workers.push(this); }
+        postMessage({id}) { this.finish = () => this.onmessage({data: {id, ok: true, result: '已解析'}}); }
+        terminate() { this.closed = true; }
+    }
+    const client = createReaderWorkerClient({WorkerCtor: ControlledWorker, parseWorkerThresholdBytes: 1});
+    try {
+        for (let i = 0; i < 2; i++) {
+            const done = client.parseBuffer('书.txt', new ArrayBuffer(10));
+            client.releaseIdleWorker();
+            assert.equal(workers.length, i + 1);
+            assert.equal(workers[i].closed, undefined);
+            workers[i].finish();
+            assert.equal(await done, '已解析');
+            client.releaseIdleWorker();
+            assert.equal(workers[i].closed, true);
+        }
+    } finally { client.dispose(); }
+});
+
 test('后台无响应时，触发超时的导入和并发搜索都能回退，并可重建 Worker', {timeout: 3000}, async () => {
     const workers = [];
     class StalledWorker {

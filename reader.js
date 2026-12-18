@@ -132,6 +132,14 @@
     let readerWorkerClient = null;
     let searchRequestSeq = 0;
 
+    async function getReaderWorkerClient() {
+        if (readerWorkerClient) return readerWorkerClient;
+        const {createReaderWorkerClient} = await import('/lib/reader-worker-client.mjs?v=20261217b');
+        if (!readerSessionActive) throw new Error('阅读会话已结束');
+        if (!readerWorkerClient) readerWorkerClient = createReaderWorkerClient();
+        return readerWorkerClient;
+    }
+
     // ===== 3. 工具函数 =====
     function escapeHtml(str) {
         if (!str) return '';
@@ -338,12 +346,10 @@
                 }
             } catch { showToast('旧书架副本未能读取，原数据已保留。'); }
             state.dbLoaded = true;
-            renderBookshelfGrid();
-            updateBookshelfHero();
             if (typeof callback === 'function') callback(hasNew);
+            // 同步镜像随初始视图绘制。异步读库后若已直达正文，等返回书架再刷新。
+            if (bookDb && hasNew && state.activeView === 'bookshelf') refreshBookshelf();
         };
-        renderBookshelfGrid();
-        updateBookshelfHero();
         if (!bookDb) {
             finish([], false);
             return;
@@ -357,12 +363,26 @@
         });
     }
 
+    const storedTextBooks = new WeakSet();
+
+    function unloadStoredBook(book) {
+        // 只在整本书已成功提交且退出阅读后换成目录，保留临时阅读和内置书的原文。
+        if (!storedTextBooks.has(book) || (state.activeView === 'reader' && state.currentBook === book)) return;
+        storedTextBooks.delete(book);
+        book.chapters = book.chapters.map(({title, page}) => ({title, page, _lazy: true}));
+        book._lazyBody = true;
+    }
+
     function saveCustomBook(book, callback) {
         state.books[book.id] = book;
 
         // 正常路径只写 IndexedDB。同步 JSON 镜像仅保留给没有新版存储的旧环境。
         if (typeof bookDb !== 'undefined' && bookDb) {
             bookDb.saveBook(book).then(ok => {
+                if (ok && book.format !== 'pdf' && typeof bookDb.loadChapter === 'function') {
+                    storedTextBooks.add(book);
+                    unloadStoredBook(book);
+                }
                 if (ok && book.format === 'pdf' && book.pdfData?.byteLength && typeof bookDb.loadPdfData === 'function') {
                     book._lazyPdf = true;
                     // 已持久化的文档仅保留打开时需要的对象 URL，临时阅读的原件仍留在内存。
@@ -557,8 +577,7 @@
             }
         }
 
-        renderBookshelfGrid();
-        updateBookshelfHero();
+        refreshBookshelf();
         const removed = title ? `已从书架移除《${title}》` : '已从本机移除该书';
         showToast(bookmarksSaved && highlightsSaved ? removed : removed + '，部分书签或划线未能清理，请检查本机存储。');
     }
@@ -716,6 +735,7 @@
     }
 
     function toggleBookmark() {
+        if (state.pdfRenderPending || state.chapterLayout) return;
         const bookId = state.currentBookId;
         const list = getBookBookmarks(bookId);
         const isScroll = state.settings?.mode === 'scroll' && !state.isPdfMode;
@@ -744,11 +764,11 @@
         } else {
             let excerpt = anchor?.paragraphText ? anchor.paragraphText.slice(0, 70) : '';
             const content = document.getElementById('reader-content');
-            if (!excerpt && content) {
+            if (!excerpt && !state.isPdfMode && content) {
                 const text = content.textContent || '';
                 excerpt = text.replace(/\s+/g, ' ').trim().slice(0, 70);
             }
-            if (!excerpt && state.currentBook && state.currentBook.chapters && state.currentBook.chapters[state.currentChapterIndex]) {
+            if (!excerpt && !state.isPdfMode && state.currentBook?.chapters?.[state.currentChapterIndex]) {
                 const ch = state.currentBook.chapters[state.currentChapterIndex];
                 const raw = Array.isArray(ch.content)
                     ? (ch.content[isScroll ? anchor.paragraphIndex : 0] || ch.content[0])
@@ -756,9 +776,8 @@
                 excerpt = (raw || '').replace(/\s+/g, ' ').trim().slice(0, 70);
             }
 
-            const chapterTitle = (state.currentBook && state.currentBook.chapters && state.currentBook.chapters[state.currentChapterIndex])
-                ? state.currentBook.chapters[state.currentChapterIndex].title
-                : `第 ${state.currentChapterIndex + 1} 章`;
+            const chapterTitle = state.isPdfMode ? `第 ${state.currentPage} 页` :
+                (state.currentBook?.chapters?.[state.currentChapterIndex]?.title || `第 ${state.currentChapterIndex + 1} 章`);
             const vp = document.getElementById('reader-viewport');
             let scrollRatio = 0;
             if (isScroll && vp) {
@@ -1468,8 +1487,8 @@
             wrap.appendChild(desc);
         } else if (type === 'pdf') {
             icon.textContent = '📑';
-            title.textContent = 'PDF 3D 画册模式';
-            desc.textContent = '当前文档为固定版面 PDF，请使用浏览器原生查找功能。';
+            title.textContent = 'PDF 固定版面';
+            desc.textContent = '当前文档暂不支持正文检索，可以通过目录或进度条跳页。';
             wrap.appendChild(icon);
             wrap.appendChild(title);
             wrap.appendChild(desc);
@@ -2010,15 +2029,7 @@
         if (stage) stage.classList.add('drawer-opened');
 
         // 目录抽屉自动将当前阅读章节居中滚入可视区
-        if (drawerId === 'drawer-toc' && drawer) {
-            highlightActiveToc();
-            requestAnimationFrame(() => {
-                const activeItem = drawer.querySelector('.toc-item.active');
-                if (activeItem) {
-                    activeItem.scrollIntoView({ block: 'center', behavior: readerScrollBehavior() });
-                }
-            });
-        }
+        if (drawerId === 'drawer-toc' && drawer) highlightActiveToc(true);
     }
 
     function closeAllDrawers() {
@@ -2090,10 +2101,14 @@
             shelfView.hidden = false;
             state.activeView = 'bookshelf';
 
+            unloadStoredBook(state.currentBook);
+            trimReaderMemory();
+            document.getElementById('reader-content')?.replaceChildren();
+            document.getElementById('reader-toc-list')?.replaceChildren();
+            toc = null;
             closeAllDrawers();
             notifyReaderBookContext('bookshelf');
-            updateBookshelfHero();
-            renderBookshelfGrid();
+            refreshBookshelf();
 
             try {
                 const url = new URL(window.location.href);
@@ -2138,11 +2153,16 @@
             record.page > 1 || record.scrollRatio > 0);
     }
 
-    function updateBookshelfHero() {
+    function refreshBookshelf() {
+        const {last, byBook} = readProgress();
+        updateBookshelfHero(last);
+        renderBookshelfGrid(byBook);
+    }
+
+    function updateBookshelfHero(saved) {
         const heroCard = document.getElementById('shelf-hero-card');
         if (!heroCard) return;
 
-        const saved = loadSavedProgress();
         let bookId = 'prince';
         let chapterIndex = 0;
         let page = 1;
@@ -2171,7 +2191,6 @@
             heroChapter.textContent = book.format === 'pdf' ? `第 ${page} 页` : chapter ? chapter.title : '第一章';
         }
 
-        const totalChapters = (book.chapters && book.chapters.length) || 1;
         const isRead = hasStartedReading(saved) && (saved.bookId === bookId || !saved.bookId);
         let pct = 0;
         if (isRead) {
@@ -2198,8 +2217,10 @@
     }
 
     let filterBookshelfGrid = null;
+    // 书目替换时键随旧对象回收，排序和进度同步时复用未变的卡片与封面。
+    const shelfCards = new WeakMap();
 
-    function renderBookshelfGrid() {
+    function renderBookshelfGrid(positions = readProgress().byBook) {
         const grid = document.getElementById('shelf-books-grid');
         if (!grid) return;
 
@@ -2225,7 +2246,6 @@
 
         // 统一提取每本书的最新进度、百分比与时间戳
         const bookMetaMap = {};
-        const positions = readProgress().byBook;
         bookList.forEach(b => {
             const prog = loadBookProgress(b.id, positions);
             const isScroll = prog && (prog.mode === 'scroll' || (prog.totalPages === 1 && typeof prog.scrollRatio === 'number' && prog.scrollRatio > 0));
@@ -2260,17 +2280,25 @@
             countBadge.textContent = `(${bookList.length} 本)`;
         }
 
-        grid.innerHTML = '';
-
-        bookList.forEach(b => {
+        const cards = bookList.map(b => {
             const isCustom = !BUILTIN_BOOKS[b.id];
             const isPdf = b.format === 'pdf';
             const meta = bookMetaMap[b.id] || { pct: 0, ts: 0 };
             const pct = meta.pct || 0;
-            const tagLabel = isPdf ? 'PDF 3D' : (b.tag || (isCustom ? '本地离线' : '典藏'));
+            const tagLabel = isPdf ? 'PDF' : (b.tag || (isCustom ? '本地离线' : '典藏'));
+            const author = b.author || (isPdf ? '本地 PDF' : isCustom ? '本地导入' : '佚名');
+            const pages = meta.prog?.totalPages || b.totalPages;
+            const lengthLabel = isPdf ? (pages > 1 ? `共 ${pages} 页` : 'PDF 文档') :
+                b.chapters ? `共 ${b.chapters.length} 章` : '单文件';
+            const timeLabel = mode === 'list' ? formatTimeAgo(meta.ts) : '';
+            const started = hasStartedReading(meta.prog);
+            const prior = shelfCards.get(b);
+            if (prior && prior.mode === mode && prior.pct === pct && prior.started === started &&
+                prior.lengthLabel === lengthLabel && prior.timeLabel === timeLabel) return prior.card;
             const card = document.createElement('div');
             card.className = `book-card-item ${isCustom ? 'custom-card' : 'builtin-card'}`;
             card.dataset.book = b.id;
+            card.dataset.search = `${b.title}\n${author}`.toLowerCase();
             card.tabIndex = 0;
             card.setAttribute('role', 'button');
 
@@ -2283,7 +2311,7 @@
             const progressBadgeHtml = `
                 <div class="card-progress-pill">
                     <div class="card-progress-bar"><div class="card-progress-fill" style="width: ${Math.min(100, pct)}%"></div></div>
-                    <span>${pct > 0 ? (pct >= 100 ? '已读完' : `已读 ${pct}%`) : hasStartedReading(meta.prog) ? '已开始阅读' : '未读'}</span>
+                    <span>${pct > 0 ? (pct >= 100 ? '已读完' : `已读 ${pct}%`) : started ? '已开始阅读' : '未读'}</span>
                 </div>
             `;
 
@@ -2298,11 +2326,11 @@
                             <span class="card-tag">${escapeHtml(tagLabel)}</span>
                         </div>
                         <div class="list-row-mid">
-                            <span class="card-author">${escapeHtml(b.author || '佚名')}</span>
+                            <span class="card-author">${escapeHtml(author)}</span>
                             <span>·</span>
-                            <span>${b.chapters ? `共 ${b.chapters.length} 章` : '单文件'}</span>
+                            <span>${escapeHtml(lengthLabel)}</span>
                             <span>·</span>
-                            <span>${formatTimeAgo(meta.ts)}</span>
+                            <span>${timeLabel}</span>
                         </div>
                         <div class="list-row-bottom">
                             ${progressBadgeHtml}
@@ -2316,7 +2344,7 @@
                     ${coverHtml}
                     <div class="card-meta">
                         <h4 class="card-title">${escapeHtml(b.title)}</h4>
-                        <p class="card-author">${escapeHtml(b.author || '佚名')}</p>
+                        <p class="card-author">${escapeHtml(author)}</p>
                     </div>
                 `;
             } else {
@@ -2326,7 +2354,7 @@
                     ${coverHtml}
                     <div class="card-meta">
                         <h4 class="card-title">${escapeHtml(b.title)}</h4>
-                        <p class="card-author">${escapeHtml(b.author || (isPdf ? '本地 PDF' : '本地导入'))}</p>
+                        <p class="card-author">${escapeHtml(author)}</p>
                         <div class="card-meta-bottom">
                             <span class="card-tag">${escapeHtml(tagLabel)}</span>
                             ${progressBadgeHtml}
@@ -2335,19 +2363,19 @@
                 `;
             }
 
-            if (isCustom) {
-                const delBtn = card.querySelector('.card-delete-btn');
-                if (delBtn) {
-                    delBtn.addEventListener('click', (e) => {
-                        e.stopPropagation();
-                        confirmDeleteCustomBook(b.id);
-                    });
-                }
-            }
-
-            grid.appendChild(card);
+            shelfCards.set(b, {card, mode, pct, started, timeLabel, lengthLabel});
+            return card;
         });
 
+        const wanted = new Set(cards);
+        for (const old of grid.querySelectorAll('.book-card-item')) {
+            if (!wanted.has(old)) old.remove();
+        }
+        let next = grid.firstElementChild;
+        for (const card of cards) {
+            if (card !== next) grid.insertBefore(card, next);
+            else next = next.nextElementSibling;
+        }
         if (typeof filterBookshelfGrid === 'function') {
             filterBookshelfGrid();
         }
@@ -2369,8 +2397,15 @@
         } else {
             state.currentBookId = bookId;
         }
-        if (state.currentBook !== book && state.currentBook?.format === 'pdf') destroyPdfBook();
+        const previous = state.currentBook;
+        // renderChapter 可能在新目录创建前同步更新高亮。
+        toc = null;
+        if (previous !== book && previous?.format === 'pdf') destroyPdfBook();
         state.currentBook = book;
+        if (previous !== book) {
+            unloadStoredBook(previous);
+            releaseDistantChapters();
+        }
         if (!Array.isArray(book.chapters) || book.chapters.length === 0) {
             if (book.format === 'pdf') {
                 book.chapters = [{ title: book.title || 'PDF 文档', page: 1 }];
@@ -2421,20 +2456,30 @@
     }
 
     // ===== 6.8 @openpageflip 与 pageflipopen 3D 翻页引擎 =====
-    // pageflipopen.js 约 1.9 MB，只有 PDF 3D 翻页用得到，reader.html 不再预载，首次进入时按需注入。
+    // PDF 引擎只在首次打开文档时加载。旧内核可能触发 load 事件却没有成功执行脚本。
     let pageFlipOpenLoading = null;
     function ensurePageFlipOpen() {
-        if (window.PageFlipOpen) return Promise.resolve();
-        if (!pageFlipOpenLoading) {
-            pageFlipOpenLoading = new Promise((resolve, reject) => {
-                const script = document.createElement('script');
-                script.onload = () => resolve();
-                script.onerror = () => reject(new Error('pageflipopen 脚本加载失败'));
-                script.src = 'lib/pageflipopen/pageflipopen.js?v=20261213c';
-                document.head.append(script);
-            });
-            pageFlipOpenLoading.catch(() => { pageFlipOpenLoading = null; });
-        }
+        if (typeof window.PageFlipOpen === 'function') return Promise.resolve();
+        if (pageFlipOpenLoading) return pageFlipOpenLoading;
+        const compatibility = typeof Promise.withResolvers === 'function' &&
+            typeof Array.prototype.at === 'function' && typeof Uint8Array.prototype.at === 'function'
+            ? Promise.resolve() : import('./lib/pdf-compat.mjs?v=20261217b');
+        pageFlipOpenLoading = compatibility.then(() => new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            const finish = error => {
+                clearTimeout(timeout);
+                script.onload = script.onerror = null;
+                script.remove();
+                if (error) reject(error);
+                else resolve();
+            };
+            const timeout = setTimeout(() => finish(new Error('PDF 组件加载超时')), 25000);
+            script.onload = () => finish(typeof window.PageFlipOpen === 'function' ? null :
+                new Error('当前浏览器无法运行 PDF 组件'));
+            script.onerror = () => finish(new Error('PDF 组件加载失败'));
+            script.src = 'lib/pageflipopen/pageflipopen.js?v=20261217b';
+            document.head.append(script);
+        })).finally(() => { pageFlipOpenLoading = null; });
         return pageFlipOpenLoading;
     }
 
@@ -2452,6 +2497,7 @@
     }
 
     const chapterLoads = new WeakMap();
+    const cachedChapters = new Map();
     const pdfLoads = new WeakMap();
     let chapterRenderId = 0;
     let pdfRenderId = 0;
@@ -2476,6 +2522,25 @@
             (Array.isArray(row.content) || typeof row.content === 'string');
     }
 
+    // 仅回收从分章数据库读出的副本。替换目录槽位不会修改搜索任务已拿到的章节。
+    function releaseDistantChapters() {
+        for (const [chapter, {book, index}] of cachedChapters) {
+            if (state.activeView === 'reader' && state.currentBook === book &&
+                (Math.abs(index - state.currentChapterIndex) <= 1 ||
+                    (state.settings.mode === 'scroll' && Math.abs(index - state.scrollState.maxLoadedChapter) <= 1))) continue;
+            if (book.chapters[index] === chapter) {
+                book.chapters[index] = {title: chapter.title, page: chapter.page, _lazy: true};
+            }
+            cachedChapters.delete(chapter);
+        }
+    }
+
+    function trimReaderMemory() {
+        releaseDistantChapters();
+        readerWorkerClient?.releaseIdleWorker();
+        state.pdfFlipInstance?.trimMemory?.();
+    }
+
     async function ensureChapterLoaded(book, chapterIndex) {
         const chapter = book?.chapters?.[chapterIndex];
         if (!chapter || !chapter._lazy) return chapter || null;
@@ -2486,6 +2551,8 @@
             chapter.content = row.content;
             if (row.title) chapter.title = row.title;
             delete chapter._lazy;
+            cachedChapters.set(chapter, {book, index: chapterIndex});
+            releaseDistantChapters();
             return chapter;
         })();
         chapterLoads.set(chapter, task);
@@ -2494,7 +2561,7 @@
     }
 
     function prefetchNextChapter(book, nextIndex) {
-        if (!book || typeof bookDb === 'undefined' || !bookDb) return;
+        if (!book || !bookDb || document.hidden || document.documentElement.dataset.shellPaneActive === '0') return;
         const nextCh = book.chapters?.[nextIndex];
         if (!nextCh || !nextCh._lazy || Array.isArray(nextCh.content)) return;
         ensureChapterLoaded(book, nextIndex).catch(() => {});
@@ -2505,8 +2572,10 @@
         const matches = [];
         const maxMatches = 500;
         const batchSize = 12;
-        const search = readerWorkerClient
-            ? readerWorkerClient.searchChapters.bind(readerWorkerClient)
+        const worker = await getReaderWorkerClient().catch(() => null);
+        if (!isCurrent()) return null;
+        const search = worker
+            ? worker.searchChapters.bind(worker)
             : (await import('/lib/reader-text-engine.mjs')).searchBookChapters;
         let matchedChapters = 0;
         for (let start = 0; start < book.chapters.length; start += batchSize) {
@@ -2546,6 +2615,10 @@
         return {matches, matchedChapters, truncated: false};
     }
 
+    function canReloadPdf(book) {
+        return book._lazyPdf && typeof bookDb?.loadPdfData === 'function';
+    }
+
     async function ensurePdfLoaded(book) {
         if (book.pdfData?.byteLength) return book.pdfData;
         if (pdfLoads.has(book)) return pdfLoads.get(book);
@@ -2572,7 +2645,7 @@
                 try { URL.revokeObjectURL(state.currentBook._blobUrl); } catch (_) {}
                 delete state.currentBook._blobUrl;
             }
-            if (state.currentBook._lazyPdf) {
+            if (canReloadPdf(state.currentBook)) {
                 state.currentBook.pdfData = null;
             }
         }
@@ -2751,13 +2824,13 @@
         if (!container) return;
         container.innerHTML = '';
 
-        if (!window.PageFlipOpen) {
-            container.innerHTML = '<div style="padding: 40px; text-align: center; color: var(--r-text);">正在加载 PDF 3D 翻页组件…</div>';
+        if (typeof window.PageFlipOpen !== 'function') {
+            container.innerHTML = '<div style="padding: 40px; text-align: center; color: var(--r-text);">正在加载 PDF 阅读组件…</div>';
             ensurePageFlipOpen().then(
                 () => { if (current()) renderPdfBook(book, pageTarget); },
                 () => {
                     if (!current()) return;
-                    showReadRetry(container, 'PDF 阅读组件加载失败，请检查网络后重试。', () => {
+                    showReadRetry(container, 'PDF 阅读组件未能启动，原文件未修改。请重试，若仍失败请更新浏览器或 Android 系统 WebView。', () => {
                         if (current()) renderPdfBook(book, pageTarget);
                     });
                 }
@@ -2767,14 +2840,15 @@
 
         try {
             if (typeof window.PageFlipOpen.setPdfWorkerSrc === 'function') {
-                window.PageFlipOpen.setPdfWorkerSrc('/pdf.worker.mjs');
+                window.PageFlipOpen.setPdfWorkerSrc('/pdf.worker.mjs?v=20261217b');
             }
         } catch (err) {
             console.warn('setPdfWorkerSrc error:', err);
         }
 
         let pdfSource = book._blobUrl || book.pdfUrl;
-        if (!pdfSource && !book.pdfData && book._lazyPdf && typeof bookDb !== 'undefined' && bookDb) {
+        const reloadable = canReloadPdf(book);
+        if (!pdfSource && !book.pdfData && reloadable) {
             container.innerHTML = '<div style="padding: 60px 20px; text-align: center; color: var(--r-text);"><div style="font-size: 32px; margin-bottom: 16px;">⏳</div><div style="font-size: 16px; font-weight: 500;">正在从本机离线数据库加载 PDF 文档…</div><div style="font-size: 13px; opacity: 0.7; margin-top: 8px;">仅在打开当前 PDF 时按需读取</div></div>';
             ensurePdfLoaded(book).then(data => {
                 if (!current()) return;
@@ -2787,12 +2861,17 @@
             });
             return;
         }
+        // 只有已持久化的正文才可转交给解析线程。未写入数据库的原件仍由书架保留。
+        if (!pdfSource && reloadable && book.pdfData instanceof ArrayBuffer && book.pdfData.byteLength) {
+            pdfSource = new Uint8Array(book.pdfData);
+            book.pdfData = null;
+        }
         if (!pdfSource && book.pdfData) {
             try {
                 const blob = new Blob([book.pdfData], { type: 'application/pdf' });
                 pdfSource = URL.createObjectURL(blob);
                 book._blobUrl = pdfSource;
-                if (book._lazyPdf) book.pdfData = null;
+                if (reloadable) book.pdfData = null;
             } catch (err) {
                 console.error('Blob creation error:', err);
             }
@@ -2824,17 +2903,13 @@
                     if (!current()) return;
                     if (state.pdfFlipInstance) {
                         state.pdfRenderPending = false;
+                        const badge = document.querySelector('#pdf-settings-notice .pdf-notice-badge');
+                        if (badge) badge.textContent = state.pdfFlipInstance.flat ? '📑 PDF 单页阅读' : '📑 PDF 3D 翻页';
                         const total = state.pdfFlipInstance.totalPages || 1;
                         state.totalPages = total;
                         state.currentPage = state.pdfFlipInstance.currentPage || 1;
                         book.totalPages = total;
-                        if (!book.chapters || book.chapters.length !== total) {
-                            book.chapters = Array.from({ length: total }, (_, idx) => ({
-                                title: `第 ${idx + 1} 页`,
-                                page: idx + 1
-                            }));
-                        }
-                        state.currentChapterIndex = Math.max(0, Math.min(state.currentPage - 1, (book.chapters?.length || 1) - 1));
+                        state.currentChapterIndex = state.currentPage - 1;
                         renderToc();
                         saveProgress();
                         updateChapterNavButtons();
@@ -2852,9 +2927,7 @@
                     if (state.pdfFlipInstance) {
                         state.totalPages = state.pdfFlipInstance.totalPages || state.totalPages;
                     }
-                    if (book && book.chapters && book.chapters.length > 0) {
-                        state.currentChapterIndex = Math.max(0, Math.min(pageNum - 1, book.chapters.length - 1));
-                    }
+                    state.currentChapterIndex = pageNum - 1;
                     const headerChapter = document.getElementById('reader-header-chapter');
                     if (headerChapter && book) {
                         headerChapter.textContent = `${book.title} · 第 ${pageNum} / ${state.totalPages} 页`;
@@ -2868,9 +2941,12 @@
                 onError: (err) => {
                     if (!current()) return;
                     console.error('PageFlipOpen error:', err);
+                    const retryPage = state.pdfRenderPending ? pageTarget : state.currentPage;
                     state.pdfRenderPending = true;
+                    state.pdfFlipInstance?.destroy();
+                    state.pdfFlipInstance = null;
                     showReadRetry(container, '暂时无法打开 PDF，请确认文件完整后重试。', () => {
-                        if (current()) renderPdfBook(book, pageTarget);
+                        if (current()) renderPdfBook(book, retryPage);
                     });
                 }
             });
@@ -3092,6 +3168,8 @@
         });
     }
 
+    const TOC_GROUP_SIZE = 100;
+    let toc = null;
     function renderToc() {
         // 切书或重建目录时，同步刷新该书的划线计数与列表
         updateHighlightCountBadge();
@@ -3099,30 +3177,80 @@
         const tocList = document.getElementById('reader-toc-list');
         if (!tocList || !state.currentBook) return;
 
-        tocList.innerHTML = '';
-        state.currentBook.chapters.forEach((ch, idx) => {
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'toc-item' + (idx === state.currentChapterIndex ? ' active' : '');
-            btn.textContent = `${idx + 1}. ${ch.title}`;
-            btn.addEventListener('click', () => {
-                goToChapter(idx, 1);
+        tocList.replaceChildren();
+        toc = null;
+        if (state.isPdfMode && state.pdfRenderPending) return;
+        const total = state.isPdfMode ? state.totalPages : state.currentBook.chapters.length;
+        toc = {list: tocList, total, start: -1, active: null};
+        // 短目录直接就绪。长目录只在打开抽屉时生成当前组。
+        if (total <= TOC_GROUP_SIZE) renderTocGroup(0);
+        else highlightActiveToc(true);
+    }
+
+    function renderTocGroup(start) {
+        if (!toc || start < 0 || start >= toc.total) return;
+        const {list, total} = toc;
+        if (!toc.items) {
+            if (total > TOC_GROUP_SIZE) {
+                const select = document.createElement('select');
+                select.className = 'toc-range';
+                select.setAttribute('aria-label', state.isPdfMode ? '选择页码范围' : '选择章节范围');
+                const unit = state.isPdfMode ? '页' : '章';
+                for (let i = 0; i < total; i += TOC_GROUP_SIZE) {
+                    const option = document.createElement('option');
+                    option.value = String(i);
+                    option.textContent = `第 ${i + 1}–${Math.min(i + TOC_GROUP_SIZE, total)} ${unit}（共 ${total} ${unit}）`;
+                    select.appendChild(option);
+                }
+                select.addEventListener('change', () => renderTocGroup(Number(select.value)));
+                list.appendChild(select);
+                toc.select = select;
+            }
+            toc.items = document.createElement('div');
+            toc.items.addEventListener('click', event => {
+                const button = event.target.closest('.toc-item');
+                if (!button) return;
+                goToChapter(Number(button.dataset.index), 1);
                 closeAllDrawers();
             });
-            tocList.appendChild(btn);
-        });
+            list.appendChild(toc.items);
+        }
+        if (toc.select) toc.select.value = String(start);
+        const fragment = document.createDocumentFragment();
+        for (let idx = start; idx < Math.min(start + TOC_GROUP_SIZE, total); idx++) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'toc-item';
+            btn.dataset.index = String(idx);
+            btn.textContent = state.isPdfMode ? `第 ${idx + 1} 页` :
+                `${idx + 1}. ${state.currentBook.chapters[idx].title}`;
+            fragment.appendChild(btn);
+        }
+        toc.items.replaceChildren(fragment);
+        toc.start = start;
+        toc.active = null;
+        list.scrollTop = 0;
+        markTocItem();
+    }
+
+    function markTocItem() {
+        const item = toc.items.children[state.currentChapterIndex - toc.start] || null;
+        if (toc.active === item) return;
+        toc.active?.classList.remove('active');
+        toc.active?.removeAttribute('aria-current');
+        toc.active = item;
+        item?.classList.add('active');
+        item?.setAttribute('aria-current', state.isPdfMode ? 'page' : 'location');
     }
 
     function highlightActiveToc(autoScroll = false) {
-        const items = document.querySelectorAll('.toc-item');
-        items.forEach((item, idx) => {
-            const isActive = idx === state.currentChapterIndex;
-            item.classList.toggle('active', isActive);
-            if (isActive && autoScroll) {
-                requestAnimationFrame(() => {
-                    item.scrollIntoView({ block: 'center', behavior: readerScrollBehavior() });
-                });
-            }
+        if (!toc || toc.list.hidden || document.getElementById('drawer-toc')?.hidden) return;
+        const start = Math.floor(state.currentChapterIndex / TOC_GROUP_SIZE) * TOC_GROUP_SIZE;
+        if (start !== toc.start) renderTocGroup(start);
+        else markTocItem();
+        const item = toc.active;
+        if (item && autoScroll) requestAnimationFrame(() => {
+            if (item === toc?.active && !item.closest('[hidden]')) item.scrollIntoView({ block: 'center', behavior: readerScrollBehavior() });
         });
     }
 
@@ -3842,11 +3970,9 @@
             let matchCount = 0;
 
             cards.forEach(card => {
-                const title = (card.querySelector('.card-title') ? card.querySelector('.card-title').textContent : '').toLowerCase();
-                const author = (card.querySelector('.card-author') ? card.querySelector('.card-author').textContent : '').toLowerCase();
-                const matches = !query || title.includes(query) || author.includes(query);
-                card.hidden = !matches;
-                if (matches) matchCount++;
+                const hidden = Boolean(query) && !(card.dataset.search || '').includes(query);
+                if (card.hidden !== hidden) card.hidden = hidden;
+                if (!hidden) matchCount++;
             });
 
             let emptyTip = document.getElementById('shelf-search-empty');
@@ -3882,7 +4008,6 @@
                     readerStorage.setItem(STORAGE_KEY_SHELF_SORT, state.shelfSortBy);
                 } catch (_) {}
                 renderBookshelfGrid();
-                performSearch();
                 const sortDesc = {
                     recent: '⏱️ 按最近阅读排序',
                     progress: '📊 按阅读进度排序',
@@ -3915,7 +4040,6 @@
                         readerStorage.setItem(STORAGE_KEY_SHELF_VIEW, state.shelfViewMode);
                     } catch (_) {}
                     renderBookshelfGrid();
-                    performSearch();
                     const viewDesc = {
                         grid: '📱 已切换为微信读书大封面网格',
                         list: '📑 已切换为详细列表视图',
@@ -4109,8 +4233,7 @@
             });
             const saved = await saveOnlineBook(bookToSave);
             if (saved) {
-                renderBookshelfGrid();
-                updateBookshelfHero();
+                refreshBookshelf();
             }
             showToast(saved ? '节选已保存到书架。' : '节选未能保存，请检查本机存储后重试。');
             return saved;
@@ -4232,8 +4355,7 @@
                                     importBtn.disabled = false;
                                     return;
                                 }
-                                renderBookshelfGrid();
-                                updateBookshelfHero();
+                                refreshBookshelf();
                                 showToast(`正文已保存（${chapters.length} 节）。`);
                                 importBtn.textContent = '✓ 正文已在书架中';
                             } catch (err) {
@@ -4422,8 +4544,7 @@
                             });
                             const saved = await saveOnlineBook(newBook);
                             if (saved) {
-                                renderBookshelfGrid();
-                                updateBookshelfHero();
+                                refreshBookshelf();
                             }
                             showToast(saved ? '书目已保存。' : '书目未能保存，请检查本机存储后重试。');
                             importBtn.textContent = saved ? '✓ 已保存书目' : '重试保存书目';
@@ -4509,8 +4630,7 @@
                         book.addedAt = Date.now();
                     }
                     if (!await saveOnlineBook(book)) throw new Error('文件已下载，但未能保存到本机，请检查存储空间');
-                    renderBookshelfGrid();
-                    updateBookshelfHero();
+                    refreshBookshelf();
                     closeDrawer('drawer-online-search');
                     showToast(`《${bookTitle}》已保存到书架。`, 3500);
                 } catch (err) {
@@ -5064,8 +5184,7 @@
                     }
                 }
 
-                renderBookshelfGrid();
-                updateBookshelfHero();
+                refreshBookshelf();
                 const summary = [`已保存 ${restoredCount} 本书。`];
                 if (partNote) summary.push(partNote);
                 if (omittedNote) summary.push(omittedNote);
@@ -5176,7 +5295,6 @@
                     totalPages: 1
                 };
                 saveCustomBook(bookObj, saved => showPdfImportResult(bookObj.title, saved));
-                renderBookshelfGrid();
                 switchView('reader', bookObj.id, 0, 1);
                 closeAllDrawers();
                 finishImport();
@@ -5201,45 +5319,30 @@
                         showToast(`⚠️ 《${bookObj.title}》已载入临时阅读，但本机存储已满，刷新可能不会保留`, 4000);
                     }
                 });
-                renderBookshelfGrid();
                 switchView('reader', bookObj.id, 0, 1);
                 closeAllDrawers();
                 finishImport();
             };
 
-            if (typeof readerWorkerClient !== 'undefined' && readerWorkerClient) {
-                setImportingState(true, `正在后台解析《${cleanName}》章节…`);
-                readerWorkerClient.parseBuffer(file.name, buffer).then(parsed => {
-                    if (!readerSessionActive) {
-                        finishImport();
-                        return;
-                    }
-                    if (parsed?.empty || !parsed?.book) {
-                        finishImport();
-                        showToast('文件解析为空，请重新选择');
-                        return;
-                    }
-                    finalizeImportedBook(parsed.book);
-                }).catch(() => {
-                    if (!readerSessionActive) { finishImport(); return; }
-                    const text = decodeBookText(buffer);
-                    if (!text || !text.trim()) {
-                        finishImport();
-                        showToast('文件解析为空，请重新选择');
-                        return;
-                    }
-                    finalizeImportedBook(parseUploadedFile(file.name, text));
-                });
-                return;
-            }
-
-            const text = decodeBookText(buffer);
-            if (!text || !text.trim()) {
-                finishImport();
-                showToast('文件解析为空，请重新选择');
-                return;
-            }
-            finalizeImportedBook(parseUploadedFile(file.name, text));
+            setImportingState(true, `正在后台解析《${cleanName}》章节…`);
+            getReaderWorkerClient().then(worker => worker.parseBuffer(file.name, buffer)).then(parsed => {
+                if (!readerSessionActive) { finishImport(); return; }
+                if (parsed?.empty || !parsed?.book) {
+                    finishImport();
+                    showToast('文件解析为空，请重新选择');
+                    return;
+                }
+                finalizeImportedBook(parsed.book);
+            }, () => {
+                if (!readerSessionActive) { finishImport(); return; }
+                const text = decodeBookText(buffer);
+                if (!text || !text.trim()) {
+                    finishImport();
+                    showToast('文件解析为空，请重新选择');
+                    return;
+                }
+                finalizeImportedBook(parseUploadedFile(file.name, text));
+            });
         };
         reader.onerror = reader.onabort = () => {
             finishImport();
@@ -5295,7 +5398,7 @@
     // ===== 12.5 一键切换上下长卷 / 左右翻页模式 (笔趣阁同款流畅连读) =====
     function toggleReadingMode() {
         if (state.isPdfMode) {
-            showToast('📑 PDF 文档固定采用 3D 画册翻页模式，支持手势翻页与双击放大', 2800);
+            showToast('📑 PDF 使用固定版面，支持手势翻页与双击放大', 2800);
             return;
         }
         const willBeScroll = state.settings.mode !== 'scroll';
@@ -5800,6 +5903,13 @@
 
     // ===== 13. 事件监听绑定 =====
     function bindEvents() {
+        window.addEventListener('lanmao-trim-memory', trimReaderMemory);
+        window.addEventListener('lanmao-pane-visibility', event => {
+            if (event.detail?.active === false) trimReaderMemory();
+        });
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) trimReaderMemory();
+        });
         // 触控热区感应 (左25%上一页 / 中50%菜单 / 右25%下一页)
         let hasSwiped = false;
         let lastTouchTapAt = 0;
@@ -6254,7 +6364,12 @@
         const shelfGrid = document.getElementById('shelf-books-grid');
         if (shelfGrid) {
             shelfGrid.addEventListener('click', (e) => {
-                if (e.target.closest('.card-delete-btn')) return;
+                const remove = e.target.closest('.card-delete-btn');
+                if (remove) {
+                    e.stopPropagation();
+                    confirmDeleteCustomBook(remove.dataset.deleteBook);
+                    return;
+                }
                 const card = e.target.closest('.book-card-item');
                 if (card && card.dataset.book) {
                     const bookId = card.dataset.book;
@@ -6497,7 +6612,7 @@
         document.querySelectorAll('.flip-anim-chip').forEach(chip => {
             chip.addEventListener('click', () => {
                 if (state.isPdfMode) {
-                    showToast('📑 PDF 文档固定采用 3D 画册翻页模式，支持手势翻页与双指缩放', 2800);
+                    showToast('📑 PDF 使用固定版面，支持手势翻页与双指缩放', 2800);
                     return;
                 }
                 const anim = chip.dataset.anim;
@@ -6616,12 +6731,15 @@
         }
 
         // 跨标签页书签同步：别的标签页增删书签后，本标签页同步刷新列表与状态。
+        let shelfFrame = 0;
         function syncAnnotations(e) {
             if (!readerSessionActive || !readerUserId || (e.storageArea && e.storageArea !== window.localStorage)) return;
             const suffix = ':account:' + encodeURIComponent(readerUserId);
             if (state.activeView === 'bookshelf' && (!e.key || e.key === STORAGE_KEY_PROGRESS + suffix || e.key === STORAGE_KEY_BOOK_PROGRESS + suffix)) {
-                updateBookshelfHero();
-                renderBookshelfGrid();
+                if (!shelfFrame) shelfFrame = requestAnimationFrame(() => {
+                    shelfFrame = 0;
+                    if (readerSessionActive && state.activeView === 'bookshelf') refreshBookshelf();
+                });
             }
             if (!e.key || e.key === STORAGE_KEY_HIGHLIGHTS + suffix) {
                 if (loadHighlights()) {
@@ -6870,11 +6988,10 @@
     async function startReader() {
         const pending = document.getElementById('reader-session-status');
         try {
-            const [{getSupabase, getCachedSession}, {readerAccountKey, readerAccountStorage}, bookDbMod, workerMod, records, progress] = await Promise.all([
+            const [{getSupabase, getCachedSession}, {readerAccountKey, readerAccountStorage}, bookDbMod, records, progress] = await Promise.all([
                 import('/lib/supabase-client.js'),
                 import('/lib/reader-account.mjs?v=20261217a'),
                 import('/lib/reader-book-db.mjs?v=20261217a').catch(() => null),
-                import('/lib/reader-worker-client.mjs').catch(() => null),
                 import('/lib/reader-records.mjs?v=20261217a'),
                 import('/lib/reader-progress.mjs?v=20261217a'),
             ]);
@@ -6901,9 +7018,6 @@
             if (bookDbMod && typeof bookDbMod.createReaderBookDb === 'function') {
                 hydrateStubBookFn = bookDbMod.hydrateStubBook;
                 bookDb = bookDbMod.createReaderBookDb({dbName: readerDatabaseName});
-            }
-            if (workerMod && typeof workerMod.createReaderWorkerClient === 'function') {
-                readerWorkerClient = workerMod.createReaderWorkerClient();
             }
             const showReader = visible => document.body.toggleAttribute('data-reader-ready', visible);
             function endSession(signOut) {

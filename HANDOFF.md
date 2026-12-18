@@ -1,3 +1,9 @@
+# 2026-12-17 安卓启动与长文档阅读优化
+
+本轮保留原有数据库格式。安卓壳减少重复的联网查询和脚本读取，书架按变化更新卡片。长目录每组最多 100 项，低内存或无法初始化 WebGL 2 的设备使用单页 PDF。缓存限制、兼容补丁和验收步骤见[安卓维护说明](ANDROID-GUIDE.md#阅读器兼容与内存管理)。
+
+本地仅做语法与差异检查。新增的书架筛选与排序、307 页 PDF 跳转与恢复、临时书籍保留等用例尚未运行。未构建 APK、真机验收或发布，旧版 WebView 的兼容范围和性能收益待实测。
+
 # 蓝昴空间网站第四轮 · 本地集成候选
 
 - 先看[第四轮集成记录、复验与回退](docs/parallel/space-r4-integration.md)。在第三轮候选基础上，已将 `lib/ui/tokens.css`、`lib/ui/components.css` 与局部样式（`memo-start.css`、`tools-start.css`、`fallback-start.css`）接入 `memo.html`、`tools/index.html`、`404.html` 与 `offline.html`，清除兜底页内联样式并修复暗色按钮对比度，至此全站 11 个运行页面全部统一至 `--lm-*` 体系。
