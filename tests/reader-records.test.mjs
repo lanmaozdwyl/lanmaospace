@@ -3,7 +3,7 @@ import test from 'node:test';
 import {readerAccountStorage} from '../lib/reader-account.mjs';
 import {
     HIGHLIGHT_LIMIT, appendAnnotations, changeHighlights, hasTextChapters, parseAnnotations,
-    readAnnotations, readerLayout, validPosition,
+    readAnnotations, readerLayout, validPosition, readProgress, saveReadingPosition,
 } from '../lib/reader-records.mjs';
 
 const mark = id => ({id,exact:'摘录'+id,chapterIndex:0});
@@ -19,6 +19,67 @@ function setup() {
     }
     return {disk,options};
 }
+
+test('阅读进度在两个存储键间选较新的有效记录，不接受错书和非法页码', () => {
+    const {options} = setup();
+    const {storage} = options();
+    storage.setItem('positions', JSON.stringify({a:{page:60,timestamp:6}, b:{page:3,timestamp:3},
+        c:{bookId:'a',page:90,timestamp:10}, d:{page:-1,timestamp:11}}));
+    storage.setItem('recent', JSON.stringify({bookId:'a',page:80,timestamp:8}));
+    let snapshot = readProgress(storage, 'recent', 'positions');
+    assert.equal(snapshot.last.page, 80);
+    assert.equal(snapshot.byBook.a.page, 80);
+    assert.deepEqual(Object.keys(snapshot.byBook), ['a', 'b']);
+    storage.setItem('recent', JSON.stringify({bookId:'b',page:5,timestamp:4}));
+    snapshot = readProgress(storage, 'recent', 'positions');
+    assert.equal(snapshot.last.bookId, 'a');
+    assert.equal(snapshot.byBook.b.page, 5);
+});
+
+test('换书时分书存储写满，利用最近位置兜底且不挤掉其他书的唯一副本', () => {
+    const {options} = setup();
+    const {storage} = options();
+    const pending = new Map();
+    const save = (disk, bookId, page) => saveReadingPosition(disk, 'recent', 'positions', pending, {bookId, page, timestamp:page});
+    const full = {...storage, setItem(key, value) {
+        if (key === 'positions') throw Error('quota');
+        storage.setItem(key, value);
+    }};
+    assert.equal(save(storage, 'a', 60), true);
+    assert.equal(save(full, 'b', 70), false);
+    assert.equal(readProgress(storage, 'recent', 'positions').last.bookId, 'b');
+    assert.equal(save(full, 'c', 80), false);
+    assert.equal(readProgress(storage, 'recent', 'positions').last.bookId, 'b');
+    assert.equal(readProgress(storage, 'recent', 'positions', pending).last.bookId, 'c');
+    assert.equal(save(storage, 'c', 81), true);
+    assert.deepEqual(Object.keys(readProgress(storage, 'recent', 'positions').byBook), ['a','b','c']);
+});
+
+test('任一写入失败仍可找回新位置，恢复写入时保留其他书的进度和损坏原文', () => {
+    for (const failed of ['recent', 'positions', 'both']) {
+        const {options} = setup();
+        const {storage} = options();
+        const pending = new Map();
+        const save = (disk, bookId, page) => saveReadingPosition(disk, 'recent', 'positions', pending, {bookId, page, timestamp:page});
+        assert.equal(save(storage, 'a', 60), true);
+        const blocked = {...storage, setItem(key, value) {
+            if (key === failed || failed === 'both') throw Error('quota');
+            storage.setItem(key, value);
+        }};
+        assert.equal(save(blocked, 'a', 80), false);
+        assert.equal(readProgress(storage, 'recent', 'positions', pending).last.page, 80);
+        if (failed !== 'both') assert.equal(readProgress(storage, 'recent', 'positions').byBook.a.page, 80);
+        assert.equal(save(storage, 'b', 90), true);
+        const {byBook, last} = readProgress(storage, 'recent', 'positions');
+        assert.equal(byBook.a.page, 80);
+        assert.equal(last.bookId, 'b');
+        assert.equal(pending.size, 0);
+        storage.setItem('positions', '{broken');
+        assert.equal(save(storage, 'b', 95), false);
+        assert.equal(storage.getItem('positions'), '{broken');
+        assert.equal(readProgress(storage, 'recent', 'positions').last.page, 95);
+    }
+});
 
 test('划线从最新本机记录增删、恢复，保留另一页的操作并隔离账号', async () => {
     const {options} = setup();

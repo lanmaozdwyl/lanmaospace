@@ -1,5 +1,5 @@
 import {pendingFocus} from '../lib/core/focus-store.mjs';
-import {attachReviews} from './reviews.mjs?v=20261213f';
+import {attachReviews} from './reviews.mjs?v=20261217a';
 import {studyPlan} from '../lib/study-plan.mjs';
 import {readerAccountKey} from '../lib/reader-account.mjs';
 import {recommendSoundscape, STUDY_SCENARIO_META} from '../lib/ambient-recommend.mjs?v=20261213f';

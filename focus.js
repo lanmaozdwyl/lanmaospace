@@ -1,12 +1,12 @@
 import {getSupabase, getCachedSession} from './lib/supabase-client.js';
-import {MODES,freshFocus,readFocus,reconcileFocus,changeFocus} from './lib/focus.mjs?v=20261213e';
+import {MODES,freshFocus,readFocus,reconcileFocus,changeFocus} from './lib/focus.mjs?v=20261217a';
 import {phaseAt} from './lib/study-plan.mjs';
 import {isPaneActive, sameOriginTopWindow} from './lib/core/lifecycle.mjs';
 import {attachTopFocusHost, registerFocusHost} from './lib/core/focus-store.mjs';
 const $=id=>document.getElementById(id);
 const originalTitle=typeof document!=='undefined'?document.title:'';
 let state=freshFocus(Date.now()),key=null,ended=false,working=false,audio=null,timer=null,bgTimeout=null,lastSignal=null,remoteHost=null,unsubRemote=null,paneVisible=true;
-let unsaved=false, readable=false, lastRead;
+let unsaved=false, readable=false, lastRead, queuedPause=null;
 const hostSubscribers=new Set();
 function safeClearInterval(id){if(id&&typeof clearInterval==='function')clearInterval(id);}
 function safeClearTimeout(id){if(id&&typeof clearTimeout==='function')clearTimeout(id);}
@@ -286,9 +286,36 @@ function persist(){
 }
 async function mutate(action){
  if(remoteHost&&typeof remoteHost.mutate==='function')return remoteHost.mutate(action);
- if(!key||ended||working)return;working=true;
- const work=()=>{if(ended)return;const previous=load();const result=changeFocus(previous,action,Date.now());state=result.state;persist();if(action!=='tick' || result.completed)window.dispatchEvent(new CustomEvent('lanmao-plan-updated'));syncScheduler();emitHostState();paint(action?.type==='start-plan'||action==='read'||action==='toggle'||(action==='next'&&state.mode!==previous.mode));if(action==='sound'&&state.sound)previewChime();if(result.completed)sound(previous.mode);};
- try{if(navigator.locks)await navigator.locks.request(key,work);else work();}finally{working=false;}
+ if(!key||ended)return;
+ if(working){
+  if(action?.type==='pause')queuedPause=action;
+  return;
+ }
+ working=true;
+ const work=()=>{
+  if(ended)return;
+  const previous=load();
+  const result=changeFocus(previous,action,Date.now());
+  state=result.state;
+  const ignoredPause=action?.type==='pause'&&(!previous.isRunning||previous.endTime!==action.endTime);
+  if(!ignoredPause||result.completed){
+   persist();
+   if(action!=='tick'||result.completed)window.dispatchEvent(new CustomEvent('lanmao-plan-updated'));
+  }else publishNativeFocus();
+  syncScheduler();emitHostState();
+  paint(action?.type==='start-plan'||action==='read'||action==='toggle'||(action==='next'&&state.mode!==previous.mode));
+  if(action==='sound'&&state.sound)previewChime();
+  if(result.completed)sound(previous.mode);
+ };
+ try{if(navigator.locks)await navigator.locks.request(key,work);else work();}
+ finally{
+  working=false;
+  if(queuedPause){
+   const pause=queuedPause;
+   queuedPause=null;
+   await mutate(pause);
+  }
+ }
 }
 window.addEventListener('lanmao-start-study', async event=>{
  if(key!=='lanmao_focus_v3_'+event.detail.uid || ended)return;
@@ -355,7 +382,10 @@ function isInputActive(target){
  ));
 }
 
-window.addEventListener('lanmao-native-pause-focus',()=>{if(state.isRunning)mutate('toggle');});
+window.addEventListener('lanmao-native-pause-focus',event=>{
+ const endTime=event.detail?.endTime??state.endTime;
+ if(Number.isFinite(endTime)&&endTime>0)mutate({type:'pause',endTime});
+});
 window.addEventListener('storage',e=>{
  if(remoteHost||!key||ended||(e.key!==key&&e.key!==null))return;
  if(e.key===null){lastRead=undefined;unsaved=false;showStorageState();}

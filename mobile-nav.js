@@ -1,6 +1,6 @@
 import {initTheme} from './lib/theme.mjs?v=20261214a';
 import {installViewport} from './lib/viewport.mjs';
-import {warmRoute} from './lib/core/navigation-assets.mjs?v=20261214a';
+import {warmRoute} from './lib/core/navigation-assets.mjs?v=20261217a';
 installViewport();
 const nav=document.createElement('nav');nav.className='mobile-dock';nav.setAttribute('aria-label','手机主要功能');
 const items=[

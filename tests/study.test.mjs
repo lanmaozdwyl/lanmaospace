@@ -4,7 +4,8 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import {planStudy} from '../study/helper.mjs';
 import {dayAt} from '../lib/focus.mjs';
-import {readerAccountKey, READER_PROGRESS_KEY} from '../lib/reader-account.mjs';
+import {readerAccountKey, READER_PROGRESS_KEY, READER_BOOK_PROGRESS_KEY} from '../lib/reader-account.mjs';
+import {readProgress} from '../lib/reader-records.mjs';
 
 const source = readFileSync(new URL('../study/study.js', import.meta.url), 'utf8').replace(/^import .*;\s*$/gm, '')
     .replace(/^initStudyNotes\(\(\) => import\(.+$/m, 'initStudyNotes(async () => ({attachStudyHelper}));');
@@ -27,7 +28,7 @@ async function fixture(user, storage, at = now) {
         append(item) { this.children.push(item); },
     };
     await vm.runInNewContext(source, {
-        attachStudyHelper: () => () => {}, crypto: globalThis.crypto, dayAt, readerAccountKey, READER_PROGRESS_KEY, Date: {now: () => clock},
+        attachStudyHelper: () => () => {}, crypto: globalThis.crypto, dayAt, readerAccountKey, READER_PROGRESS_KEY, READER_BOOK_PROGRESS_KEY, readProgress, Date: {now: () => clock},
         document: {getElementById: node, createElement: () => ({})},
         window: {addEventListener(type, handler) { listeners[type] = handler; }}, navigator: {},
         localStorage: {getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value),
@@ -62,6 +63,10 @@ test('学习页只接续当前账号的阅读进度，切换账号和退出时�
     storage.set(key, JSON.stringify({bookId: 'another'}));
     owner.changeStorage(key);
     assert.equal(owner.node(link).href, '/reader.html?book=another');
+    const positions = readerAccountKey(READER_BOOK_PROGRESS_KEY, 'a');
+    storage.set(positions, JSON.stringify({latest: {page: 80, timestamp: 95}}));
+    owner.changeStorage(positions);
+    assert.equal(owner.node(link).href, '/reader.html?book=latest');
     owner.signOut();
     assert.equal(owner.node(link).href, '/reader.html');
 });

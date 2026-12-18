@@ -56,7 +56,7 @@ function createBridgeFixture({darkAttr = '', mediaDark = false, computedBg = '',
 
     const context = {
         window: windowObj,
-        document: {documentElement: rootEl, body: bodyEl},
+        document: {documentElement: rootEl, body: bodyEl}, URL,
         CustomEvent: FakeCustomEvent,
         MutationObserver: FakeMutationObserver,
         matchMedia: () => ({
@@ -72,6 +72,7 @@ function createBridgeFixture({darkAttr = '', mediaDark = false, computedBg = '',
         sent,
         dispatched,
         rootEl,
+        document: context.document,
         bridge,
         windowObj,
         triggerThemeMutation(nextTheme) {
@@ -151,8 +152,35 @@ test('native-bridge.js 响应 pause_all 指令派发双暂停事件并安全忽�
     assert.doesNotThrow(() => f.bridge.onmessage(null));
     assert.equal(f.dispatched.length, 0);
 
-    f.bridge.onmessage({data: JSON.stringify({type: 'pause_all'})});
+    let expected;
+    f.windowObj.addEventListener('lanmao-native-pause-focus', event => {expected = event.detail.endTime;});
+    f.bridge.onmessage({data: JSON.stringify({type: 'pause_all', endTime: 12345})});
     assert.deepEqual(f.dispatched, ['lanmao-native-pause-ambient', 'lanmao-native-pause-focus']);
+    assert.equal(expected, 12345);
+});
+
+test('已有学习标签重复进入复习时同步地址并重新唤起问题，不增加返回层级', () => {
+    const {document, windowObj: win} = createBridgeFixture();
+    win.location = new URL('https://lanmaospace-app.pages.dev/study/#focus');
+    const original = {section:'study'};
+    let writes = 0, opened = 0, scrolled = 0;
+    win.history = {state:original, replaceState(state, _, href) {
+        writes++;
+        assert.equal(state, original);
+        win.location.href = href;
+    }};
+    const session = {hidden:true, scrollIntoView() {scrolled++;}};
+    document.getElementById = id => id === 'review' ? {} : id === 'review-session' ? session : null;
+    win.addEventListener('lanmao-route-change', () => {
+        if (win.location.hash === '#review') {opened++;session.hidden = false;}
+    });
+    assert.equal(win.LanmaoNativeBridge.openSection('review'), true);
+    session.hidden = true;
+    assert.equal(win.LanmaoNativeBridge.openSection('review'), true);
+    assert.equal(writes, 1);
+    assert.equal(opened, 2);
+    assert.equal(scrolled, 2);
+    assert.equal(win.LanmaoNativeBridge.openSection('missing'), false);
 });
 
 test('sync-android-web.mjs 打包运行时与音频资源并排除服务端专属文件及重复 worker', () => {
@@ -212,7 +240,9 @@ test('Android 清单、原生类、构建脚本与 CI 工作流具备全部 v1.2
     assert.ok(mainActivity.includes('RECEIVER_NOT_EXPORTED'), 'Android 14 动态广播必须显式声明 RECEIVER_NOT_EXPORTED');
     assert.ok(mainActivity.includes('native-bridge.js'));
     assert.ok(mainActivity.includes('download.js'));
-    assert.ok(mainActivity.includes('btn-back-shelf'));
+    assert.ok(mainActivity.includes('__lanmaoHandleBack'));
+    assert.ok(mainActivity.includes('btn-back-to-shelf') && read('reader.html').includes('id="btn-back-to-shelf"'));
+    assert.ok(mainActivity.includes('LanmaoNativeBridge.openSection('));
     const onCreateBody = mainActivity.slice(mainActivity.indexOf('protected void onCreate('));
     assert.ok(onCreateBody.indexOf('setContentView(rootLayout)') !== -1);
     assert.ok(onCreateBody.indexOf('applySystemBars(') > onCreateBody.indexOf('setContentView(rootLayout)'), 'onCreate 必须先 setContentView(rootLayout) 再调用 applySystemBars，防止 Android 11-14 OEM 空指针闪退');

@@ -183,14 +183,12 @@ public class FocusAlarmReceiver extends BroadcastReceiver {
         if (intent == null) return;
         if (LanmaoForegroundService.ACTION_PAUSE_FROM_NOTIFICATION.equals(intent.getAction())) {
             try {
-                Intent pause = new Intent(LanmaoForegroundService.ACTION_INTERNAL_PAUSE_BROADCAST);
-                pause.setPackage(context.getPackageName());
-                context.sendBroadcast(pause);
-                cancel(context);
                 if (LanmaoForegroundService.isRunning()) {
-                    Intent stop = new Intent(context, LanmaoForegroundService.class);
-                    stop.setAction(LanmaoForegroundService.ACTION_STOP);
-                    context.startService(stop);
+                    Intent pause = new Intent(context, LanmaoForegroundService.class);
+                    pause.setAction(LanmaoForegroundService.ACTION_PAUSE_FROM_NOTIFICATION);
+                    String key = LanmaoForegroundService.EXTRA_FOCUS_END_TIME;
+                    pause.putExtra(key, intent.getLongExtra(key, -1L));
+                    context.startService(pause);
                 }
             } catch (Throwable ignored) {
             }

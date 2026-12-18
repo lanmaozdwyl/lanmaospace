@@ -1,4 +1,4 @@
-import {hasFocusProgress} from '../lib/focus.mjs?v=20261213e';
+import {hasFocusProgress} from '../lib/focus.mjs?v=20261217a';
 import {pendingFocus} from '../lib/core/focus-store.mjs';
 import {attachCardManager} from './card-manager.mjs?v=20261203a';
 import {cardPrefix,dueCards,dueAfter,listCards,openCardEditor,practiceFor,recordPractice} from '../lib/review-cards.mjs?v=20261203a';
@@ -161,8 +161,10 @@ export function attachReviews(uid, getContext) {
     function schedule(){const next=new Date();next.setHours(24,0,0,0);midnight=setTimeout(()=>{refresh();schedule();},next-Date.now()+50);}
     const onHash = event => {
         if (event.detail?.key && event.detail.key !== 'study') return;
-        if (location.hash === '#review') show(due()[0]);
-        else guide.hidden = true;
+        if (location.hash !== '#review') { guide.hidden = true; return; }
+        // 返回正在练习的题目时保留输入、已展开的答案和追问。
+        if (current) refresh();
+        else show(due()[0]);
     };
     const handlers=[['storage',onStorage],['focus',refresh],['pageshow',refresh],['hashchange',onHash],['lanmao-route-change',onHash],['lanmao-plan-updated',refresh],['lanmao-cards-changed',refresh]];
     for(const [name,fn] of handlers)window.addEventListener(name,fn);

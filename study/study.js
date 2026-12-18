@@ -1,6 +1,7 @@
 import {getCachedSession, getSupabase} from '../lib/supabase-client.js';
 import {dayAt} from '../lib/focus.mjs';
-import {readerAccountKey, READER_PROGRESS_KEY} from '../lib/reader-account.mjs';
+import {readerAccountKey, READER_PROGRESS_KEY, READER_BOOK_PROGRESS_KEY} from '../lib/reader-account.mjs?v=20261217a';
+import {readProgress} from '../lib/reader-records.mjs?v=20261217a';
 
 const form = document.getElementById('study-form');
 const fields = document.getElementById('study-fields');
@@ -36,6 +37,7 @@ async function initStudyNotes(loadHelper) {
     let conflictingNames = [];
     const prefix = `lanmao_study_notes_v1_${userId}_`;
     const readerProgress = readerAccountKey(READER_PROGRESS_KEY, userId);
+    const bookProgress = readerAccountKey(READER_BOOK_PROGRESS_KEY, userId);
     const draftPrefix = 'lanmao_study_draft_v1_' + userId + ':';
     const draftBox = document.getElementById('study-draft');
     let activeDraft = draftPrefix + crypto.randomUUID();
@@ -89,7 +91,7 @@ async function initStudyNotes(loadHelper) {
     function updateReadingLink() {
         let bookId;
         try {
-            bookId = JSON.parse(localStorage.getItem(readerProgress))?.bookId;
+            bookId = readProgress(localStorage, readerProgress, bookProgress).last?.bookId;
         } catch (_) {}
         const canResume = !fields.disabled && typeof bookId === 'string' && bookId.length > 0;
         continueReading.href = canResume ? '/reader.html?book=' + encodeURIComponent(bookId) : '/reader.html';
@@ -272,7 +274,7 @@ async function initStudyNotes(loadHelper) {
         if (!syncStudyDay()) load();
     });
     window.addEventListener('storage', event => {
-        if (event.key === readerProgress || event.key === null) updateReadingLink();
+        if (event.key === readerProgress || event.key === bookProgress || event.key === null) updateReadingLink();
         if (dirty || busy || fields.disabled) return;
         if (event.key === null || event.key?.startsWith(prefix)) load();
     });
@@ -306,4 +308,4 @@ async function initStudyNotes(loadHelper) {
     }
 }
 
-initStudyNotes(() => import('./helper.mjs?v=20261213j'));
+initStudyNotes(() => import('./helper.mjs?v=20261217a'));

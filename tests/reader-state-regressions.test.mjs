@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 import {readerAccountKey, readerAccountStorage} from '../lib/reader-account.mjs';
 import * as learningBackup from '../lib/study-backup.mjs';
+import * as readerBackup from '../lib/reader-backup.mjs';
 import * as readerRecords from '../lib/reader-records.mjs';
 import * as bookSoundscape from '../lib/book-soundscape.mjs';
 const source=readFileSync(new URL('../reader.js',import.meta.url),'utf8');
@@ -86,7 +87,7 @@ function backupFixture(database = null) {
         STORAGE_KEY_BOOKMARKS: 'bookmarks',
         STORAGE_KEY_BOOK_SOUNDS: bookSoundscape.BOOK_SOUNDSCAPE_KEY,
         readerSessionActive:true, readerUserId:"fixture",
-        loadLearningBackup:async()=>learningBackup,
+        loadLearningBackup:async()=>learningBackup, loadReaderBackup:async()=>readerBackup,
         loadBookSoundscape:async()=>bookSoundscape,
         dbInstance: database, window: {confirm:()=>true,localStorage:localStorageObj}, console: {warn() {}}, atob,
         FileReader: class {
@@ -316,6 +317,10 @@ test('恢复旧书架备份保留较新或无日期的本机进度，新位置�
     assert.equal(c.state.bookmarks.same[1].excerpt, '本机');
     storage.delete('recent');
     await restore({lastProgress: {bookId: 'old-only', chapterIndex: 7, timestamp: 35}});
+    assert.equal(JSON.parse(storage.get('recent')).bookId, 'same', '缺失快捷入口时仍以分书记录中较新的位置为准');
+    storage.delete('recent');
+    storage.delete('positions');
+    await restore({lastProgress: {bookId: 'old-only', chapterIndex: 7, timestamp: 35}});
     assert.equal(JSON.parse(storage.get('recent')).bookId, 'old-only');
 });
 
@@ -391,6 +396,8 @@ test('备份合并不同存储位置的书籍，恢复后仍有完整 PDF 正文
     assert.deepEqual(backup.customBooks.map(book => book.id), ['txt', 'pdf']);
     assert.equal(backup.customBooks[1].pdfDataBase64, btoa('%PDF-1.4'));
     assert.match(notices.at(-1), /1 本 PDF 缺少正文/);
+    assert.match(notices.at(-1), /已发起下载/);
+    assert.doesNotMatch(notices.at(-1), /已导出|已保存/);
 
     const target = backupFixture({transaction() {
         const tx = {objectStore: () => ({put() { queueMicrotask(() => tx.oncomplete()); return {}; }})};
@@ -399,6 +406,55 @@ test('备份合并不同存储位置的书籍，恢复后仍有完整 PDF 正文
     await target.restore({customBooks: backup.customBooks});
     assert.equal(target.c.state.books.txt.chapters[0].content[0], '可恢复正文');
     assert.deepEqual([...new Uint8Array(target.c.state.books.pdf.pdfData)], [...new Uint8Array(pdfData)]);
+});
+
+test('安卓备份等候保存回执，取消与失败都不能报成功，重复点击不启动第二次保存', async () => {
+    const {c, notices} = backupFixture();
+    c.BUILTIN_BOOKS = {};
+    let finish, saves = 0;
+    c.window.LanmaoExport = {maxBytes: 64 * 1024 * 1024, saveBlob() {
+        saves++;
+        return new Promise(resolve => { finish = resolve; });
+    }};
+    vm.runInContext(source.slice(source.indexOf('    async function exportBookshelfBackup('), source.indexOf('    function showPdfImportResult(')), c);
+    const saving = c.exportBookshelfBackup();
+    await new Promise(resolve => setImmediate(resolve));
+    await c.exportBookshelfBackup();
+    assert.equal(saves, 1);
+    assert.doesNotMatch(notices.join(' '), /备份已保存|备份已导出/);
+    finish('cancel');
+    await saving;
+    assert.match(notices.at(-1), /已取消保存/);
+    c.window.LanmaoExport.saveBlob = async () => 'error';
+    await c.exportBookshelfBackup();
+    assert.match(notices.at(-1), /保存失败/);
+    c.window.LanmaoExport.saveBlob = async () => 'done';
+    await c.exportBookshelfBackup();
+    assert.match(notices.at(-1), /备份已保存/);
+});
+
+test('安卓超限书目须确认才能排除，分卷中途取消时提示已保存卷数', async () => {
+    const {c, notices} = backupFixture();
+    c.BUILTIN_BOOKS = {};
+    const saved = [];
+    c.window.LanmaoExport = {maxBytes: 2048, async saveBlob(file, name) {
+        saved.push({file, name});
+        return saved.length === 1 ? 'done' : 'cancel';
+    }};
+    for (const id of ['a', 'b', 'huge']) c.state.books[id] = {
+        id, title:id, chapters:[{title:'第 1 章', content:['文'.repeat(id === 'huge' ? 1024 : 400)]}],
+    };
+    let confirmation;
+    c.window.confirm = text => { confirmation = text; return false; };
+    vm.runInContext(source.slice(source.indexOf('    async function exportBookshelfBackup('), source.indexOf('    function showPdfImportResult(')), c);
+    await c.exportBookshelfBackup();
+    assert.match(confirmation, /《huge》/);
+    assert.equal(saved.length, 0);
+    c.window.confirm = () => true;
+    await c.exportBookshelfBackup();
+    assert.match(saved[0].name, /partial-part-1-of-2\.json$/);
+    assert.equal(JSON.parse(await saved[0].file.text()).omittedBooks[0].id, 'huge');
+    assert.match(notices.at(-1), /已保存前 1 卷.*尚不完整/);
 });
 
 test('旧书架单独备份并保留原件，当前书架数据不会混入，另一账号不能重复认领', async () => {

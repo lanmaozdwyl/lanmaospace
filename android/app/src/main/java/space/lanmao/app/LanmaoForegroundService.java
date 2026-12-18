@@ -8,6 +8,7 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -152,10 +153,18 @@ public class LanmaoForegroundService extends Service {
 
             if (ACTION_STOP.equals(action) || ACTION_PAUSE_FROM_NOTIFICATION.equals(action)) {
                 if (ACTION_PAUSE_FROM_NOTIFICATION.equals(action)) {
+                    long expected = intent.getLongExtra(EXTRA_FOCUS_END_TIME, -1L);
+                    if (expected != (focusRunning ? focusEndTime : 0L)
+                            || (expected > 0 && expected <= System.currentTimeMillis())) {
+                        // 旧通知不能取消下一轮的闹钟或结束前台服务。
+                        if (!focusRunning && !ambientPlaying) stopSelf(startId);
+                        return START_NOT_STICKY;
+                    }
                     Intent pause = new Intent(ACTION_INTERNAL_PAUSE_BROADCAST);
                     pause.setPackage(getPackageName());
+                    pause.putExtra(EXTRA_FOCUS_END_TIME, expected);
                     sendBroadcast(pause);
-                    FocusAlarmReceiver.cancel(this);
+                    if (expected > 0) FocusAlarmReceiver.cancel(this);
                 }
                 ambientPlaying = false;
                 focusRunning = false;
@@ -296,6 +305,10 @@ public class LanmaoForegroundService extends Service {
 
         Intent pauseIntent = new Intent(this, FocusAlarmReceiver.class);
         pauseIntent.setAction(ACTION_PAUSE_FROM_NOTIFICATION);
+        long expected = focusRunning ? focusEndTime : 0L;
+        // PendingIntent 的匹配不包括 extras。区分各轮，避免旧按钮指向刚更新的截止时间。
+        pauseIntent.setData(Uri.parse("lanmao://pause/" + expected));
+        pauseIntent.putExtra(EXTRA_FOCUS_END_TIME, expected);
         PendingIntent pausePi = PendingIntent.getBroadcast(this, 1, pauseIntent, piFlags);
         Notification.Action pauseAction = new Notification.Action.Builder(0, "暂停", pausePi).build();
         builder.addAction(pauseAction);

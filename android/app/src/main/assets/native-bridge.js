@@ -70,11 +70,11 @@
    }
   }catch{}
  }
- function pauseFromNotification(){
+ function pauseFromNotification(endTime){
   try{
    if(typeof CustomEvent==='function'){
     window.dispatchEvent(new CustomEvent('lanmao-native-pause-ambient'));
-    window.dispatchEvent(new CustomEvent('lanmao-native-pause-focus'));
+    window.dispatchEvent(new CustomEvent('lanmao-native-pause-focus',{detail:{endTime}}));
    }
   }catch{}
  }
@@ -129,13 +129,25 @@
  function scrollToTarget(id){
   try{
    if(!id)return false;
-   const el=document.getElementById?.(id);
+   const session=id==='review'&&document.getElementById?.('review-session');
+   const el=session&&!session.hidden?session:document.getElementById?.(id);
    if(el){
     el.scrollIntoView?.({behavior:'smooth',block:'start'});
     return true;
    }
   }catch{}
   return false;
+ }
+ // 复用已打开的标签时没有页面加载事件。同步地址后通知页面，即使再次进入同一小节。
+ function openSection(id){
+  try{
+   if(!id||!document.getElementById(id))return false;
+   const url=new URL(window.location.href);
+   url.hash=id;
+   if(url.href!==window.location.href)window.history.replaceState(window.history.state,'',url.href);
+   window.dispatchEvent(new CustomEvent('lanmao-route-change',{detail:{hash:url.hash}}));
+   return scrollToTarget(id);
+  }catch{return false;}
  }
  function openSpotlight(){
   try{
@@ -150,7 +162,7 @@
  bridge.onmessage=function(e){
   let m;
   try{m=JSON.parse(e?.data);}catch{return;}
-  if(m&&m.type==='pause_all')pauseFromNotification();
+  if(m&&m.type==='pause_all')pauseFromNotification(m.endTime);
   else if(m&&m.type==='pause_ambient')pauseAmbientFromNotification();
  };
  window.addEventListener('lanmao-native-focus',e=>pushFocus(e?.detail));
@@ -186,6 +198,7 @@
   pauseAmbientFromNotification,
   applySiteTheme,
   triggerSignOut,
+  openSection,
   scrollToTarget,
   openSpotlight
  };

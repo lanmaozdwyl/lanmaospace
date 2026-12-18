@@ -242,6 +242,28 @@ test('app-shell 路由识别与安全拦截边界准确，原生 App 壳下自�
     assert.equal(initAppShell({window: androidDom.win, document: androidDom.doc}), null);
 });
 
+test('安卓不创建网页外壳，系统返回先通过遮罩恢复触控和焦点，再回书架', () => {
+    const win = {navigator:{userAgent:'LanmaoAndroidApp/1.3'}};
+    const drawer = {hidden:false}, view = {hidden:false};
+    let blocked = true, restored = false;
+    const nodes = {
+        'reader-stage':{classList:{remove() {blocked = false;}}},
+        'reader-backdrop':{click() {drawer.hidden = true; blocked = false; restored = true;}},
+        'view-reader':view,
+        'btn-back-to-shelf':{click() {view.hidden = true;}},
+    };
+    const doc = {getElementById: id => nodes[id],
+        querySelector: selector => selector === '.reader-drawer:not([hidden])' && !drawer.hidden ? drawer : null};
+    assert.equal(initAppShell({window:win, document:doc}), null);
+    assert.equal(win.__lanmaoHandleBack(), true);
+    assert.equal(blocked, false);
+    assert.equal(restored, true);
+    assert.equal(view.hidden, false);
+    assert.equal(win.__lanmaoHandleBack(), true);
+    assert.equal(view.hidden, true);
+    assert.equal(win.__lanmaoHandleBack(), false);
+});
+
 function prewarmHome() {
     const dom = makeFakeDOM();
     let warm;

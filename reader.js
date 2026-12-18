@@ -216,33 +216,18 @@
         }
     }
 
-    function loadSavedProgress() {
-        try {
-            const raw = readerStorage.getItem(STORAGE_KEY_PROGRESS);
-            if (!raw) return null;
-            return JSON.parse(raw);
-        } catch (_) {
-            return null;
-        }
+    const pendingProgress = new Map();
+    let progressWarning = false;
+    function readProgress() {
+        return readerRecords.readProgress(readerStorage, STORAGE_KEY_PROGRESS, STORAGE_KEY_BOOK_PROGRESS, pendingProgress);
     }
 
-    function loadBookProgress(bookId) {
-        if (!bookId) return null;
-        try {
-            const raw = readerStorage.getItem(STORAGE_KEY_BOOK_PROGRESS);
-            if (raw) {
-                const map = JSON.parse(raw);
-                if (map && map[bookId]) {
-                    return map[bookId];
-                }
-            }
-        } catch (_) {}
-        // Fallback to single last progress if matching
-        const last = loadSavedProgress();
-        if (last && last.bookId === bookId) {
-            return last;
-        }
-        return null;
+    function loadSavedProgress() {
+        return readProgress().last;
+    }
+
+    function loadBookProgress(bookId, positions = readProgress().byBook) {
+        return positions[bookId] || null;
     }
 
     function getChapterScrollAnchor(viewport) {
@@ -260,6 +245,7 @@
 
     function saveProgress() {
         if (!readerSessionActive || state.activeView !== 'reader' || state.chapterLayout || state.pdfRenderPending) return;
+        let saved = false;
         try {
             const viewport = document.getElementById('reader-viewport');
             let scrollY = 0;
@@ -282,24 +268,10 @@
                 hasRead: true,
                 timestamp: Date.now()
             };
-            readerStorage.setItem(STORAGE_KEY_PROGRESS, JSON.stringify(data));
-
-            if (state.currentBookId) {
-                const map = readerRecords.readMap(readerStorage, STORAGE_KEY_BOOK_PROGRESS);
-                map[state.currentBookId] = {
-                    chapterIndex: state.currentChapterIndex,
-                    page: state.currentPage,
-                    totalPages: state.totalPages,
-                    scrollY: scrollY,
-                    scrollRatio: scrollRatio,
-                    scrollAnchorVersion: scrollAnchorVersion,
-                    mode: data.mode,
-                    hasRead: true,
-                    timestamp: Date.now()
-                };
-                readerStorage.setItem(STORAGE_KEY_BOOK_PROGRESS, JSON.stringify(map));
-            }
+            saved = readerRecords.saveReadingPosition(readerStorage, STORAGE_KEY_PROGRESS, STORAGE_KEY_BOOK_PROGRESS, pendingProgress, data);
         } catch (_) {}
+        if (!saved && !progressWarning) showToast('阅读进度未能完整保存，请检查本机存储，离开前先导出备份。', 6000);
+        progressWarning = !saved;
     }
 
     // ===== 4. 本地书籍离线持久化 (IndexedDB + LocalStorage 镜像兜底) =====
@@ -530,6 +502,7 @@
         delete state.books[bookId];
 
         // 3. 从进度记录中移除
+        pendingProgress.delete(bookId);
         try {
             const rawProg = readerStorage.getItem(STORAGE_KEY_BOOK_PROGRESS);
             if (rawProg) {
@@ -539,10 +512,11 @@
             }
         } catch (_) {}
 
-        const saved = loadSavedProgress();
-        if (saved && saved.bookId === bookId) {
-            readerStorage.removeItem(STORAGE_KEY_PROGRESS);
-        }
+        try {
+            if (readerRecords.readMap(readerStorage, STORAGE_KEY_PROGRESS).bookId === bookId) {
+                readerStorage.removeItem(STORAGE_KEY_PROGRESS);
+            }
+        } catch {}
         if (typeof STORAGE_KEY_BOOK_SOUNDS === 'string') {
             try {
                 const rawBookSounds = readerStorage.getItem(STORAGE_KEY_BOOK_SOUNDS);
@@ -2202,7 +2176,7 @@
         let pct = 0;
         if (isRead) {
             const isScroll = saved && (saved.mode === 'scroll' || (saved.totalPages === 1 && typeof saved.scrollRatio === 'number' && saved.scrollRatio > 0));
-            pct = calculateReadingProgress(book, chapterIndex, page, (saved && saved.totalPages) || 1, (saved && saved.scrollRatio), isScroll);
+            pct = calculateReadingProgress(book, chapterIndex, page, saved.totalPages, saved.scrollRatio, isScroll);
         }
         if (heroStatus) heroStatus.textContent = isRead ? '最近在读' : '推荐试读';
         if (heroBar) heroBar.style.width = pct + '%';
@@ -2217,7 +2191,8 @@
 
         if (continueBtn) {
             continueBtn.onclick = () => {
-                switchView('reader', bookId, chapterIndex, page);
+                const latest = loadBookProgress(bookId);
+                switchView('reader', bookId, latest?.chapterIndex ?? chapterIndex, latest?.page ?? page);
             };
         }
     }
@@ -2250,8 +2225,9 @@
 
         // 统一提取每本书的最新进度、百分比与时间戳
         const bookMetaMap = {};
+        const positions = readProgress().byBook;
         bookList.forEach(b => {
-            const prog = loadBookProgress(b.id);
+            const prog = loadBookProgress(b.id, positions);
             const isScroll = prog && (prog.mode === 'scroll' || (prog.totalPages === 1 && typeof prog.scrollRatio === 'number' && prog.scrollRatio > 0));
             const pct = hasStartedReading(prog) ? calculateReadingProgress(b, prog.chapterIndex, prog.page, prog.totalPages, prog.scrollRatio, isScroll) : 0;
             const ts = prog && prog.timestamp ? prog.timestamp : (b.addedAt || 0);
@@ -3967,6 +3943,7 @@
     }
 
     const loadLearningBackup = () => import('./lib/study-backup.mjs?v=20261213e');
+    const loadReaderBackup = () => import('./lib/reader-backup.mjs');
     const loadBookSoundscape = () => import('./lib/book-soundscape.mjs?v=20261213h');
     // ===== 9.6 在线开源书库搜索与一键导入 =====
     function initOnlineBookSearch() {
@@ -4571,14 +4548,30 @@
 
     // ===== 9.6 书架数据主权：备份导出与恢复 =====
     async function exportBookshelfBackup(legacy = null) {
+        if (state.exportingBackup) {
+            showToast('正在导出备份，请等待本次保存结束。');
+            return;
+        }
+        state.exportingBackup = true;
+        try { await writeBookshelfBackup(legacy); }
+        finally { state.exportingBackup = false; }
+    }
+
+    async function writeBookshelfBackup(legacy) {
         showToast('⏳ 正在整理书架全量图书与进度备份…', 1500);
         if (!legacy) await customBooksReady;
+        const {encodeBackupBook, planBackupFiles} = await loadReaderBackup();
+        const bridge = window.LanmaoExport;
+        const android = Boolean(bridge || window.LanmaoFiles || /LanmaoAndroidApp\//.test(window.navigator?.userAgent || ''));
+        if (android && !bridge?.saveBlob) {
+            showBackupReport('尚未保存备份', ['导出组件尚未就绪，请重新打开书架或更新应用后重试。原数据仍在本机。'], true);
+            return;
+        }
+        const maxBytes = android ? bridge.maxBytes : Infinity;
 
         let customBooks = legacy ? legacy.books : [];
-        // 1. 优先从 IndexedDB v2 导出完整书籍正文与 PDF；无 v2 实例时回退旧 custom_books
-        if (!legacy && typeof bookDb !== 'undefined' && bookDb) {
-            customBooks = await bookDb.exportAllBooks();
-        } else if (!legacy && dbInstance) {
+        const db = !legacy && typeof bookDb !== 'undefined' && bookDb;
+        if (!legacy && !db && dbInstance) {
             customBooks = await new Promise((resolve, reject) => {
                 const tx = dbInstance.transaction('custom_books', 'readonly');
                 const req = tx.objectStore('custom_books').getAll();
@@ -4620,36 +4613,34 @@
             if (existing && hasFullBody(existing) && !hasFullBody(book)) continue;
             booksById.set(book.id, book);
         }
-        const missingPdfCount = [...booksById.values()].filter(book => book.format === 'pdf' && !book.pdfData?.byteLength).length;
-        customBooks = [...booksById.values()].filter(book => book.format !== 'pdf' || book.pdfData?.byteLength);
-
-        // 4. 对自定义书籍列表进行安全克隆与序列化增强，支持 PDF 二进制 ArrayBuffer 跨机导出
-        const safeCustomBooks = (customBooks || []).map(book => {
-            if (!book) return null;
-            if (book.format !== 'pdf' && !hasFullBody(book)) throw new Error('书架包含未完整读取的章节，请重试。');
-            const clone = Object.fromEntries(Object.entries(book).filter(([key]) => !key.startsWith('_')));
-            if (clone.pdfData && typeof clone.pdfData === 'object' && clone.pdfData.byteLength) {
-                try {
-                    let binary = '';
-                    const bytes = new Uint8Array(clone.pdfData);
-                    const len = bytes.byteLength;
-                    const CHUNK = 0x8000;
-                    for (let i = 0; i < len; i += CHUNK) {
-                        binary += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + CHUNK, len)));
-                    }
-                    clone.pdfDataBase64 = btoa(binary);
-                    delete clone.pdfData;
-                } catch (e) {
-                    console.warn('PDF ArrayBuffer export to Base64 failed:', e);
-                    throw new Error('PDF 正文备份失败，请重试。');
-                }
+        const entries = [];
+        let missingPdfCount = 0;
+        function encode(book) {
+            if (!hasFullBody(book)) {
+                if (book.format === 'pdf') { missingPdfCount++; return; }
+                throw new Error('书架包含未完整读取的章节，请重试。');
             }
-            return clone;
-        }).filter(Boolean);
+            entries.push({id: book.id, title: book.title, body: encodeBackupBook(book, maxBytes)});
+        }
+        if (db) {
+            const books = db.booksForExport ? db.booksForExport() : await db.exportAllBooks();
+            for await (const book of books) {
+                if (!readerSessionActive) throw Error('Reader session ended');
+                if (!book?.id || Object.hasOwn(BUILTIN_BOOKS, book.id)) continue;
+                booksById.delete(book.id);
+                encode(book);
+            }
+        }
+        for (const book of booksById.values()) encode(book);
 
         const bookProgress = readForExport(STORAGE_KEY_BOOK_PROGRESS, 'bookProgress', {});
         const settings = readForExport(STORAGE_KEY_SETTINGS, 'settings', legacy ? {} : state.settings);
-        const lastProgress = readForExport(STORAGE_KEY_PROGRESS, 'lastProgress', null);
+        let lastProgress = readForExport(STORAGE_KEY_PROGRESS, 'lastProgress', null);
+        if (!legacy) {
+            const latest = readerRecords.resolveProgress(bookProgress, lastProgress, pendingProgress);
+            for (const [id, position] of Object.entries(latest.byBook)) bookProgress[id] = position;
+            lastProgress = latest.last;
+        }
         const readMarks = (key, type, highlights) => readForExport(key, type, {},
             raw => readerRecords.parseAnnotations(raw, highlights, () => readerRecovery.push({type, raw})));
         const bookmarks = readMarks(STORAGE_KEY_BOOKMARKS, 'bookmarks', false);
@@ -4665,7 +4656,6 @@
             app: 'lanmao-reader-backup',
             version: 2,
             exportedAt: new Date().toISOString(),
-            customBooks: safeCustomBooks,
             bookProgress: bookProgress,
             bookmarks,
             highlights,
@@ -4690,27 +4680,65 @@
                 }
             }
         }
-        const jsonStr = JSON.stringify(payload, null, 2);
         if (!readerSessionActive) throw Error('Reader session ended');
-        const blob = new Blob([jsonStr], { type: 'application/json' });
+        const {files, omitted} = planBackupFiles(payload, entries, maxBytes);
+        if (!files.length) {
+            showBackupReport('备份超出单个文件上限', ['仅学习记录就超过了 64 MiB，未写入文件。请保留本机数据。'], true);
+            return;
+        }
+        const partial = omitted.length > 0;
+        const warnings = [];
+        if (partial) warnings.push(`以下 ${omitted.length} 本书单独导出也超过 64 MiB，备份不含其正文，请另存原文件。\n` +
+            omitted.map(book => '《' + book.title + '》').join('、'));
+        if (partial || files.length > 1) {
+            const size = (files.reduce((sum, file) => sum + file.size, 0) / 1048576).toFixed(1);
+            const plan = files.length > 1
+                ? `本次备份约 ${size} MiB，将分成 ${files.length} 卷。请逐卷选择保存位置。第 1 卷含全部学习记录，恢复时请逐卷导入。`
+                : `其余书籍和学习记录约 ${size} MiB。`;
+            if (!window.confirm([...warnings, plan, '继续保存吗？'].join('\n'))) {
+                showToast('已取消导出，未写入文件。');
+                return;
+            }
+        }
         if (legacy) {
             const owner = storage.getItem(LEGACY_OWNER_KEY);
             if (owner && owner !== readerUserId) throw Error('Legacy backup unavailable');
             storage.setItem(LEGACY_OWNER_KEY, readerUserId);
         }
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
         const dateStr = new Date().toISOString().slice(0, 10);
-        a.href = url;
-        a.download = `lanmao-${legacy ? 'legacy-' : ''}bookshelf-backup-${dateStr}.json`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-        const summary = legacy
-            ? `旧书架备份已开始下载（${safeCustomBooks.length} 本自定义书籍）。下载后用「恢复书架备份」导入当前账号。`
-            : `书架备份已导出（${safeCustomBooks.length} 本自定义书籍）。`;
-        const warnings = [];
+        const name = `lanmao-${legacy ? 'legacy-' : ''}bookshelf-backup-${dateStr}${partial ? '-partial' : ''}`;
+        if (android) {
+            for (const [i, file] of files.entries()) {
+                if (!readerSessionActive) return;
+                const part = files.length > 1 ? `-part-${i+1}-of-${files.length}` : '';
+                showToast(`正在保存备份（${i+1}/${files.length}），请在系统中选择保存位置。`, 6000);
+                const result = await bridge.saveBlob(file, name + part + '.json');
+                if (!readerSessionActive) return;
+                if (result !== 'done') {
+                    const reason = {cancel:'已取消保存', busy:'另一个文件正在保存', timeout:'保存响应超时', 'too-large':'文件超过 64 MiB'}[result] || '保存失败';
+                    const saved = i ? `已保存前 ${i} 卷，共 ${files.length} 卷。备份尚不完整，请重新导出。` :
+                        result === 'cancel' ? '未写入备份。' : '未确认文件保存完成，请检查保存位置并重试。';
+                    showBackupReport('备份未完成', [reason + '。' + saved], i > 0 || result !== 'cancel');
+                    return;
+                }
+            }
+        } else {
+            const url = URL.createObjectURL(files[0]);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = name + '.json';
+            document.body.appendChild(a);
+            try { a.click(); }
+            finally {
+                document.body.removeChild(a);
+                setTimeout(() => URL.revokeObjectURL(url), 30000);
+            }
+        }
+        const count = entries.length - omitted.length;
+        const summary = (legacy ? '旧书架' : '书架') + (partial || missingPdfCount ? '部分' : '') + (android ? '备份已保存' : '备份已发起下载') +
+            `（${count} 本自定义书籍）。` + (android ? '' : '请在浏览器下载列表中确认保存完成。') +
+            (legacy ? '保存后用「恢复书架备份」导入当前账号。' : '');
+        if (files.length > 1) warnings.push(`共 ${files.length} 卷，恢复时请逐卷导入。学习记录在第 1 卷。`);
         if (missingPdfCount) warnings.push(`另有 ${missingPdfCount} 本 PDF 缺少正文，请保留或重新导入原文件。`);
         if (payload.learningRecovery?.length) warnings.push(`${payload.learningRecovery.length} 项异常学习记录已按原文单独保留，不会自动恢复。`);
         if (readerRecovery.length) warnings.push(readerRecovery.length + ' 项异常书架记录已单独保留，不会自动恢复。');
@@ -4839,15 +4867,15 @@
         const positions = readerRecords.readMap(readerStorage, STORAGE_KEY_BOOK_PROGRESS);
         const merged = Object.assign(Object.create(null), positions);
         const recent = readerRecords.readMap(readerStorage, STORAGE_KEY_PROGRESS);
-        const last = recent.bookId ? recent : null;
+        const local = readerRecords.resolveProgress(positions, recent, pendingProgress);
+        Object.assign(merged, local.byBook);
+        const last = local.last;
         let invalid = 0;
-        if (recent?.bookId && prefersBackupProgress(merged[recent.bookId], recent)) {
-            merged[recent.bookId] = recent;
-        }
         const incoming = isBackupRecord(data.bookProgress) ? data.bookProgress : {};
         if (data.bookProgress != null && !isBackupRecord(data.bookProgress)) invalid++;
         for (const [id, position] of Object.entries(incoming)) {
-            if (!id || Object.hasOwn(Object.prototype, id) || !readerRecords.validPosition(position)) {
+            if (!id || Object.hasOwn(Object.prototype, id) || !readerRecords.validPosition(position) ||
+                (position.bookId != null && position.bookId !== id)) {
                 invalid++;
                 continue;
             }
@@ -4860,12 +4888,12 @@
         if (backupRecentValid) {
             const id = backupRecent.bookId;
             if (prefersBackupProgress(merged[id], backupRecent)) merged[id] = backupRecent;
-            const restoredRecent = { ...merged[id], bookId: id };
-            if (prefersBackupProgress(last, backupRecent)) {
-                readerStorage.setItem(STORAGE_KEY_PROGRESS, JSON.stringify(restoredRecent));
-            }
         }
         readerStorage.setItem(STORAGE_KEY_BOOK_PROGRESS, JSON.stringify(merged));
+        pendingProgress.clear();
+        const selected = backupRecentValid && prefersBackupProgress(last, backupRecent) ? backupRecent : last;
+        const latest = readerRecords.resolveProgress(merged, selected).last;
+        if (latest) readerStorage.setItem(STORAGE_KEY_PROGRESS, JSON.stringify(latest));
         return invalid;
     }
 
@@ -4922,7 +4950,12 @@
                     recoveryCount ? `${recoveryCount} 项异常学习记录` : '',
                     readerRecoveryCount ? `${readerRecoveryCount} 项异常书架记录` : '',
                 ].filter(Boolean).join('和') + (recoveryCount || readerRecoveryCount ? '仅保留在备份文件中，请保留原文件。' : '');
-                const preview = '备份内有 '+data.customBooks.length+' 本自定义书、'+count(data.highlights)+' 条划线、'+count(data.bookmarks)+' 个书签、'+cards+' 张复习卡及 '+(learning.length-cards)+' 项学习记录。'+recoveryNote+'重复卡片和同日复盘保留本机版本。阅读进度取较新记录，导入有效排版，翻页音和音量键沿用本机设置。恢复到当前账号？';
+                const {index, count: parts} = data.part || {};
+                const partNote = Number.isSafeInteger(index) && Number.isSafeInteger(parts) && parts > 1 && index > 0 && index <= parts
+                    ? `这是第 ${index}/${parts} 卷。学习记录在第 1 卷，请逐卷导入。` : '';
+                const omittedNote = Array.isArray(data.omittedBooks) && data.omittedBooks.length
+                    ? `有 ${data.omittedBooks.length} 本书超出导出上限，备份不含其正文。请保留原文件。` : '';
+                const preview = partNote + omittedNote + '备份内有 '+data.customBooks.length+' 本自定义书、'+count(data.highlights)+' 条划线、'+count(data.bookmarks)+' 个书签、'+cards+' 张复习卡及 '+(learning.length-cards)+' 项学习记录。'+recoveryNote+'重复卡片和同日复盘保留本机版本。阅读进度取较新记录，导入有效排版，翻页音和音量键沿用本机设置。恢复到当前账号？';
                 if (!window.confirm(preview)) return;
                 const backupModule = learning.length ? await loadLearningBackup() : null;
                 if (!readerSessionActive) return;
@@ -5034,6 +5067,8 @@
                 renderBookshelfGrid();
                 updateBookshelfHero();
                 const summary = [`已保存 ${restoredCount} 本书。`];
+                if (partNote) summary.push(partNote);
+                if (omittedNote) summary.push(omittedNote);
                 if (existingCount) summary.push('保留本机已有的 ' + existingCount + ' 本书。');
                 if (recoveryNote) summary.push(recoveryNote);
                 if(learningResult)summary.push('学习资料新增 '+learningResult.added+' 项，保留本机 '+learningResult.kept+' 项。');
@@ -5042,8 +5077,8 @@
                 summary.push(...warnings);
                 const partial = failedCount || unsaved.length || warnings.length;
                 if (partial) summary.push('请保留原备份，检查文件和本机存储后重试。');
-                else if (!recoveryNote) summary.push('阅读记录已合并。');
-                showBackupReport('部分内容未恢复', summary, Boolean(partial || recoveryNote));
+                else if (!recoveryNote && data.bookProgress != null) summary.push('阅读记录已合并。');
+                showBackupReport(partial || recoveryNote ? '部分内容未恢复' : '请核对备份内容', summary, Boolean(partial || recoveryNote || omittedNote || partNote));
             } catch (err) {
                 if (readerSessionActive) showBackupReport('未能完成恢复', ['请保留原备份，检查文件和本机存储后重试。'], true);
             } finally {
@@ -6202,29 +6237,13 @@
         const btnThemes = document.getElementById('reader-btn-themes');
         if (btnThemes) btnThemes.addEventListener('click', () => openDrawer('drawer-settings'));
 
-        // 底部 Dock 中的书架入口按钮
-        const btnBookshelf = document.getElementById('reader-btn-bookshelf');
-        if (btnBookshelf) {
-            btnBookshelf.addEventListener('click', () => {
-                if (window.history.state && window.history.state.view === 'reader') {
-                    window.history.back();
-                } else {
-                    switchView('bookshelf');
-                }
-            });
+        // 系统返回与上下工具栏共用同一个书架入口。
+        function backToShelf() {
+            if (window.history.state?.view === 'reader') window.history.back();
+            else switchView('bookshelf');
         }
-
-        // 顶部控制栏返回书架主厅按钮
-        const btnBackToShelf = document.getElementById('btn-back-to-shelf');
-        if (btnBackToShelf) {
-            btnBackToShelf.addEventListener('click', () => {
-                if (window.history.state && window.history.state.view === 'reader') {
-                    window.history.back();
-                } else {
-                    switchView('bookshelf');
-                }
-            });
-        }
+        document.getElementById('reader-btn-bookshelf')?.addEventListener('click', backToShelf);
+        document.getElementById('btn-back-to-shelf')?.addEventListener('click', backToShelf);
 
         // 正文区域不再无条件拦截 contextmenu：Android 长按选区依赖它；滑页与拖动控件时的拦截由 reader-gesture.js 负责
         document.querySelectorAll('.touch-zone').forEach(z => {
@@ -6240,11 +6259,7 @@
                 if (card && card.dataset.book) {
                     const bookId = card.dataset.book;
                     const bookProg = loadBookProgress(bookId);
-                    if (bookProg && typeof bookProg.chapterIndex === 'number') {
-                        switchView('reader', bookId, bookProg.chapterIndex, bookProg.page || 1);
-                    } else {
-                        switchView('reader', bookId, 0, 1);
-                    }
+                    switchView('reader', bookId, bookProg?.chapterIndex ?? 0, bookProg?.page ?? 1);
                 }
             });
             shelfGrid.addEventListener('keydown', (e) => {
@@ -6604,6 +6619,10 @@
         function syncAnnotations(e) {
             if (!readerSessionActive || !readerUserId || (e.storageArea && e.storageArea !== window.localStorage)) return;
             const suffix = ':account:' + encodeURIComponent(readerUserId);
+            if (state.activeView === 'bookshelf' && (!e.key || e.key === STORAGE_KEY_PROGRESS + suffix || e.key === STORAGE_KEY_BOOK_PROGRESS + suffix)) {
+                updateBookshelfHero();
+                renderBookshelfGrid();
+            }
             if (!e.key || e.key === STORAGE_KEY_HIGHLIGHTS + suffix) {
                 if (loadHighlights()) {
                     updateHighlightCountBadge();
@@ -6724,7 +6743,7 @@
             const chapter = parseInt(params.get('chapter'), 10);
             const page = parseInt(params.get('page'), 10);
             const targetChap = Number.isNaN(chapter) ? (bookProg?.chapterIndex ?? 0) : Math.max(0, chapter);
-            const resumePage = targetChap === bookProg?.chapterIndex ? (bookProg.page ?? 1) : 1;
+            const resumePage = targetChap === (bookProg?.chapterIndex ?? 0) ? (bookProg?.page ?? 1) : 1;
             const targetPg = Number.isNaN(page) ? resumePage : Math.max(1, page);
             switchView('reader', bookParam, targetChap, targetPg,
                 params === initialParams && !params.has('shell') ? true : null);
@@ -6853,11 +6872,11 @@
         try {
             const [{getSupabase, getCachedSession}, {readerAccountKey, readerAccountStorage}, bookDbMod, workerMod, records, progress] = await Promise.all([
                 import('/lib/supabase-client.js'),
-                import('/lib/reader-account.mjs'),
-                import('/lib/reader-book-db.mjs').catch(() => null),
+                import('/lib/reader-account.mjs?v=20261217a'),
+                import('/lib/reader-book-db.mjs?v=20261217a').catch(() => null),
                 import('/lib/reader-worker-client.mjs').catch(() => null),
-                import('/lib/reader-records.mjs?v=20261213j'),
-                import('/lib/reader-progress.mjs'),
+                import('/lib/reader-records.mjs?v=20261217a'),
+                import('/lib/reader-progress.mjs?v=20261217a'),
             ]);
             calculateReadingProgress = progress.calculateReadingProgress;
             if (typeof calculateReadingProgress !== 'function') throw new Error('阅读进度模块不可用');

@@ -132,6 +132,7 @@ public class MainActivity extends Activity {
  private ValueCallback<Uri[]> fileCallback;
  private OutputStream output;
  private String saveId;
+ private boolean savePickerOpen;
  private long expected,received;
  private JavaScriptReplyProxy reply;
  private boolean bridgeReady;
@@ -515,7 +516,7 @@ public class MainActivity extends Activity {
      }
     }
     if(bridgeReady&&trusted(parsed)){
-     injectAssetScript(view,"download.js","导出组件加载失败，请使用系统浏览器。");
+     injectAssetScript(view,"download.js","导出组件加载失败，请重新打开应用。");
      injectAssetScript(view,"native-bridge.js",null);
      String scrollId=pendingScrollId[tabIndex];
      if(scrollId!=null&&!scrollId.isEmpty()){
@@ -652,7 +653,7 @@ public class MainActivity extends Activity {
    :"";
 
   if(!existed){
-   if(fragment!=null&&!fragment.isEmpty())pendingScrollId[targetTab]=fragment;
+   pendingScrollId[targetTab]=fragment;
    selectTab(targetTab,fullUrl);
    return;
   }
@@ -661,10 +662,16 @@ public class MainActivity extends Activity {
   WebView targetView=tabViews[targetTab];
   if(targetView==null)return;
   if(hasQuery||!targetNorm.equals(currentNorm)){
-   if(fragment!=null&&!fragment.isEmpty())pendingScrollId[targetTab]=fragment;
+   pendingScrollId[targetTab]=fragment;
    targetView.loadUrl(fullUrl);
   }else if(fragment!=null&&!fragment.isEmpty()){
-   targetView.evaluateJavascript("window.LanmaoNativeBridge&&window.LanmaoNativeBridge.scrollToTarget("+JSONObject.quote(fragment)+")",null);
+   pendingScrollId[targetTab]=null;
+   targetView.evaluateJavascript("window.LanmaoNativeBridge&&window.LanmaoNativeBridge.openSection("+JSONObject.quote(fragment)+")",value->{
+    if(!"true".equals(value)&&targetView==activeWebView()){
+     pendingScrollId[targetTab]=fragment;
+     targetView.loadUrl(fullUrl);
+    }
+   });
   }
  }
 
@@ -893,6 +900,9 @@ public class MainActivity extends Activity {
   try{
    pauseReceiver=new BroadcastReceiver(){
     @Override public void onReceive(Context context,Intent intent){
+     long expected=intent.getLongExtra(LanmaoForegroundService.EXTRA_FOCUS_END_TIME,-1L);
+     if(expected<0||(expected>0&&(!focusRunning||expected!=focusEndTime)))return;
+     if(expected==0&&focusRunning&&focusEndTime>System.currentTimeMillis())return;
      for(int i=0;i<TAB_COUNT;i++){
       tabAmbientPlaying[i]=false;
       tabAmbientLabel[i]="";
@@ -904,8 +914,8 @@ public class MainActivity extends Activity {
      int focusTarget=(focusOwnerTab>=0&&focusOwnerTab<TAB_COUNT&&tabViews[focusOwnerTab]!=null)?focusOwnerTab:activeTab;
      for(int i=0;i<TAB_COUNT;i++){
       if(tabViews[i]==null)continue;
-      if(i==focusTarget){
-       tabViews[i].evaluateJavascript("window.LanmaoNativeBridge&&window.LanmaoNativeBridge.pauseFromNotification()",null);
+      if(expected>0&&i==focusTarget){
+       tabViews[i].evaluateJavascript("window.LanmaoNativeBridge&&window.LanmaoNativeBridge.pauseFromNotification("+expected+")",null);
       }else{
        tabViews[i].evaluateJavascript("window.LanmaoNativeBridge&&window.LanmaoNativeBridge.pauseAmbientFromNotification()",null);
       }
@@ -1084,8 +1094,11 @@ public class MainActivity extends Activity {
  }
 
  private void respond(String type){
-  if(reply==null||saveId==null)return;
-  try{JSONObject m=new JSONObject();m.put("type",type);m.put("id",saveId);reply.postMessage(m.toString());}catch(Exception ignored){}
+  respond(reply,saveId,type);
+ }
+ private void respond(JavaScriptReplyProxy proxy,String id,String type){
+  if(proxy==null||id==null)return;
+  try{JSONObject m=new JSONObject();m.put("type",type);m.put("id",id);proxy.postMessage(m.toString());}catch(Exception ignored){}
  }
 
  private void receive(int tabIndex,String raw,JavaScriptReplyProxy proxy){
@@ -1093,16 +1106,17 @@ public class MainActivity extends Activity {
   try{
    JSONObject m=new JSONObject(raw);String type=m.getString("type"),id=m.getString("id");
    if("begin".equals(type)){
-    if(saveId!=null)return;
-    long size=m.getLong("size");if(size<0||size>64L*1024*1024)return;
+    if(saveId!=null||savePickerOpen){respond(proxy,id,"busy");return;}
+    long size=m.getLong("size");if(size<0||size>64L*1024*1024){respond(proxy,id,"error");return;}
     saveId=id;saveTab=tabIndex;expected=size;received=0;reply=proxy;
     String name=m.optString("name","lanmao-export.bin").replaceAll("[\\\\/\\p{Cntrl}]","_");
     if(name.length()>160)name=name.substring(0,160);
     Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);
-    intent.setType("application/octet-stream");intent.putExtra(Intent.EXTRA_TITLE,name);
-    startActivityForResult(intent,SAVE_FILE);return;
+    intent.setType("application/json".equals(m.optString("mime"))?"application/json":"application/octet-stream");
+    intent.putExtra(Intent.EXTRA_TITLE,name);
+    startActivityForResult(intent,SAVE_FILE);savePickerOpen=true;return;
    }
-   if(!id.equals(saveId))return;
+   if(tabIndex!=saveTab||!id.equals(saveId))return;
    if("chunk".equals(type)){
     if(output==null||m.getLong("offset")!=received)throw new Exception();
     byte[] bytes=Base64.decode(m.getString("data"),Base64.NO_WRAP);
@@ -1112,7 +1126,7 @@ public class MainActivity extends Activity {
     if(output==null||received!=expected)throw new Exception();
     output.close();output=null;respond("done");clearSave();note("文件已保存到所选位置。");
    }else if("abort".equals(type))abortSave("保存已停止，请检查是否留下未完整文件。");
-  }catch(Exception e){abortSave("保存失败，请检查是否留下未完整文件，并重新导出。");}
+  }catch(Exception e){if(tabIndex==saveTab)abortSave("保存失败，请检查是否留下未完整文件，并重新导出。");}
  }
 
  private void clearSave(){saveId=null;saveTab=-1;reply=null;expected=0;received=0;}
@@ -1124,7 +1138,9 @@ public class MainActivity extends Activity {
    Uri[] values=WebChromeClient.FileChooserParams.parseResult(result,data);
    ArrayList<Uri> safe=new ArrayList<>();if(values!=null)for(Uri u:values)if("content".equals(u.getScheme()))safe.add(u);
    fileCallback.onReceiveValue(safe.isEmpty()?null:safe.toArray(new Uri[0]));fileCallback=null;
-  }else if(request==SAVE_FILE&&saveId!=null){
+  }else if(request==SAVE_FILE){
+   savePickerOpen=false;
+   if(saveId==null)return;
    if(result!=RESULT_OK||data==null||data.getData()==null){respond("cancel");clearSave();return;}
    try{output=getContentResolver().openOutputStream(data.getData());if(output==null)throw new Exception();respond("ready");}
    catch(Exception e){abortSave("无法写入所选位置，请重新选择。");}
@@ -1141,7 +1157,15 @@ public class MainActivity extends Activity {
    finish();
    return;
   }
-  current.evaluateJavascript("(function(){if(window.__lanmaoHandleBack&&window.__lanmaoHandleBack()){return true;}var d=document.querySelector('dialog[open]');if(d){d.close();return true;}if(document.body&&document.body.classList.contains('focus-zen-active')){var z=document.getElementById('focus-zen-close');if(z){z.click();return true;}}var p=document.getElementById('pomodoro-panel');if(p&&!p.hidden){document.getElementById('pomodoro-close').click();return true;}var drawer=document.querySelector('.reader-drawer:not([hidden])');if(drawer){drawer.hidden=true;var b=document.getElementById('reader-backdrop');if(b)b.hidden=true;return true;}var vr=document.getElementById('view-reader');if(vr&&!vr.hidden){var back=document.getElementById('btn-back-shelf');if(back){back.click();return true;}}return false;})()",value->{
+  // 优先由网页处理。旧页面也通过按钮和遮罩触发阅读器完整的关闭逻辑。
+  current.evaluateJavascript("(function(){"+
+   "if(window.__lanmaoHandleBack)return window.__lanmaoHandleBack();"+
+   "var d=document.querySelector('dialog[open]');if(d&&d.close){d.close();return true;}"+
+   "var button=document.querySelector('body.focus-zen-active #focus-zen-close, #pomodoro-panel:not([hidden]) #pomodoro-close');"+
+   "if(!button&&document.querySelector('.reader-drawer:not([hidden])'))button=document.getElementById('reader-backdrop');"+
+   "if(!button)button=document.querySelector('#view-reader:not([hidden]) #btn-back-to-shelf');"+
+   "if(!button)return false;button.click();return true;})()",value->{
+   if(current!=activeWebView())return;
    if(!"true".equals(value)){
     if(current.canGoBack())current.goBack();
     else if(activeTab!=TAB_HOME)selectTab(TAB_HOME);

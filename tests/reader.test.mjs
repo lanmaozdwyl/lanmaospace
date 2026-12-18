@@ -444,7 +444,9 @@ test('P1 复验：自定义书籍刷新后书架网格卡片即时完整展示',
 
 test('书签、书架推荐、书籍网格和正文页脚共用阅读进度模块', () => {
     const startup = jsSource.slice(jsSource.indexOf('async function startReader('));
-    const load = startup.indexOf("import('/lib/reader-progress.mjs')");
+    const preload = htmlSource.match(/rel="modulepreload" href="(\/lib\/reader-progress\.mjs[^"]*)"/)?.[1];
+    assert.ok(preload, '进度模块应预加载');
+    const load = startup.indexOf("import('" + preload + "')");
     const bind = startup.indexOf('calculateReadingProgress = progress.calculateReadingProgress');
     assert(load >= 0 && bind > load && bind < startup.indexOf('init();'), '初始化前必须加载并绑定进度函数');
 
@@ -502,6 +504,18 @@ test('PDF 进度只计文档页码，区分总页数回退和无效值', () => {
     assert.equal(calculateReadingProgress({ format: 'pdf' }, 2, 3, 0), 0);
     assert.equal(calculateReadingProgress(pdf, 2, NaN, 12), 8, '无效页码按第一页计');
     assert.equal(calculateReadingProgress(pdf, 2, 99, 12), 100);
+});
+
+test('接近末尾不能把进度四舍五入为完读', () => {
+    const pdf = {format:'pdf'};
+    const book = {chapters: [{}]};
+    for (const item of [pdf, book]) {
+        assert.equal(calculateReadingProgress(item, 0, 399, 400), 99);
+        assert.equal(calculateReadingProgress(item, 0, 400, 400), 100);
+    }
+    assert.equal(calculateReadingProgress(book, 0, 1, 1, 0.9999, true), 99);
+    assert.equal(calculateReadingProgress(book, 0, 1, 1, 1, true), 100);
+    assert.equal(calculateReadingProgress({chapters:Array(400)}, 398, 1, 1), 99);
 });
 
 test('进度计算可以反复读取冻结的书籍和章节，不修改输入', () => {

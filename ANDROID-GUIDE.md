@@ -13,7 +13,9 @@
 2. **本地优先内置运行时（Local-First）**：
    - 构建前运行 `node scripts/sync-android-web.mjs` 将网站运行时文件与 12 套伴读音频打包到 `android/app/build/generated/webAssets/web`。
    - `OfflineAssetResolver` 同时接管 `WebViewClient` 与 `ServiceWorkerControllerCompat`：无论在线还是离线，优先从内置资产包响应首页、阅读器、学习空间、脚本/样式与 `/audio/*.mp3`（保留 `Range` 与 `/sbproxy` 走网络），消除在线 `no-cache` 校验与 `.html` 308 跳转耗时；离线访问 `/login`、`/memo`、`/account`、`/profile` 等需联网路由时映射回 `offline.html`。因此网页端更新需同步重新打包发版 APK。
-3. **安全与 origin 隔离**：原生 WebView 仅在应用内打开 `https://lanmaospace-app.pages.dev`（仍保持在线与离线同一 Origin，不破坏原有 `localStorage`/`IndexedDB` 书架与学习记录），外部 HTTPS/QQ/邮箱链接交给系统应用；拒绝 HTTP 和其他未支持协议，禁止混合内容与本地 `file://` 访问。导出桥 `LanmaoFiles` 保留 64MB 分块与白名单校验。
+3. **本机数据与文件导出**
+   - 原生 WebView 仅在应用内打开 `https://lanmaospace-app.pages.dev`，在线与离线共用同一来源的书架和学习记录。外部 HTTPS、QQ 和邮箱链接交给系统应用。拒绝 HTTP、混合内容与本地 `file://` 访问。
+   - `LanmaoFiles` 只接受可信来源主框架的导出请求，每块最多 64 KiB，每个文件最多 64 MiB。原生端校验字节数并关闭输出流后才返回 `done`。超限书架按书分卷，学习记录只放在第 1 卷。单本仍超限时需用户确认，跳过的书目记入首卷的 `omittedBooks`。
 4. **后台伴读播放与专注倒计时前台服务**：
    - 通过独立通道 `LanmaoNative` 将网页主题、底栏显隐、专注钟与各标签伴读状态同步到原生 `LanmaoForegroundService`（`foregroundServiceType="mediaPlayback"`），仅对单一专注归属标签下发全暂停、对其余标签仅暂停伴读，避免多实例双次切换竞态；申请 `PARTIAL_WAKE_LOCK`（最长 4 小时兜底超时）并在通知栏展示原生倒计时与“暂停”操作按钮。
    - 使用 `FocusAlarmReceiver` 结合 `AlarmManager` 调度后台/锁屏结束提醒（按 `endTime` 去重，前台已由网页发声时不重复响铃）；兼容 Android 13+ `POST_NOTIFICATIONS` 运行时权限与 Android 14 动态广播 `RECEIVER_NOT_EXPORTED`。
@@ -42,4 +44,7 @@ release 不再回退调试签名。GitHub 工作流（`.github/workflows/build-a
 - 锁屏状态下等待小憩/专注结束，能收到后台提醒通知；切回前台不重复响铃。
 - 飞行模式下打开 App：首页、`/reader`、`/study/` 与 12 套自然声音可正常打开使用；访问 `/memo` 或 `/login` 时安全显示离线提示页。
 - 明暗外观切换时状态栏与底部手势栏颜色及图标对比度同步变化。
-- 书架文件导入（TXT/EPUB/PDF）、备份导出（`LanmaoFiles` 分块写入）、外部 QQ 链接与阅读器返回书架物理返回键工作正常。
+- 导入 TXT、Markdown 和 PDF 后，分别检查保存成功、取消、写入失败和分卷中断。逐卷导入后核对原书、进度与划线。单本超限时取消操作应保留原书且不创建文件。
+- 打开目录或排版面板后按系统返回键，验证正文能翻页、滚动或缩放，再按一次应回书架。外部 QQ 链接应交给系统应用。
+- 从首页两次进入「今日复习」，确认能打开问题或无到期卡提示，已填写的答案保持不变。
+- 在专注计时结束、切换学习阶段和重复点击通知暂停时，核对统计、剩余时间和下一轮提醒。

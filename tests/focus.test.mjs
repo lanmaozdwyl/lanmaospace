@@ -3,6 +3,26 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import {MODES,freshFocus,readFocus,reconcileFocus,changeFocus} from '../lib/focus.mjs';
 const now=new Date(2026,10,3,12,0,0).getTime();
+test('通知暂停只对原计时生效，重复、迟到和已换阶段的操作都不能启动或中断新一轮',()=>{
+    const plan={topic:'读书',mode:'read',minutes:25};
+    for(const start of ['toggle',{type:'start-plan',plan}]){
+        const running=changeFocus(freshFocus(now),start,now).state;
+        const pause={type:'pause',endTime:running.endTime};
+        const paused=changeFocus(running,pause,now+1000).state;
+        assert.equal(paused.isRunning,false);
+        assert.equal(paused.remainingSeconds,running.remainingSeconds-1);
+        assert.deepEqual(changeFocus(paused,pause,now+2000).state,paused);
+        const resumed=changeFocus(paused,'toggle',now+3000).state;
+        assert.equal(changeFocus(resumed,pause,now+4000).state.isRunning,true);
+        const ended=changeFocus(running,pause,running.endTime);
+        assert.equal(ended.completed,true);
+        assert.equal(ended.state.isRunning,false);
+        assert.equal(ended.state.remainingSeconds,0);
+        assert.deepEqual(changeFocus(ended.state,pause,running.endTime+1000).state,ended.state);
+        const next=changeFocus(ended.state,'next',running.endTime+2000).state;
+        assert.equal(changeFocus(next,pause,running.endTime+3000).state.endTime,next.endTime);
+    }
+});
 test('专注阅读接续已有截止时间和暂停进度，空闲时才开新一轮',()=>{
     const first=changeFocus(freshFocus(now),'read',now).state;
     assert.equal(first.endTime,now+1500000);
