@@ -1,11 +1,11 @@
 import {connectAmbientSession} from './lib/ambient-session.mjs';
-import {attachMixer} from './lib/ambient-mixer.mjs?v=20261213i';
+import {attachMixer} from './lib/ambient-mixer.mjs?v=20261218a';
 import {sceneNames} from './lib/ambient-scenes.mjs?v=20261209c';
 import {createAmbientCloudStore, formatBytes} from './lib/ambient-cloud.mjs?v=20261212f';
 import {attachAmbientCloudPanel} from './lib/ambient-cloud-ui.mjs?v=20261212f';
-import {AMBIENT_SOUNDS, AmbientPlayer, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume, sleepFadeFactor} from './lib/ambient.mjs?v=20261213h';
+import {AMBIENT_SOUNDS, AmbientPlayer, LOCAL_AMBIENT_ID, readAmbientPreferences, saveAmbientSound, saveAmbientVolume, normalizeAmbientVolume, sleepFadeFactor} from './lib/ambient.mjs?v=20261218a';
 import {recommendSoundscape} from './lib/ambient-recommend.mjs?v=20261213f';
-import {attachAmbientVisual} from './lib/ambient-visual.mjs?v=20261213h';
+import {attachAmbientVisual} from './lib/ambient-visual.mjs?v=20261218a';
 import {formatPanLabel, formatDepthLabel} from './lib/ambient-spatial.mjs?v=20261213h';
 
 const play = document.getElementById('ambient-master-play');

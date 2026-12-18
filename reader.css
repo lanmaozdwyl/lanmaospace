@@ -970,6 +970,7 @@ html, body.reader-body {
 
 .scroll-chapter-section {
     margin-bottom: 32px;
+    contain: layout style;
 }
 .scroll-chapter-section .scroll-chapter-title {
     margin: 2.2em 0 1.2em;

@@ -52,8 +52,10 @@
             }
         },
         scrollState: {
+            minLoadedChapter: 0,
             maxLoadedChapter: 0,
-            isAppending: false
+            isAppending: false,
+            isPrepending: false
         },
         settings: {
             theme: 'parchment', // parchment | green | white | dark
@@ -684,7 +686,7 @@
         return state.bookmarks[bookId];
     }
 
-    function getScrollBookmarkAnchor(chapterIndex) {
+    function getScrollBookmarkAnchor(chapterIndex, includeText = true) {
         const viewport = document.getElementById?.('reader-viewport');
         const section = document.getElementById?.('scroll-chapter-' + chapterIndex);
         const paras = section?.querySelectorAll ? section.querySelectorAll('p') : [];
@@ -695,27 +697,53 @@
         if (viewport.scrollTop <= sectionTop + 8) {
             return {
                 paragraphIndex: 0,
-                paragraphText: String(paras[0]?.textContent || '').replace(/\s+/g, ' ').trim()
+                paragraphText: includeText ? String(paras[0]?.textContent || '').replace(/\s+/g, ' ').trim() : ''
             };
         }
         let hit = -1;
         const triggerTop = viewport.scrollTop + 16;
-        for (let i = 0; i < paras.length; i++) {
-            const top = typeof paras[i].offsetTop === 'number' ? paras[i].offsetTop : 0;
-            const height = typeof paras[i].offsetHeight === 'number' ? paras[i].offsetHeight : 0;
-            if (height > 0) {
-                if (top + height > triggerTop) {
-                    hit = i;
+        const canBinarySearch = paras.length > 16 &&
+            typeof paras[0].offsetHeight === 'number' && paras[0].offsetHeight > 0 &&
+            typeof paras[paras.length - 1].offsetHeight === 'number' && paras[paras.length - 1].offsetHeight > 0;
+        let usedBinary = false;
+        if (canBinarySearch) {
+            let lo = 0;
+            let hi = paras.length - 1;
+            usedBinary = true;
+            while (lo <= hi) {
+                const mid = (lo + hi) >> 1;
+                const h = paras[mid].offsetHeight;
+                if (typeof h !== 'number' || h <= 0) {
+                    usedBinary = false;
+                    hit = -1;
                     break;
                 }
-            } else if (top <= viewport.scrollTop + 24) {
-                hit = i;
+                if (paras[mid].offsetTop + h > triggerTop) {
+                    hit = mid;
+                    hi = mid - 1;
+                } else {
+                    lo = mid + 1;
+                }
+            }
+        }
+        if (!usedBinary) {
+            for (let i = 0; i < paras.length; i++) {
+                const top = typeof paras[i].offsetTop === 'number' ? paras[i].offsetTop : 0;
+                const height = typeof paras[i].offsetHeight === 'number' ? paras[i].offsetHeight : 0;
+                if (height > 0) {
+                    if (top + height > triggerTop) {
+                        hit = i;
+                        break;
+                    }
+                } else if (top <= viewport.scrollTop + 24) {
+                    hit = i;
+                }
             }
         }
         const paragraphIndex = hit >= 0 ? hit : Math.max(0, paras.length - 1);
         return {
             paragraphIndex,
-            paragraphText: String(paras[paragraphIndex]?.textContent || '').replace(/\s+/g, ' ').trim()
+            paragraphText: includeText ? String(paras[paragraphIndex]?.textContent || '').replace(/\s+/g, ' ').trim() : ''
         };
     }
 
@@ -723,7 +751,7 @@
         const list = getBookBookmarks(state.currentBookId);
         if (!list.some(b => b.chapterIndex === state.currentChapterIndex)) return false;
         if (state.settings?.mode === 'scroll' && !state.isPdfMode) {
-            const { paragraphIndex } = getScrollBookmarkAnchor(state.currentChapterIndex);
+            const { paragraphIndex } = getScrollBookmarkAnchor(state.currentChapterIndex, false);
             return list.some(b =>
                 b.chapterIndex === state.currentChapterIndex &&
                 (Number.isInteger(b.paragraphIndex)
@@ -2009,6 +2037,7 @@
         const bottombar = document.getElementById('reader-bottombar');
         if (topbar) topbar.classList.toggle('menu-hidden', !visible);
         if (bottombar) bottombar.classList.toggle('menu-hidden', !visible);
+        if (visible) updateBookmarkButtonState();
     }
 
     let lastDrawerTrigger = null;
@@ -2527,7 +2556,9 @@
         for (const [chapter, {book, index}] of cachedChapters) {
             if (state.activeView === 'reader' && state.currentBook === book &&
                 (Math.abs(index - state.currentChapterIndex) <= 1 ||
-                    (state.settings.mode === 'scroll' && Math.abs(index - state.scrollState.maxLoadedChapter) <= 1))) continue;
+                    (state.settings.mode === 'scroll' &&
+                        (Math.abs(index - state.scrollState.maxLoadedChapter) <= 1 ||
+                            Math.abs(index - state.scrollState.minLoadedChapter) <= 1)))) continue;
             if (book.chapters[index] === chapter) {
                 book.chapters[index] = {title: chapter.title, page: chapter.page, _lazy: true};
             }
@@ -2536,6 +2567,19 @@
     }
 
     function trimReaderMemory() {
+        clearTimeout(paperAudioSuspendTimer);
+        paperAudioSuspendTimer = null;
+        if (paperAudioCtx && paperAudioCtx.state === 'running' && typeof paperAudioCtx.suspend === 'function') {
+            paperAudioCtx.suspend().catch(() => {});
+        }
+        if (state.activeView === 'reader' && state.settings.mode === 'scroll' && !state.isPdfMode) {
+            const contentEl = document.getElementById('reader-content');
+            const readerVp = document.getElementById('reader-viewport');
+            if (contentEl && readerVp) {
+                pruneScrollWindow(contentEl, readerVp, 'top', 4);
+                pruneScrollWindow(contentEl, readerVp, 'bottom', 4);
+            }
+        }
         releaseDistantChapters();
         readerWorkerClient?.releaseIdleWorker();
         state.pdfFlipInstance?.trimMemory?.();
@@ -2979,12 +3023,101 @@
         return parts.join('\n');
     }
 
+    function getScrollWindowLimit() {
+        return typeof navigator !== 'undefined' && Number(navigator.deviceMemory) > 0 && Number(navigator.deviceMemory) <= 4 ? 6 : 8;
+    }
+
+    function createScrollDivider(chapterIndex, title) {
+        const divider = document.createElement('div');
+        divider.className = 'scroll-chapter-divider';
+        divider.setAttribute('data-divider-index', String(chapterIndex));
+        divider.innerHTML = `
+            <span class="divider-line"></span>
+            <span class="divider-pill">第 ${chapterIndex + 1} 章 · ${escapeHtml(title)}</span>
+            <span class="divider-line"></span>
+        `;
+        return divider;
+    }
+
+    function createScrollSection(chapter, chapterIndex) {
+        const tempWrap = document.createElement('div');
+        tempWrap.innerHTML = formatScrollChapterHtml(chapter, chapterIndex);
+        return tempWrap.firstElementChild;
+    }
+
+    function sectionHasActiveSelection(sec) {
+        try {
+            const sel = window.getSelection ? window.getSelection() : null;
+            if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return false;
+            return sel.getRangeAt(0).intersectsNode(sec);
+        } catch {
+            return false;
+        }
+    }
+
+    // 限制长卷 DOM 中同时挂载的章节数，卸载视口外远章时同步补偿 scrollTop 保持视口稳定。
+    function pruneScrollWindow(contentEl, viewport, edge = 'top', maxSections = getScrollWindowLimit()) {
+        if (!contentEl || !viewport) return;
+        const sections = chapterContainers(contentEl);
+        const limit = Math.max(3, maxSections);
+        if (sections.length <= limit) return;
+        let pruned = false;
+
+        if (edge === 'top') {
+            while (sections.length > limit) {
+                const firstSec = sections[0];
+                const firstIdx = parseInt(firstSec.dataset?.chapterIndex, 10);
+                if (Number.isNaN(firstIdx) || firstIdx >= state.currentChapterIndex - 2) break;
+                if (firstSec.offsetTop + firstSec.offsetHeight >= viewport.scrollTop - 160) break;
+                if (sectionHasActiveSelection(firstSec)) break;
+
+                const prevScrollHeight = viewport.scrollHeight;
+                const prevScrollTop = viewport.scrollTop;
+                const prevEl = firstSec.previousElementSibling;
+                if (prevEl && prevEl.classList.contains('scroll-chapter-divider')) prevEl.remove();
+                const nextEl = firstSec.nextElementSibling;
+                if (nextEl && nextEl.classList.contains('scroll-chapter-divider')) nextEl.remove();
+                firstSec.remove();
+                const delta = prevScrollHeight - viewport.scrollHeight;
+                if (delta > 0) viewport.scrollTop = Math.max(0, prevScrollTop - delta);
+                sections.shift();
+                pruned = true;
+            }
+        } else {
+            while (sections.length > limit) {
+                const lastSec = sections[sections.length - 1];
+                const lastIdx = parseInt(lastSec.dataset?.chapterIndex, 10);
+                if (Number.isNaN(lastIdx) || lastIdx <= state.currentChapterIndex + 2) break;
+                if (lastSec.offsetTop <= viewport.scrollTop + viewport.clientHeight + 160) break;
+                if (sectionHasActiveSelection(lastSec)) break;
+
+                const nextEl = lastSec.nextElementSibling;
+                if (nextEl && nextEl.classList.contains('scroll-book-end-card')) nextEl.remove();
+                const prevEl = lastSec.previousElementSibling;
+                if (prevEl && prevEl.classList.contains('scroll-chapter-divider')) prevEl.remove();
+                lastSec.remove();
+                sections.pop();
+                pruned = true;
+            }
+        }
+
+        if (pruned && sections.length > 0) {
+            const firstRemaining = parseInt(sections[0].dataset?.chapterIndex, 10);
+            const lastRemaining = parseInt(sections[sections.length - 1].dataset?.chapterIndex, 10);
+            if (!Number.isNaN(firstRemaining)) state.scrollState.minLoadedChapter = firstRemaining;
+            if (!Number.isNaN(lastRemaining)) state.scrollState.maxLoadedChapter = lastRemaining;
+            invalidateScrollSections();
+            releaseDistantChapters();
+        }
+    }
+
     function renderChapter(chapterIndex, pageTarget = 1, layout = {}) {
         const renderId = ++chapterRenderId;
         state.chapterLayout = null;
         const stage = document.getElementById('reader-stage');
         stage?.classList.remove('waiting-for-chapter');
         state.scrollState.isAppending = false;
+        state.scrollState.isPrepending = false;
         const book = state.currentBook;
         if (!book) return;
 
@@ -3061,8 +3194,10 @@
         const htmlParts = [];
         if (state.settings.mode === 'scroll') {
             state.scrollState = {
+                minLoadedChapter: chapterIndex,
                 maxLoadedChapter: chapterIndex,
-                isAppending: false
+                isAppending: false,
+                isPrepending: false
             };
             // 整卷文档即将重建，缓存的分区顶边全部作废。
             invalidateScrollSections();
@@ -3289,6 +3424,7 @@
 
     // ===== 拟真纸张翻页声学合成 (Web Audio 程序化合成，0 音频文件，预渲染缓存 0ms 零延迟) =====
     let paperAudioCtx = null;
+    let paperAudioSuspendTimer = null;
     let cachedPaperBuffer = null;
 
     function getOrCreatePaperBuffer(ctx) {
@@ -3313,6 +3449,8 @@
         try {
             const AudioCtx = window.AudioContext || window.webkitAudioContext;
             if (!AudioCtx) return;
+            clearTimeout(paperAudioSuspendTimer);
+            paperAudioSuspendTimer = null;
             paperAudioCtx = paperAudioCtx || new AudioCtx();
             if (paperAudioCtx.state === 'suspended') {
                 paperAudioCtx.resume();
@@ -3337,6 +3475,13 @@
             gain.connect(paperAudioCtx.destination);
 
             source.start();
+            const ctxRef = paperAudioCtx;
+            paperAudioSuspendTimer = setTimeout(() => {
+                paperAudioSuspendTimer = null;
+                if (paperAudioCtx === ctxRef && ctxRef.state === 'running' && typeof ctxRef.suspend === 'function') {
+                    ctxRef.suspend().catch(() => {});
+                }
+            }, 1500);
         } catch (_) {}
     }
 
@@ -3782,10 +3927,10 @@
         renderChapter(chapterIndex, pageTarget);
     }
 
-    function updateFooterInfo() {
+    function updateFooterInfo(opts = {}) {
         const footerInfo = document.getElementById('reader-footer-info');
         const footerPercent = document.getElementById('reader-footer-percent');
-        updateBookmarkButtonState();
+        if (!opts.skipBookmark) updateBookmarkButtonState();
         if (!footerInfo || !footerPercent) return;
 
         const isScroll = !state.isPdfMode && state.settings.mode === 'scroll';
@@ -3794,12 +3939,14 @@
         const pct = calculateReadingProgress(
             state.currentBook, state.currentChapterIndex, state.currentPage, state.totalPages, scrollRatio, isScroll
         );
+        const pctText = pct + '%';
         if (isScroll) {
             if (footerInfo.textContent !== '连续滚动模式') footerInfo.textContent = '连续滚动模式';
-            if (footerPercent.textContent !== pct + '%') footerPercent.textContent = pct + '%';
+            if (footerPercent.textContent !== pctText) footerPercent.textContent = pctText;
         } else {
-            footerInfo.textContent = `第 ${state.currentPage} / ${state.totalPages} 页`;
-            footerPercent.textContent = pct + '%';
+            const pageText = `第 ${state.currentPage} / ${state.totalPages} 页`;
+            if (footerInfo.textContent !== pageText) footerInfo.textContent = pageText;
+            if (footerPercent.textContent !== pctText) footerPercent.textContent = pctText;
         }
     }
 
@@ -3816,9 +3963,11 @@
             if (slider.value !== String(pct)) slider.value = String(pct);
             return;
         }
-        slider.min = '1';
-        slider.max = String(state.totalPages);
-        slider.value = String(state.currentPage);
+        const totalStr = String(state.totalPages);
+        const pageStr = String(state.currentPage);
+        if (slider.min !== '1') slider.min = '1';
+        if (slider.max !== totalStr) slider.max = totalStr;
+        if (slider.value !== pageStr) slider.value = pageStr;
     }
 
     // ===== 9. 本地文件解析引擎 (高性能流式逐行解析，降低超大文本内存分配) =====
@@ -4068,7 +4217,7 @@
 
     const loadLearningBackup = () => import('./lib/study-backup.mjs?v=20261213e');
     const loadReaderBackup = () => import('./lib/reader-backup.mjs');
-    const loadBookSoundscape = () => import('./lib/book-soundscape.mjs?v=20261213h');
+    const loadBookSoundscape = () => import('./lib/book-soundscape.mjs?v=20261218a');
     // ===== 9.6 在线开源书库搜索与一键导入 =====
     function initOnlineBookSearch() {
         const drawer = document.getElementById('drawer-online-search');
@@ -5956,6 +6105,7 @@
             let rafPending = false;
             let currentEffectiveDelta = 0;
             let swipeActive = false;
+            let swipeWillChangeTimer = null;
 
             if (window.ReaderGesture) {
                 const machine = new window.ReaderGesture.GestureMachine({
@@ -5977,7 +6127,11 @@
                     },
                     onSwipeStart: () => {
                         if (state.isPdfMode || state.settings.mode === 'scroll') return;
+                        clearTimeout(swipeWillChangeTimer);
+                        swipeWillChangeTimer = null;
                         swipeActive = true;
+                        content.style.transition = 'none';
+                        content.style.willChange = 'transform';
                         // 只在滑动开始时读取一次几何数据，避免 touchmove 中反复触发强制回流
                         cachedColWidth = viewport.clientWidth || 360;
                         const colGap = window.innerWidth >= 900 ? 60 : 48;
@@ -5998,7 +6152,6 @@
                             rafPending = true;
                             requestAnimationFrame(() => {
                                 if (swipeActive) {
-                                    content.style.transition = 'none';
                                     content.style.transform = `translate3d(-${initialBaseOffset - currentEffectiveDelta}px, 0, 0)`;
                                 }
                                 rafPending = false;
@@ -6019,6 +6172,11 @@
                             return;
                         }
                         swipeActive = false;
+                        clearTimeout(swipeWillChangeTimer);
+                        swipeWillChangeTimer = setTimeout(() => {
+                            swipeWillChangeTimer = null;
+                            if (!swipeActive) content.style.willChange = '';
+                        }, 260);
                         // 标记已滑动，防止随后的 click 误开菜单
                         hasSwiped = true;
                         setTimeout(() => { hasSwiped = false; }, 240);
@@ -6104,19 +6262,9 @@
                             if (appendId !== chapterRenderId || !readerSessionActive || state.activeView !== 'reader') return;
                             const contentEl = document.getElementById('reader-content');
                             if (nextCh && contentEl && state.currentBook === activeBook && state.settings.mode === 'scroll') {
-                                const divider = document.createElement('div');
-                                divider.className = 'scroll-chapter-divider';
-                                divider.setAttribute('data-divider-index', String(nextIdx));
-                                divider.innerHTML = `
-                                    <span class="divider-line"></span>
-                                    <span class="divider-pill">第 ${nextIdx + 1} 章 · ${escapeHtml(nextCh.title)}</span>
-                                    <span class="divider-line"></span>
-                                `;
-                                contentEl.appendChild(divider);
+                                contentEl.appendChild(createScrollDivider(nextIdx, nextCh.title));
 
-                                const tempWrap = document.createElement('div');
-                                tempWrap.innerHTML = formatScrollChapterHtml(nextCh, nextIdx);
-                                const sec = tempWrap.firstElementChild;
+                                const sec = createScrollSection(nextCh, nextIdx);
                                 if (sec) contentEl.appendChild(sec);
 
                                 state.scrollState.maxLoadedChapter = nextIdx;
@@ -6134,6 +6282,7 @@
                                     applyChapterHighlights(sec);
                                     applySearchHighlights(sec);
                                 }
+                                pruneScrollWindow(contentEl, readerVp, 'top');
                                 // 新章进文档后所有后续分区的顶边都变了，缓存必须作废重测。
                                 invalidateScrollSections();
                                 prefetchNextChapter(activeBook, nextIdx + 1);
@@ -6148,6 +6297,52 @@
                             });
                         } else {
                             appendNextChapter();
+                        }
+                    }
+
+                    if (readerVp.scrollTop < 320 && state.scrollState.minLoadedChapter > 0 && !state.scrollState.isPrepending) {
+                        state.scrollState.isPrepending = true;
+                        const activeBook = state.currentBook;
+                        const prevIdx = state.scrollState.minLoadedChapter - 1;
+                        const prevCh = activeBook.chapters[prevIdx];
+                        const prependId = chapterRenderId;
+                        const prependPrevChapter = () => {
+                            const contentEl = document.getElementById('reader-content');
+                            if (prependId === chapterRenderId && readerSessionActive && state.activeView === 'reader' &&
+                                prevCh && contentEl && state.currentBook === activeBook && state.settings.mode === 'scroll' &&
+                                prevIdx === state.scrollState.minLoadedChapter - 1) {
+                                const prevScrollHeight = readerVp.scrollHeight;
+                                const prevScrollTop = readerVp.scrollTop;
+                                const frag = document.createDocumentFragment();
+                                const sec = createScrollSection(prevCh, prevIdx);
+                                if (sec) frag.appendChild(sec);
+                                const nextTitle = activeBook.chapters[prevIdx + 1]?.title || `第 ${prevIdx + 2} 章`;
+                                if (!contentEl.firstElementChild?.classList?.contains('scroll-chapter-divider')) {
+                                    frag.appendChild(createScrollDivider(prevIdx + 1, nextTitle));
+                                }
+                                contentEl.insertBefore(frag, contentEl.firstChild);
+                                const added = readerVp.scrollHeight - prevScrollHeight;
+                                if (added > 0) readerVp.scrollTop = prevScrollTop + added;
+
+                                state.scrollState.minLoadedChapter = prevIdx;
+                                if (sec) {
+                                    applyChapterHighlights(sec);
+                                    applySearchHighlights(sec);
+                                }
+                                pruneScrollWindow(contentEl, readerVp, 'bottom');
+                                invalidateScrollSections();
+                                if (prevIdx > 0) prefetchNextChapter(activeBook, prevIdx - 1);
+                            }
+                            if (prependId === chapterRenderId) state.scrollState.isPrepending = false;
+                        };
+                        if (prevCh && prevCh._lazy && !Array.isArray(prevCh.content) && typeof bookDb !== 'undefined' && bookDb) {
+                            ensureChapterLoaded(activeBook, prevIdx).then(prependPrevChapter, () => {
+                                if (prependId !== chapterRenderId || !readerSessionActive || state.currentBook !== activeBook) return;
+                                state.scrollState.isPrepending = false;
+                                showToast('上一章暂时无法读取，请稍后重试或从目录打开。');
+                            });
+                        } else {
+                            prependPrevChapter();
                         }
                     }
 
@@ -6171,7 +6366,7 @@
                     }
                 }
 
-                updateFooterInfo();
+                updateFooterInfo({ skipBookmark: !state.menuVisible });
                 updateSlider();
                 clearTimeout(scrollSaveTimer);
                 const saveId = chapterRenderId;

@@ -228,3 +228,41 @@ test('isSwipeEnabled 返回 false（如长卷连续滚动模式）时不锁定�
   assert.deepEqual(log, ['tap:menu']);
 });
 
+test('attach 仅在 touchstart 读取舞台矩形，touchmove 期间不重复触发 getBoundingClientRect', () => {
+  const stageListeners = {};
+  const docListeners = {};
+  let rectCalls = 0;
+  const stage = {
+    ownerDocument: {
+      addEventListener: (k, fn) => { docListeners[k] = fn; },
+      removeEventListener: (k) => { delete docListeners[k]; },
+    },
+    setAttribute() {},
+    addEventListener: (k, fn) => { stageListeners[k] = fn; },
+    removeEventListener: (k) => { delete stageListeners[k]; },
+    getBoundingClientRect: () => {
+      rectCalls++;
+      return { left: 20, width: 400 };
+    },
+  };
+  const ended = [];
+  const machine = new G.GestureMachine({
+    onSwipeEnd: (dx, cancelled) => ended.push([dx, cancelled]),
+  });
+  const detach = G.attach(stage, machine);
+
+  stageListeners.touchstart({ touches: [{ clientX: 220, clientY: 300 }], target: {} });
+  assert.equal(rectCalls, 1);
+  for (const x of [240, 270, 300, 340]) {
+    stageListeners.touchmove({
+      touches: [{ clientX: x, clientY: 302 }],
+      cancelable: true,
+      preventDefault() {},
+    });
+  }
+  assert.equal(rectCalls, 1, 'touchmove 过程中不得再次调用 getBoundingClientRect');
+  stageListeners.touchend();
+  assert.deepEqual(ended, [[120, false]]);
+  detach();
+});
+

@@ -102,3 +102,97 @@ test('滚动回调按帧合批，一帧内多次 scroll 只执行一遍', () => 
     // 否则以后有人把逻辑挪回监听器，节流就形同虚设。
     assert.match(source, /const runScrollPass = \(\) => \{[\s\S]*?scrollFrame = 0;[\s\S]*?updateSlider\(\);/);
 });
+
+test('长卷滚动支持双向章窗卸载与 scrollTop 同步补偿，并附带样式隔离和纸声自动休眠', () => {
+    const css = readFileSync(new URL('../reader.css', import.meta.url), 'utf8');
+    assert.match(css, /\.scroll-chapter-section\s*\{[^}]*contain:\s*layout style;/);
+    assert.match(source, /minLoadedChapter:\s*chapterIndex/);
+    assert.match(source, /isPrepending:\s*false/);
+    assert.match(source, /function pruneScrollWindow\(/);
+    assert.match(source, /function createScrollDivider\(/);
+    assert.match(source, /function createScrollSection\(/);
+    assert.match(source, /updateFooterInfo\(\{\s*skipBookmark:\s*!state\.menuVisible\s*\}\)/);
+    assert.match(source, /paperAudioCtx[\s\S]*?\.suspend\(/);
+    assert.match(source, /content\.style\.willChange\s*=\s*'transform'/);
+
+    const start = source.indexOf('    function getScrollWindowLimit(');
+    const end = source.indexOf('    function renderChapter(');
+    assert.ok(start >= 0 && end > start, '找不到长卷章窗裁剪函数块');
+
+    const children = [];
+    const makeNode = (cls, height, extra = {}) => {
+        const node = {
+            ...extra,
+            height,
+            classList: { contains: c => c === cls },
+            get previousElementSibling() {
+                const i = children.indexOf(node);
+                return i > 0 ? children[i - 1] : null;
+            },
+            get nextElementSibling() {
+                const i = children.indexOf(node);
+                return i >= 0 && i < children.length - 1 ? children[i + 1] : null;
+            },
+            get offsetTop() {
+                let top = 0;
+                for (const item of children) {
+                    if (item === node) break;
+                    top += item.height;
+                }
+                return top;
+            },
+            get offsetHeight() { return node.height; },
+            remove() {
+                const i = children.indexOf(node);
+                if (i >= 0) children.splice(i, 1);
+            },
+        };
+        return node;
+    };
+
+    // 构建 0..9 共 10 章及分隔条和书末卡，模拟长卷下滑到第 8 章后从顶部裁剪远章
+    for (let ch = 0; ch < 10; ch++) {
+        if (ch > 0) children.push(makeNode('scroll-chapter-divider', 40));
+        children.push(makeNode('scroll-chapter-section', 500, { dataset: { chapterIndex: String(ch) } }));
+    }
+    children.push(makeNode('scroll-book-end-card', 120));
+
+    const contentEl = { get children() { return children; } };
+    const viewport = {
+        scrollTop: 4300,
+        clientHeight: 700,
+        get scrollHeight() { return children.reduce((sum, n) => sum + n.height, 0); },
+    };
+    const state = {
+        currentChapterIndex: 8,
+        settings: { mode: 'scroll' },
+        scrollState: { minLoadedChapter: 0, maxLoadedChapter: 9 },
+    };
+    let invalidated = 0;
+    let released = 0;
+    const ctx = {
+        console,
+        state,
+        navigator: { deviceMemory: 8 },
+        window: { getSelection: () => null },
+        chapterContainers: el => el.children.filter(n => n.classList.contains('scroll-chapter-section')),
+        invalidateScrollSections: () => { invalidated++; },
+        releaseDistantChapters: () => { released++; },
+    };
+    vm.createContext(ctx);
+    vm.runInContext(`${source.slice(start, end)}\nthis.pruneScrollWindow = pruneScrollWindow;`, ctx);
+
+    ctx.pruneScrollWindow(contentEl, viewport, 'top', 8);
+    assert.equal(state.scrollState.minLoadedChapter, 2, '顶部远章 0 和 1 应被卸载');
+    assert.equal(state.scrollState.maxLoadedChapter, 9);
+    assert.equal(viewport.scrollTop, 4300 - 2 * 540, '顶部卸载后必须同步补偿 scrollTop 防止视口跳动');
+    assert.ok(!children[0].classList.contains('scroll-chapter-divider'), '新首章前不能残留多余分隔条');
+    assert.ok(invalidated > 0 && released > 0);
+
+    // 模拟回滑到第 3 章，从底部裁剪 8、9 章及结尾卡片
+    state.currentChapterIndex = 3;
+    viewport.scrollTop = 550;
+    ctx.pruneScrollWindow(contentEl, viewport, 'bottom', 6);
+    assert.equal(state.scrollState.maxLoadedChapter, 7, '底部远章应按章窗上限裁剪至第 7 章');
+    assert.ok(!children.some(n => n.classList.contains('scroll-book-end-card')), '随末章卸载一并清理书末完结卡片');
+});

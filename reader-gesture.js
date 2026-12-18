@@ -264,10 +264,13 @@
       return 'content';
     }
 
+    var stageLeft = 0;
+
     function onStart(e) {
       var t = e.touches[0];
       var rect = stage.getBoundingClientRect();
-      machine.touchStart({ x: t.clientX - rect.left, y: t.clientY, touches: e.touches.length, kind: kindOf(e.target), width: rect.width });
+      stageLeft = rect.left;
+      machine.touchStart({ x: t.clientX - stageLeft, y: t.clientY, touches: e.touches.length, kind: kindOf(e.target), width: rect.width });
     }
     function onMove(e) {
       if (e.touches.length !== 1) {
@@ -275,8 +278,7 @@
         return;
       }
       var t = e.touches[0];
-      var rect = stage.getBoundingClientRect();
-      if (machine.touchMove({ x: t.clientX - rect.left, y: t.clientY }) && e.cancelable) e.preventDefault();
+      if (machine.touchMove({ x: t.clientX - stageLeft, y: t.clientY }) && e.cancelable) e.preventDefault();
     }
     function onEnd() { machine.touchEnd(); }
     function onCancel() { machine.touchCancel(); }

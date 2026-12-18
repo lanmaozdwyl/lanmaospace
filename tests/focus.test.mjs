@@ -398,3 +398,81 @@ test('专注中途出现只读存储，保留暂停进度，写入恢复后不�
     assert.equal(host.getSnapshot().state.remainingSeconds,600);
     assert.equal(host.getSnapshot().unsaved,false);
 });
+
+test('独立专注宿主切入隐藏原生标签页时撤掉每秒定时器，且提示音结束后自动挂起 AudioContext', async () => {
+    const code = readFileSync(new URL('../focus.js', import.meta.url), 'utf8').replace(/^import .*;\s*$/gm, '');
+    const storage = new Map();
+    const intervals = new Map();
+    const timeouts = new Map();
+    const winListeners = new Map();
+    let seq = 0;
+    let suspends = 0;
+    const mockAudio = {
+        currentTime: 0,
+        state: 'running',
+        destination: {},
+        resume() { this.state = 'running'; return Promise.resolve(); },
+        suspend() { suspends++; this.state = 'suspended'; return Promise.resolve(); },
+        createOscillator: () => ({type: 'sine', frequency: {setValueAtTime() {}}, connect() {}, start() {}, stop() {}}),
+        createGain: () => ({gain: {setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}}, connect() {}}),
+    };
+    const doc = {
+        hidden: false,
+        documentElement: {dataset: {shellPaneActive: '1'}},
+        getElementById: () => null,
+        querySelectorAll: () => [],
+        addEventListener() {},
+    };
+    const win = {
+        AudioContext: function() { return mockAudio; },
+        addEventListener(k, fn) {
+            if (!winListeners.has(k)) winListeners.set(k, []);
+            winListeners.get(k).push(fn);
+        },
+        dispatchEvent(ev) {
+            for (const fn of winListeners.get(ev.type) || []) fn(ev);
+        },
+    };
+    const ctx = vm.createContext({
+        MODES, freshFocus, readFocus, reconcileFocus, changeFocus,
+        document: doc,
+        window: win,
+        CustomEvent: class { constructor(type, init = {}) { this.type = type; this.detail = init.detail; } },
+        localStorage: {getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v)},
+        navigator: {},
+        setInterval: fn => { const id = ++seq; intervals.set(id, fn); return id; },
+        clearInterval: id => { intervals.delete(id); },
+        setTimeout: fn => { const id = ++seq; timeouts.set(id, fn); return id; },
+        clearTimeout: id => { timeouts.delete(id); },
+        getSupabase: async () => ({
+            auth: {
+                async getSession() { return {data: {session: {user: {id: 'battery'}}}, error: null}; },
+                onAuthStateChange() {},
+            },
+        }),
+    });
+    vm.runInContext(code, ctx);
+    await win.__lanmaoFocusReady;
+
+    await ctx.mutate('toggle');
+    assert.equal(intervals.size, 1, '可见独立标签页运行中应启动 1Hz 定时器');
+    assert.equal(timeouts.size, 0);
+
+    doc.documentElement.dataset.shellPaneActive = '0';
+    win.dispatchEvent(new ctx.CustomEvent('lanmao-pane-visibility', {detail: {active: false}}));
+    assert.equal(intervals.size, 0, '切入后台原生标签且无子框架订阅时必须撤销每秒定时器');
+    assert.equal(timeouts.size, 1, '后台仅保留单次到期唤醒定时器');
+
+    doc.documentElement.dataset.shellPaneActive = '1';
+    win.dispatchEvent(new ctx.CustomEvent('lanmao-pane-visibility', {detail: {active: true}}));
+    assert.equal(intervals.size, 1, '切回前台后恢复每秒定时器');
+
+    // 关闭再开启提示音触发 previewChime，待延时定时到期后自动 suspend AudioContext
+    timeouts.clear();
+    await ctx.mutate('sound');
+    await ctx.mutate('sound');
+    assert.equal(suspends, 0);
+    for (const [id, fn] of [...timeouts]) { timeouts.delete(id); fn(); }
+    assert.equal(suspends, 1);
+    assert.equal(mockAudio.state, 'suspended');
+});

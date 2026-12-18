@@ -44,6 +44,19 @@
    send({type:'chrome',hideTabBar});
   }
  }
+ function setTabVisible(active){
+  const next=active?'1':'0';
+  try{
+   const root=document.documentElement;
+   if(root?.dataset){
+    if(root.dataset.shellPaneActive===next)return;
+    root.dataset.shellPaneActive=next;
+   }
+   if(typeof CustomEvent==='function'){
+    window.dispatchEvent(new CustomEvent('lanmao-pane-visibility',{detail:{active:Boolean(active)}}));
+   }
+  }catch{}
+ }
  function pushFocus(detail){
   if(!detail||typeof detail!=='object')return;
   send({
@@ -194,6 +207,7 @@
  window.LanmaoNativeBridge={
   syncTheme,
   syncChrome,
+  setTabVisible,
   pauseFromNotification,
   pauseAmbientFromNotification,
   applySiteTheme,

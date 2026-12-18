@@ -1178,14 +1178,17 @@ test('lib/ambient-visual.mjs 解析全场景可视化主题并尊重减弱动画
     assert.equal(heavyTrain.kind, 'train-rain');
     assert.equal(heavyTrain.intensity, 0.92);
 
-    // attachAmbientVisual：正常标签页激活 rAF，隐藏标签页自动停绘，恢复可见后重开，减弱动画只画一帧
+    // attachAmbientVisual：正常标签页激活 rAF，隐藏标签页/非活跃原生标签自动停绘，恢复可见后重开，稳态不重复测尺寸，减弱动画只画一帧
     let draws = 0;
     let clears = 0;
+    let widthReads = 0;
     const rafQueue = new Map();
     let rafSeq = 0;
     const docListeners = {};
+    const winListeners = {};
     const fakeDoc = {
         hidden: false,
+        documentElement: {dataset: {shellPaneActive: '1'}},
         addEventListener(k, fn) { docListeners[k] = fn; },
         removeEventListener(k) { delete docListeners[k]; },
     };
@@ -1193,6 +1196,8 @@ test('lib/ambient-visual.mjs 解析全场景可视化主题并尊重减弱动画
     const fakeWin = {
         devicePixelRatio: 1,
         matchMedia: () => ({matches: reduced}),
+        addEventListener(k, fn) { winListeners[k] = fn; },
+        removeEventListener(k) { delete winListeners[k]; },
         requestAnimationFrame(fn) { const id = ++rafSeq; rafQueue.set(id, fn); return id; },
         cancelAnimationFrame(id) { rafQueue.delete(id); },
     };
@@ -1201,11 +1206,29 @@ test('lib/ambient-visual.mjs 解析全场景可视化主题并尊重减弱动画
         beginPath() {}, moveTo() {}, lineTo() {}, stroke() { draws++; },
         arc() {}, fill() { draws++; }, ellipse() {}, setTransform() {},
     };
-    const fakeCanvas = {width: 300, height: 110, clientWidth: 300, clientHeight: 110, getContext: () => fakeCtx};
+    const fakeCanvas = {
+        width: 300,
+        height: 110,
+        get clientWidth() { widthReads++; return 300; },
+        get clientHeight() { return 110; },
+        getContext: () => fakeCtx,
+    };
     const ctrl = attachAmbientVisual(fakeCanvas, {win: fakeWin, doc: fakeDoc});
     ctrl.update({state: 'playing', id: 'rain-medium', mix: {visual: true}});
     assert.equal(ctrl.isRunning(), true);
     assert.ok(draws > 0);
+    const readsAfterInit = widthReads;
+    const [firstRafFn] = rafQueue.values();
+    firstRafFn(1000);
+    assert.equal(widthReads, readsAfterInit, '稳态逐帧重绘不得重复读取 canvas.clientWidth 触发回流');
+
+    fakeDoc.documentElement.dataset.shellPaneActive = '0';
+    winListeners['lanmao-pane-visibility']();
+    assert.equal(ctrl.isRunning(), false);
+
+    fakeDoc.documentElement.dataset.shellPaneActive = '1';
+    winListeners['lanmao-pane-visibility']();
+    assert.equal(ctrl.isRunning(), true);
 
     fakeDoc.hidden = true;
     docListeners.visibilitychange();
@@ -1218,11 +1241,16 @@ test('lib/ambient-visual.mjs 解析全场景可视化主题并尊重减弱动画
     reduced = true;
     ctrl.update({state: 'playing', id: 'campfire', mix: {visual: true}});
     assert.equal(ctrl.isRunning(), false);
+    const readsBeforeResize = widthReads;
+    winListeners.resize();
+    assert.ok(widthReads > readsBeforeResize, '窗口尺寸变化后应重测画布尺寸');
 
     ctrl.update({state: 'paused', id: 'campfire', mix: {visual: true}});
     assert.ok(clears > 0);
     ctrl.destroy();
     assert.equal(docListeners.visibilitychange, undefined);
+    assert.equal(winListeners['lanmao-pane-visibility'], undefined);
+    assert.equal(winListeners.resize, undefined);
 });
 
 test('ambient-favorites-sync 合并规则：时间戳优先、90 天墓碑传播删除、50 条上限与缺表/离线回退', async () => {
@@ -1587,4 +1615,42 @@ test('attachMixer 集成云同步：登录后拉取、保存推送、删除墓�
         Object.assign(globalThis, savedGlobals);
         delete globalThis.Option;
     }
+});
+
+test('AmbientPlayer 在全部共享轨暂停淡出完成后自动挂起 idle AudioContext', async () => {
+    const param = () => ({value: 1, setValueAtTime(v) { this.value = v; }, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime(v) { this.value = v; }});
+    const tasks = new Map();
+    let taskSeq = 0;
+    let suspends = 0;
+    const sharedCtx = {
+        currentTime: 0,
+        state: 'running',
+        destination: {},
+        resume() { this.state = 'running'; return Promise.resolve(); },
+        suspend() { suspends++; this.state = 'suspended'; return Promise.resolve(); },
+        decodeAudioData: () => Promise.resolve({duration: 46}),
+        createGain: () => ({gain: param(), connect() {}, disconnect() {}}),
+        createBufferSource: () => ({connect() {}, disconnect() {}, start() {}, stop() {}}),
+    };
+    const mkPlayer = () => new AmbientPlayer({
+        createContext: () => sharedCtx,
+        schedule: fn => { const id = ++taskSeq; tasks.set(id, fn); return id; },
+        cancel: id => tasks.delete(id),
+        fetchAudio: async () => ({ok: true, arrayBuffer: async () => new ArrayBuffer(4)}),
+    });
+
+    const p1 = mkPlayer();
+    const p2 = mkPlayer();
+    await p1.play('stream');
+    await p2.play('forest');
+
+    p1.pause();
+    assert.equal(suspends, 0, 'p1 淡出未结束时不得挂起共享 AudioContext');
+    for (const [id, fn] of [...tasks]) { tasks.delete(id); fn(); }
+    assert.equal(suspends, 0, 'p2 仍在播放时不得因 p1 暂停而挂起共享 AudioContext');
+
+    p2.pause();
+    for (const [id, fn] of [...tasks]) { tasks.delete(id); fn(); }
+    assert.equal(suspends, 1, '全部声轨暂停且淡出结束后应挂起 AudioContext 释放音频硬件功耗');
+    assert.equal(sharedCtx.state, 'suspended');
 });

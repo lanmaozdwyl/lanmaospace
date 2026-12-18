@@ -5,7 +5,7 @@ import {isPaneActive, sameOriginTopWindow} from './lib/core/lifecycle.mjs';
 import {attachTopFocusHost, registerFocusHost} from './lib/core/focus-store.mjs';
 const $=id=>document.getElementById(id);
 const originalTitle=typeof document!=='undefined'?document.title:'';
-let state=freshFocus(Date.now()),key=null,ended=false,working=false,audio=null,timer=null,bgTimeout=null,lastSignal=null,remoteHost=null,unsubRemote=null,paneVisible=true;
+let state=freshFocus(Date.now()),key=null,ended=false,working=false,audio=null,audioSuspendTimer=null,timer=null,bgTimeout=null,lastSignal=null,remoteHost=null,unsubRemote=null,paneVisible=true;
 let unsaved=false, readable=false, lastRead, queuedPause=null;
 const hostSubscribers=new Set();
 function safeClearInterval(id){if(id&&typeof clearInterval==='function')clearInterval(id);}
@@ -36,12 +36,25 @@ function syncScheduler(){
  safeClearTimeout(bgTimeout);bgTimeout=null;
  if(remoteHost||!key||ended||!state.isRunning)return;
  const hidden=typeof document.hidden==='boolean'?document.hidden:false;
- if(hidden&&typeof setTimeout==='function'&&state.endTime>0){
+ const needsSecondTicks=!hidden&&(isPaneVisible()||hostSubscribers.size>0);
+ if(!needsSecondTicks&&typeof setTimeout==='function'&&state.endTime>0){
   bgTimeout=setTimeout(()=>pulse(true),Math.max(0,state.endTime-Date.now())+50);
   bgTimeout?.unref?.();
  }else if(typeof setInterval==='function'){
   timer=setInterval(pulse,1000);
  }
+}
+function scheduleAudioSuspend(delayMs){
+ safeClearTimeout(audioSuspendTimer);audioSuspendTimer=null;
+ if(!audio||typeof audio.suspend!=='function'||typeof setTimeout!=='function')return;
+ const ctx=audio;
+ audioSuspendTimer=setTimeout(()=>{
+  audioSuspendTimer=null;
+  if(audio===ctx&&ctx.state==='running'){
+   try{ctx.suspend()?.catch?.(()=>{});}catch{}
+  }
+ },delayMs);
+ audioSuspendTimer?.unref?.();
 }
 const status=$('focus-storage-status');
 function notify(text){if(status)status.textContent=text;}
@@ -66,6 +79,7 @@ async function sound(mode='focus'){
  if(!state.sound)return;
  try{sendDesktopNotification(mode);}catch(_){}
  try{
+  safeClearTimeout(audioSuspendTimer);audioSuspendTimer=null;
   audio??=new(window.AudioContext||window.webkitAudioContext)();
   if(audio.state==='suspended')await audio.resume().catch(()=>{});
   const t=audio.currentTime;
@@ -92,6 +106,7 @@ async function sound(mode='focus'){
    o2.connect(g2);g2.connect(audio.destination);
    o2.start(t+delay);o2.stop(t+delay+dur*0.7);
   }
+  scheduleAudioSuspend(1800);
  }catch(_){}
  try{
   const pattern=(mode==='short-break'||mode==='long-break')?[150,100,150]:[200,100,200,100,350];
@@ -101,6 +116,7 @@ async function sound(mode='focus'){
 function previewChime(){
  if(!state.sound)return;
  try{
+  safeClearTimeout(audioSuspendTimer);audioSuspendTimer=null;
   audio??=new(window.AudioContext||window.webkitAudioContext)();
   if(audio.state==='suspended')audio.resume().catch(()=>{});
   const t=audio.currentTime;
@@ -111,9 +127,22 @@ function previewChime(){
   g.gain.exponentialRampToValueAtTime(0.001,t+0.3);
   o.connect(g);g.connect(audio.destination);
   o.start(t);o.stop(t+0.3);
+  scheduleAudioSuspend(600);
  }catch(_){}
 }
-function unlockAudio(){try{audio??=new(window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume().catch(()=>{});}catch{}}
+function unlockAudio(){
+ try{
+  safeClearTimeout(audioSuspendTimer);audioSuspendTimer=null;
+  audio??=new(window.AudioContext||window.webkitAudioContext)();
+  if(audio.state==='suspended'){
+   const res=audio.resume?.();
+   if(res&&typeof res.then==='function')res.then(()=>scheduleAudioSuspend(300),()=>{});
+   else scheduleAudioSuspend(300);
+  }else if(audio.state==='running'){
+   scheduleAudioSuspend(300);
+  }
+ }catch{}
+}
 function text(id,value){const el=$(id);if(el && el.textContent!==value)el.textContent=value;}
 function syncAmbientButton(){
  let enabled=true;
@@ -400,7 +429,10 @@ window.addEventListener('lanmao-pane-visibility',event=>{
  paneVisible=event?.detail?.active!==false;
  if(paneVisible){
   if(remoteHost){const snap=remoteHost.getSnapshot?.();if(snap){state=snap.state;key=snap.key;ended=snap.ended;}}
+  else if(key&&!ended){pulse(true);syncScheduler();}
   paint();
+ }else if(!remoteHost&&key&&!ended){
+  syncScheduler();
  }
 });
 window.addEventListener('pagehide',event=>{
@@ -466,7 +498,7 @@ async function init(){try{
  const client=await getSupabase(),{data,error}=typeof getCachedSession==='function'?await getCachedSession({client}):await client.auth.getSession();if(error||!data.session)return;
  if(remoteHost)return;
  const uid=data.session.user.id;key='lanmao_focus_v3_'+uid;await mutate('tick');publishNativeFocus();
- client.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||(session?.user?.id&&session.user.id!==uid)){ended=true;unsaved=false;lastRead=undefined;readable=false;safeClearInterval(timer);timer=null;safeClearTimeout(bgTimeout);bgTimeout=null;setZenMode(false);state=freshFocus(Date.now());publishNativeFocus();document.title=originalTitle||'Lanmao Space | 蓝昴空间';emitHostState();paint();panel(false);audio?.close().catch(()=>{});}});
+ client.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||(session?.user?.id&&session.user.id!==uid)){ended=true;unsaved=false;lastRead=undefined;readable=false;safeClearInterval(timer);timer=null;safeClearTimeout(bgTimeout);bgTimeout=null;safeClearTimeout(audioSuspendTimer);audioSuspendTimer=null;setZenMode(false);state=freshFocus(Date.now());publishNativeFocus();document.title=originalTitle||'Lanmao Space | 蓝昴空间';emitHostState();paint();panel(false);audio?.close().catch(()=>{});}});
  if(!topWin){
   const hostApi={
    getSnapshot:()=>({state:{...state},key,ended,unsaved}),

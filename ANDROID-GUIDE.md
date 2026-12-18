@@ -16,8 +16,9 @@
 3. **本机数据与文件导出**
    - 原生 WebView 仅在应用内打开 `https://lanmaospace-app.pages.dev`，在线与离线共用同一来源的书架和学习记录。外部 HTTPS、QQ 和邮箱链接交给系统应用。拒绝 HTTP、混合内容与本地 `file://` 访问。
    - `LanmaoFiles` 只接受可信来源主框架的导出请求，每块最多 64 KiB，每个文件最多 64 MiB。原生端校验字节数并关闭输出流后才返回 `done`。超限书架按书分卷，学习记录只放在第 1 卷。单本仍超限时需用户确认，跳过的书目记入首卷的 `omittedBooks`。
-4. **后台伴读播放与专注倒计时前台服务**：
-   - 通过独立通道 `LanmaoNative` 将网页主题、底栏显隐、专注钟与各标签伴读状态同步到原生 `LanmaoForegroundService`（`foregroundServiceType="mediaPlayback"`），仅对单一专注归属标签下发全暂停、对其余标签仅暂停伴读，避免多实例双次切换竞态；申请 `PARTIAL_WAKE_LOCK`（最长 4 小时兜底超时）并在通知栏展示原生倒计时与“暂停”操作按钮。
+4. **后台伴读播放、专注倒计时与低功耗休眠**：
+   - 通过独立通道 `LanmaoNative` 将网页主题、底栏显隐、专注钟与各标签伴读状态同步到原生 `LanmaoForegroundService`（`foregroundServiceType="mediaPlayback"`），仅对单一专注归属标签下发全暂停、对其余标签仅暂停伴读，避免多实例双次切换竞态；仅在 `ambientPlaying` 时持有 `PARTIAL_WAKE_LOCK`（最长 4 小时兜底超时），纯专注计时依赖 `FocusAlarmReceiver` 闹钟唤醒与通知栏原生倒计时并释放 WakeLock，降低 Doze 耗电。
+   - `MainActivity` 通过 `LanmaoNativeBridge.setTabVisible(...)` 在切换标签、页面加载完成及退入/回到前台时向各标签同步 `shellPaneActive` 与 `lanmao-pane-visibility` 事件，使隐藏标签页停绘声景 Canvas 动画并撤掉独立 1 秒计时器；应用退到后台（`onStop()`）时仅对未播放音频、未承担当前计时且无在途文件导出的空闲 `WebView` 调用 `onPause()`。
    - 使用 `FocusAlarmReceiver` 结合 `AlarmManager` 调度后台/锁屏结束提醒（按 `endTime` 去重，前台已由网页发声时不重复响铃）；兼容 Android 13+ `POST_NOTIFICATIONS` 运行时权限与 Android 14 动态广播 `RECEIVER_NOT_EXPORTED`。
 5. **动态深浅色系统栏与返回键层级**：
    - `native-bridge.js` 监听 `data-theme`、`data-reader-theme` 与系统 `prefers-color-scheme`，实时把实际页面背景色与深浅模式回传 `MainActivity` 调整状态栏、导航栏与原生底栏色彩及图标亮度。
@@ -32,7 +33,8 @@
 - 安卓壳加载内置脚本、图片等资源时跳过网络状态查询。需要联网的页面和找不到内置文件的主页面仍会检查网络。注入脚本在当前 Activity 内复用，启动时的更新检查由首次 `onResume` 触发。
 - 首次打开 PDF 才加载阅读组件。页面和 PDF Worker 共用 `lib/pdf-compat.mjs`，按需补齐 `Promise.withResolvers` 和数组的 `at`。Worker 无法启动且缺少 `structuredClone` 时，可通过 `MessageChannel` 在页面内传递消息。旧版 WebView 仍需支持 JavaScript 模块和组件使用的语法。升级 `lib/pageflipopen/pageflipopen.js` 或 `pdf.worker.mjs` 时应保留本地兼容改动，同步检查两端引用的版本。
 - 浏览器报告的设备内存不超过 2 GB，或 WebGL 2 无法初始化时，使用 Canvas 2D 单页模式。页面图像缓存同时限制页数和累计像素。低内存设备最多 3 页、4 × 1024² 像素，其他窄屏或触屏设备最多 6 页、8 × 1024² 像素，其余设备最多 10 页、16 × 1024² 像素。显示画布另有限制，缓存上限不能用来推算整个进程的内存占用。
-- 文本解析线程空闲 60 秒后释放。离开阅读标签或收到系统内存压力通知时，阅读器也会回收空闲线程、远处的章节副本和当前视图以外的 PDF 页面缓存。只有保存成功且可从本机数据库重读的正文才会卸载。临时阅读的文件仍需另存原件，退出应用后可能丢失。
+- 文本解析线程空闲 60 秒后释放。离开阅读标签或收到系统内存压力通知时，阅读器也会回收空闲线程、远处的章节副本、长卷视口外远章及当前视图以外的 PDF 页面缓存。只有保存成功且可从本机数据库重读的正文才会卸载。临时阅读的文件仍需另存原件，退出应用后可能丢失。
+- 长卷连续滚动限制同时挂载的章节窗口（常规 8 章、<=4GB 内存设备 6 章，内存告警进一步收紧至 4 章），上下滑动按需加载并同步补偿 `scrollTop`，并对 `.scroll-chapter-section` 启用 `contain: layout style`、缓存手势舞台左边距与 `scroll` 回调去重，减少触控与滚动重排。
 
 ## 本地打包前置命令
 ```powershell
@@ -57,3 +59,5 @@ release 不再回退调试签名。GitHub 工作流（`.github/workflows/build-a
 - 打开目录或排版面板后按系统返回键，验证正文能翻页、滚动或缩放，再按一次应回书架。外部 QQ 链接应交给系统应用。
 - 从首页两次进入「今日复习」，确认能打开问题或无到期卡提示，已填写的答案保持不变。
 - 在专注计时结束、切换学习阶段和重复点击通知暂停时，核对统计、剩余时间和下一轮提醒。
+- 切离带有动态声景视觉动画的学习/首页标签进入阅读页并息屏/退至后台，确认音频或专注计时仍不断流；仅开纯番茄钟息屏等待到点提醒正常触发，唤醒后时间与统计准确。
+- 长卷连续滚动模式连续下翻 10 章以上并回滑重读前章，确认无页面跳动、划线/书签定位准确且滑动流畅。

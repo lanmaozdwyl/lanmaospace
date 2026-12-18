@@ -520,6 +520,7 @@ public class MainActivity extends Activity {
     if(bridgeReady&&trusted(parsed)){
      injectAssetScript(view,"download.js","导出组件加载失败，请重新打开应用。");
      injectAssetScript(view,"native-bridge.js",null);
+     notifyTabVisibility(view,foreground&&tabIndex==activeTab);
      String scrollId=pendingScrollId[tabIndex];
      if(scrollId!=null&&!scrollId.isEmpty()){
       pendingScrollId[tabIndex]=null;
@@ -614,6 +615,7 @@ public class MainActivity extends Activity {
   WebView prev=activeWebView();
   if(prev!=null){
    // Keep inactive tabs invisible instead of calling onPause() so ambient playback & timers stay alive.
+   notifyTabVisibility(prev,false);
    if(activeTab==TAB_READER)trimReaderMemory();
    prev.setVisibility(View.INVISIBLE);
    prev.clearFocus();
@@ -645,6 +647,7 @@ public class MainActivity extends Activity {
   updateBottomBarVisibility();
   applySystemBars(dark,bg);
   next.evaluateJavascript("window.LanmaoNativeBridge&&window.LanmaoNativeBridge.syncTheme()",null);
+  notifyTabVisibility(next,foreground);
  }
 
  private void openInTab(int targetTab,String fullUrl,String fragment,String query){
@@ -1082,9 +1085,29 @@ public class MainActivity extends Activity {
    WebView current=activeWebView();
    if(current!=null){
     current.evaluateJavascript("window.LanmaoNativeBridge&&window.LanmaoNativeBridge.syncTheme()",null);
+    notifyTabVisibility(current,true);
    }
   }catch(Throwable ignored){}
   AppUpdateChecker.checkForUpdates(this,false);
+ }
+
+ private void notifyTabVisibility(WebView view,boolean active){
+  if(view==null)return;
+  try{
+   String url=view.getUrl();
+   if(url!=null&&trusted(Uri.parse(url))){
+    view.evaluateJavascript("window.LanmaoNativeBridge&&window.LanmaoNativeBridge.setTabVisible("+(active?"true":"false")+")",null);
+   }
+  }catch(Throwable ignored){}
+ }
+
+ private boolean isTabBusyInBackground(int tabIndex){
+  if(tabIndex<0||tabIndex>=TAB_COUNT)return false;
+  if(tabAmbientPlaying[tabIndex])return true;
+  if(focusRunning&&focusOwnerTab==tabIndex)return true;
+  if((saveId!=null||savePickerOpen)&&saveTab==tabIndex)return true;
+  if(fileCallback!=null&&tabIndex==activeTab)return true;
+  return false;
  }
 
  private void trimReaderMemory(){
@@ -1106,6 +1129,18 @@ public class MainActivity extends Activity {
  @Override protected void onPause(){
   foreground=false;
   super.onPause();
+ }
+
+ @Override protected void onStop(){
+  super.onStop();
+  try{
+   notifyTabVisibility(activeWebView(),false);
+   for(int i=0;i<TAB_COUNT;i++){
+    if(tabViews[i]!=null&&!isTabBusyInBackground(i)){
+     tabViews[i].onPause();
+    }
+   }
+  }catch(Throwable ignored){}
  }
 
  @Override public void onConfigurationChanged(Configuration newConfig){

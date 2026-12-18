@@ -1,3 +1,10 @@
+# 2026-12-18 长卷阅读流畅度与安卓后台耗电控制
+
+本轮聚焦“安卓耗电控制 + 阅读器滑动/长卷流畅度”两项代码优化：
+- **安卓耗电控制**：`LanmaoForegroundService` 改为仅在播放伴读声音时持有 `PARTIAL_WAKE_LOCK`，纯专注计时依靠 `FocusAlarmReceiver` 闹钟与原生倒计时、释放 WakeLock；`MainActivity` + `native-bridge.js` 向原生隐藏标签页与退入后台时分发 `setTabVisible`（`shellPaneActive` / `lanmao-pane-visibility`），使 `lib/ambient-visual.mjs` 停止不可见 Canvas 循环与逐帧重测尺寸、使无子框架订阅的 `focus.js` 切换为单次到期唤醒；`MainActivity.onStop()` 仅暂停无声景/无专注/无在途导出的空闲 WebView；`AmbientPlayer`（含共享上下文的多轨引用检查）、`focus.js` 提示音与 `reader.js` 翻页声在空闲后自动 `suspend()` `AudioContext`。
+- **阅读器流畅度**：`reader-gesture.js` 将 `getBoundingClientRect()` 缓存至 `touchstart`；`reader.js` 为横向滑页提前设置 `will-change: transform` 并在动画后回收、长卷连续滚动启用双向章节窗口（常规 8 章 / `deviceMemory <= 4` 为 6 章 / 内存压力 4 章）与 `scrollTop` 同步补偿、段落锚点二分定位、`updateFooterInfo`/`updateSlider` 去重、隐藏菜单时跳过书签 DOM 重算；`reader.css` 对 `.scroll-chapter-section` 启用 `contain: layout style`。已同步更新页面 `?v=20261218a` 静态资源版本。
+- **验收状态**：按暂停测试要求，本轮仅完成 `node --check` 与 `git diff --check` 静态检查，已补写 5 组回归单测用例但尚未执行，未构建 APK、未操作真机、未推送远端。
+
 # 2026-12-17 安卓启动与长文档阅读优化
 
 本轮保留原有数据库格式。安卓壳减少重复的联网查询和脚本读取，书架按变化更新卡片。长目录每组最多 100 项，低内存或无法初始化 WebGL 2 的设备使用单页 PDF。缓存限制、兼容补丁和验收步骤见[安卓维护说明](ANDROID-GUIDE.md#阅读器兼容与内存管理)。

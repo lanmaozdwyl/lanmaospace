@@ -197,7 +197,11 @@ public class LanmaoForegroundService extends Service {
                 return START_NOT_STICKY;
             }
 
-            acquireWakeLock();
+            if (ambientPlaying) {
+                acquireWakeLock();
+            } else {
+                releaseWakeLock();
+            }
             Notification notification = buildOngoingNotification();
             if (foregroundPromoted) {
                 NotificationManager nm = Build.VERSION.SDK_INT >= 23

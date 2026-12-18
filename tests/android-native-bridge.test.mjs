@@ -471,3 +471,28 @@ test('安卓更新按可用安装包判断，网页先发布、附件未就绪�
     if (result.skip) return t.skip(result.skip);
     assert.match(result.stdout, /AppUpdatePolicy OK/);
 });
+
+test('Android 省电控制：纯专注计时释放 WakeLock、隐藏标签页通知显隐、后台仅暂停空闲 WebView', () => {
+    const f = createBridgeFixture();
+    f.windowObj.LanmaoNativeBridge.setTabVisible(false);
+    assert.equal(f.rootEl.dataset.shellPaneActive, '0');
+    assert.deepEqual(f.dispatched.filter(t => t === 'lanmao-pane-visibility'), ['lanmao-pane-visibility']);
+    // 重复设置同一状态不重复派发事件
+    f.windowObj.LanmaoNativeBridge.setTabVisible(false);
+    assert.equal(f.dispatched.filter(t => t === 'lanmao-pane-visibility').length, 1);
+
+    let lastActive = null;
+    f.windowObj.addEventListener('lanmao-pane-visibility', ev => { lastActive = ev.detail?.active; });
+    f.windowObj.LanmaoNativeBridge.setTabVisible(true);
+    assert.equal(f.rootEl.dataset.shellPaneActive, '1');
+    assert.equal(lastActive, true);
+
+    const service = read('android/app/src/main/java/space/lanmao/app/LanmaoForegroundService.java');
+    assert.match(service, /if\s*\(\s*ambientPlaying\s*\)\s*\{\s*acquireWakeLock\(\);\s*\}\s*else\s*\{\s*releaseWakeLock\(\);\s*\}/);
+
+    const mainActivity = read('android/app/src/main/java/space/lanmao/app/MainActivity.java');
+    assert.ok(mainActivity.includes('notifyTabVisibility(prev,false)'), '切离标签页时必须通知网页进入隐藏态');
+    assert.ok(mainActivity.includes('notifyTabVisibility(next,foreground)'), '切入标签页时必须同步真实前后台显隐');
+    assert.ok(mainActivity.includes('notifyTabVisibility(current,true)'), 'onResume 时必须恢复激活标签页可见态');
+    assert.match(mainActivity, /protected void onStop\(\)[\s\S]*notifyTabVisibility\(activeWebView\(\),false\)[\s\S]*!isTabBusyInBackground\(i\)[\s\S]*tabViews\[i\]\.onPause\(\)/, 'onStop 时仅暂停非忙闲置 WebView');
+});
