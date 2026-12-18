@@ -48,6 +48,11 @@ public final class AppUpdatePolicyTest {
         AppUpdatePolicy missingInstall = new AppUpdatePolicy("", WEB, WEB, "1.3", "", "", "",
                 "1.3.29", link("1.3.29"), "notes");
         assert !missingInstall.hasUpdate && !missingInstall.complete;
+        AppUpdatePolicy domesticEdge = check(WEB, "1.3", "1.3.30", AppUpdatePolicy.SITE_APK);
+        assert domesticEdge.hasUpdate && domesticEdge.complete;
+        assert domesticEdge.downloadUrl.equals(AppUpdatePolicy.SITE_APK);
+        AppUpdatePolicy emptyEdgeVersion = check(WEB, "1.3", "", AppUpdatePolicy.SITE_APK);
+        assert !emptyEdgeVersion.hasUpdate && !emptyEdgeVersion.complete;
         System.out.println("AppUpdatePolicy OK");
     }
 }

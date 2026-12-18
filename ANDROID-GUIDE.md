@@ -23,8 +23,8 @@
 5. **动态深浅色系统栏与返回键层级**：
    - `native-bridge.js` 监听 `data-theme`、`data-reader-theme` 与系统 `prefers-color-scheme`，实时把实际页面背景色与深浅模式回传 `MainActivity` 调整状态栏、导航栏与原生底栏色彩及图标亮度。
    - 系统返回键按顺序关闭：原生“更多”弹窗 -> 网页弹窗 `dialog` -> 专注禅定模式 -> 悬浮番茄钟 -> 阅读抽屉 -> 阅读正文返回书架 -> 当前标签历史后退 -> 返回首页标签 / 退出应用。
-6. **版本更新检测与推送提醒（`AppUpdateChecker`）**：
-   - 启动与回到前台时检查站点配置和 GitHub 正式发布。完成一次有效检查后，30 分钟内不会再次自动检查。手动查询可以复用正在进行的请求。
+6. **版本更新检测与国内直连闭环（`AppUpdateChecker`）**：
+   - 启动与回到前台时优先检查站点配置（`config/version.json`）与边缘发行元数据（`https://lanmaospace-app.pages.dev/lanmaospace-release.json`，由 Cloudflare Pages `_worker.js` 流式反代 GitHub Release `lanmaospace-release.json`）；若边缘元数据不可用再兜底查询 GitHub API，并在校验通过后优先走 `https://lanmaospace-app.pages.dev/lanmaospace.apk` 国内直连下载。完成一次有效检查后，30 分钟内不会再次自动检查，手动查询可复用进行中的请求。
    - 安装包的版本、地址和发布说明取自同一来源。网页先更新时等待安装包，查询失败时提示稍后再试。低于最低兼容版本且可获取兼容包时才强制提示，避免无法继续操作。忽略版本后清除对应的提醒。
    - 原生“更多”菜单提供「检查版本更新」手动入口，展示当前安装版本号并立即检查最新版本状态。
 
@@ -44,7 +44,7 @@ gradle :app:assembleDebug --no-daemon
 ```
 
 ## 稳定签名与发布
-release 不再回退调试签名。GitHub 工作流（`.github/workflows/build-apk.yml`）先执行 `node scripts/sync-android-web.mjs` 与 debug 编译，四个签名 Secrets 齐备后才生成并发布签名 APK（`v1.3.<run_number>`，递增 `versionCode`）。
+release 不再回退调试签名。GitHub 工作流（`.github/workflows/build-apk.yml`）先执行 `node scripts/sync-android-web.mjs`、`verify-android-sync.mjs`、安卓桥接与同步单测及 debug 编译，四个签名 Secrets 齐备后才生成并发布签名 APK（`v1.3.<run_number>`，递增 `versionCode`），同时动态定位 `apksigner` 验签并产出 `lanmaospace.apk.sha256` 与 `lanmaospace-release.json` 一并上传至 Release，供站点 `_worker.js` 反代查询与国内直连升级。
 
 本机准备与 Secrets 管理方式不变：执行 `python scripts/setup-android-signing.py` 生成受 Windows DPAPI 保护的密钥库；不可每次重新生成密钥，否则无法覆盖更新。
 
@@ -61,3 +61,4 @@ release 不再回退调试签名。GitHub 工作流（`.github/workflows/build-a
 - 在专注计时结束、切换学习阶段和重复点击通知暂停时，核对统计、剩余时间和下一轮提醒。
 - 切离带有动态声景视觉动画的学习/首页标签进入阅读页并息屏/退至后台，确认音频或专注计时仍不断流；仅开纯番茄钟息屏等待到点提醒正常触发，唤醒后时间与统计准确。
 - 长卷连续滚动模式连续下翻 10 章以上并回滑重读前章，确认无页面跳动、划线/书签定位准确且滑动流畅。
+- 点击原生“更多 → 检查版本更新”确认直接命中站点发行元数据与国内 APK 下载地址；深色模式下打开首页右上角悬浮番茄钟，确认“开始专注”保持蓝底白字且与“伴读联动”按钮区分清晰。

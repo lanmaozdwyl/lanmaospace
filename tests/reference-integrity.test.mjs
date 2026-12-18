@@ -140,5 +140,6 @@ test('采集器抓得住"文件不存在"和"存在但不发布"', () => {
     assert.equal(buildTargets().has('HANDOFF.md'), false, 'build.mjs 开始把文档拷进 dist 了');
     // 跳转与代理路径必须继续豁免，否则第一条真测试会被 /lanmaospace.apk 卡住。
     assert.equal(normalize('index.html', '/lanmaospace.apk'), null, '_redirects 里的路径不该被当成缺文件');
+    assert.equal(normalize('_routes.json', '/lanmaospace-release.json'), null, '边缘反代版本元数据路径应通过 _redirects 豁免');
     assert.equal(normalize('script.js', 'https://cdn.jsdelivr.net/x.js'), null, '外部域不该进站内引用检查');
 });

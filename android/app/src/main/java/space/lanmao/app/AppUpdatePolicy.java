@@ -38,6 +38,10 @@ final class AppUpdatePolicy {
         return !version.isEmpty() && (REPO + "v" + version + "/lanmaospace.apk").equals(url);
     }
 
+    static boolean isTrustedReleaseDownload(String version, String url) {
+        return !version.isEmpty() && (isReleaseFile(version, url) || SITE_APK.equals(url));
+    }
+
     private static String webVersion(String value) {
         return value != null && value.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}(\\.[0-9]{1,9})?")
                 ? value : "";
@@ -51,7 +55,7 @@ final class AppUpdatePolicy {
         androidMinVersion = normalizeVersion(minimum);
         String config = normalizeVersion(configVersion);
         String release = normalizeVersion(releaseVersion);
-        boolean published = isReleaseFile(release, releaseUrl);
+        boolean published = isTrustedReleaseDownload(release, releaseUrl);
         boolean configured = !config.isEmpty() && (isReleaseFile(config, configUrl)
                 || (SITE_APK.equals(configUrl) && published && config.equals(release)));
         boolean useConfig = configured && (!published || compareVersion(config, release) > 0);

@@ -2917,7 +2917,7 @@ body[data-theme="dark"] .spotlight-footer kbd {
         background: rgba(255, 255, 255, 0.06);
     }
     body:not([data-theme="light"]) .pomodoro-mode-btn {
-        color: #8e8e93;
+        color: #b0b0b8;
     }
     body:not([data-theme="light"]) .pomodoro-mode-btn.active {
         background: #3a3a3c;
@@ -2930,6 +2930,20 @@ body[data-theme="dark"] .spotlight-footer kbd {
         background: rgba(255, 255, 255, 0.08);
         border-color: rgba(255, 255, 255, 0.1);
         color: #f5f5f7;
+    }
+    body:not([data-theme="light"]) .pomodoro-act-primary {
+        background: #0071e3;
+        border-color: #0071e3;
+        color: #ffffff;
+    }
+    body:not([data-theme="light"]) .pomodoro-act-primary:hover {
+        background: #0066cc;
+        border-color: #0066cc;
+    }
+    body:not([data-theme="light"]) .pomodoro-act-ambient {
+        background: rgba(10, 132, 255, 0.18);
+        border-color: rgba(10, 132, 255, 0.36);
+        color: #64b5ff;
     }
 }
 body[data-theme="dark"] .pomodoro-toggle-btn {
@@ -2953,7 +2967,7 @@ body[data-theme="dark"] .pomodoro-modes {
     background: rgba(255, 255, 255, 0.06);
 }
 body[data-theme="dark"] .pomodoro-mode-btn {
-    color: #8e8e93;
+    color: #b0b0b8;
 }
 body[data-theme="dark"] .pomodoro-mode-btn.active {
     background: #3a3a3c;
@@ -2966,6 +2980,20 @@ body[data-theme="dark"] .pomodoro-act-btn {
     background: rgba(255, 255, 255, 0.08);
     border-color: rgba(255, 255, 255, 0.1);
     color: #f5f5f7;
+}
+body[data-theme="dark"] .pomodoro-act-primary {
+    background: #0071e3;
+    border-color: #0071e3;
+    color: #ffffff;
+}
+body[data-theme="dark"] .pomodoro-act-primary:hover {
+    background: #0066cc;
+    border-color: #0066cc;
+}
+body[data-theme="dark"] .pomodoro-act-ambient {
+    background: rgba(10, 132, 255, 0.18);
+    border-color: rgba(10, 132, 255, 0.36);
+    color: #64b5ff;
 }
 
 /* ===================================================================

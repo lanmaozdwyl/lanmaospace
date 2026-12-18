@@ -1,3 +1,10 @@
+# 2026-12-18（续）安卓国内直连更新闭环、深色番茄钟对比度与发版流程
+
+- **国内直连应用内更新**：`_worker.js` / `_routes.json` / `_redirects` 新增 `/lanmaospace-release.json` 边缘代理，`.github/workflows/build-apk.yml` 在构建签名 APK 后自动生成并随 Release 附带 `lanmaospace-release.json`（含 `version`、`apkUrl`、`apkSize`、`sha256` 等）；`AppUpdateChecker.java` 优先读取站点发行元数据再兜底 GitHub API，并统一优先通过 `https://lanmaospace-app.pages.dev/lanmaospace.apk` 发起下载；`AppUpdatePolicy.java` 新增 `isTrustedReleaseDownload` 认可站点边缘 APK 地址。
+- **深色番茄钟按钮对比度**：`style.css` 在系统暗色（`@media (prefers-color-scheme: dark)`）与手动暗色（`body[data-theme="dark"]`）下为 `.pomodoro-act-primary` 补齐 `#0071e3` / `#ffffff` 覆盖、提升 `.pomodoro-act-ambient` 与 `.pomodoro-mode-btn` 对比度，并对齐全站 9 份页面 `style.css?v=20261218a`（`offline.html` / `404.html` 维持 `/style.css` 不破坏离线预缓存）。
+- **APK 发布流程加固**：`.github/workflows/build-apk.yml` 增加 `tests/android-native-bridge.test.mjs` 与 `tests/android-sync.test.mjs` 预检，并改为动态查找 `$ANDROID_HOME/build-tools` 下的 `apksigner` 验签。
+- **验收状态**：按暂停测试要求，本轮仅完成 `node --check`、JSON 解析、CSS 规则结构静态检查、Java 括号配平与 `git diff --check`，已补写 5 处单测但尚未执行，未构建 APK、未操作真机、未推送远端。
+
 # 2026-12-18 长卷阅读流畅度与安卓后台耗电控制
 
 本轮聚焦“安卓耗电控制 + 阅读器滑动/长卷流畅度”两项代码优化：

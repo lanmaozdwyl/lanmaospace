@@ -102,7 +102,7 @@ test('_worker.js 与 _routes.json 必须进 dist，且不能再拷贝 functions 
     assert.ok(files.has('_routes.json'), '漏了 _routes.json 会让所有静态资源与音频都消耗函数额度');
     const routes = JSON.parse(readFileSync(new URL('../_routes.json', import.meta.url), 'utf8'));
     assert.equal(routes.version, 1);
-    assert.deepEqual(routes.include, ['/sbproxy', '/sbproxy/*', '/lanmaospace.apk', '/lanmaospace.apk.sha256']);
+    assert.deepEqual(routes.include, ['/sbproxy', '/sbproxy/*', '/lanmaospace.apk', '/lanmaospace.apk.sha256', '/lanmaospace-release.json']);
     assert.deepEqual(routes.exclude, []);
     const dirs = new Set(manifest.dirs || []);
     assert.ok(!dirs.has('functions'), 'functions 目录已随 Pages Functions 版代理删除，列入会让 cpSync ENOENT 打断构建');
@@ -300,6 +300,60 @@ test('/lanmaospace.apk 方法限制、精确路径回退与上游异常 502 防�
         assert.equal(netErr.status, 502);
         assert.equal(netErr.headers.get('cache-control'), 'no-store');
         assert.equal(netErr.headers.get('x-content-type-options'), 'nosniff');
+    } finally {
+        globalThis.fetch = keep;
+    }
+});
+
+test('/lanmaospace-release.json 边缘版本元数据反代：返回 JSON 缓存策略与方法/异常隔离', async () => {
+    const keep = globalThis.fetch;
+    let requestedUrl = '';
+    const sampleMeta = JSON.stringify({
+        version: '1.3.42',
+        apkUrl: `${SITE}/lanmaospace.apk`,
+        apkSize: 10136298,
+    });
+    try {
+        globalThis.fetch = async request => {
+            requestedUrl = request.url;
+            return new Response(sampleMeta, {
+                status: 200,
+                headers: {
+                    'content-length': String(sampleMeta.length),
+                    'set-cookie': 'secret=1',
+                },
+            });
+        };
+        const res = await worker.fetch(new Request(`${SITE}/lanmaospace-release.json`), env);
+        assert.equal(res.status, 200);
+        assert.equal(requestedUrl, 'https://github.com/lanmaozdwyl/lanmaospace/releases/latest/download/lanmaospace-release.json');
+        assert.equal(res.headers.get('content-type'), 'application/json; charset=utf-8');
+        assert.equal(res.headers.get('content-disposition'), 'inline; filename="lanmaospace-release.json"');
+        assert.equal(res.headers.get('cache-control'), 'public, max-age=180');
+        assert.equal(res.headers.get('set-cookie'), null);
+        assert.deepEqual(await res.json(), JSON.parse(sampleMeta));
+
+        const headRes = await worker.fetch(new Request(`${SITE}/lanmaospace-release.json`, { method: 'HEAD' }), env);
+        assert.equal(headRes.status, 200);
+        assert.equal(await headRes.text(), '');
+
+        const postRes = await worker.fetch(new Request(`${SITE}/lanmaospace-release.json`, { method: 'POST' }), env);
+        assert.equal(postRes.status, 405);
+        assert.equal(postRes.headers.get('allow'), 'GET, HEAD');
+        assert.equal(postRes.headers.get('cache-control'), 'no-store');
+
+        for (const badStatus of [404, 500]) {
+            let cancelled = false;
+            globalThis.fetch = async () => ({
+                status: badStatus,
+                headers: new Headers(),
+                body: { cancel: async () => { cancelled = true; } },
+            });
+            const errRes = await worker.fetch(new Request(`${SITE}/lanmaospace-release.json`), env);
+            assert.equal(errRes.status, 502);
+            assert.equal(errRes.headers.get('cache-control'), 'no-store');
+            assert.equal(cancelled, true);
+        }
     } finally {
         globalThis.fetch = keep;
     }

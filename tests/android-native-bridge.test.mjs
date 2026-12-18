@@ -496,3 +496,21 @@ test('Android 省电控制：纯专注计时释放 WakeLock、隐藏标签页通
     assert.ok(mainActivity.includes('notifyTabVisibility(current,true)'), 'onResume 时必须恢复激活标签页可见态');
     assert.match(mainActivity, /protected void onStop\(\)[\s\S]*notifyTabVisibility\(activeWebView\(\),false\)[\s\S]*!isTabBusyInBackground\(i\)[\s\S]*tabViews\[i\]\.onPause\(\)/, 'onStop 时仅暂停非忙闲置 WebView');
 });
+
+test('Android 更新优先国内直连发行元数据并兜底切换站点 APK 下载，CI 生成元数据并自适应 apksigner', () => {
+    const updater = read('android/app/src/main/java/space/lanmao/app/AppUpdateChecker.java');
+    assert.ok(updater.includes('SITE_RELEASE_URL') && updater.includes('https://lanmaospace-app.pages.dev/lanmaospace-release.json'));
+    const fetchIdx = updater.indexOf('private static AppUpdatePolicy fetchUpdateStatus(');
+    const siteCallIdx = updater.indexOf('fetchJson(SITE_RELEASE_URL', fetchIdx);
+    const ghCallIdx = updater.indexOf('fetchJson(GITHUB_LATEST_RELEASE_URL', fetchIdx);
+    assert.ok(siteCallIdx > fetchIdx && ghCallIdx > siteCallIdx, '更新检查必须先查询国内站点 release.json 再兜底 GitHub');
+    assert.ok(updater.includes('url = DEFAULT_APK_DOWNLOAD_URL;'), '即使回退 GitHub Release 元数据也应走站点代理下载 APK');
+
+    const policy = read('android/app/src/main/java/space/lanmao/app/AppUpdatePolicy.java');
+    assert.ok(policy.includes('isTrustedReleaseDownload'));
+
+    const workflow = read('.github/workflows/build-apk.yml');
+    assert.ok(workflow.includes('node --test tests/android-native-bridge.test.mjs tests/android-sync.test.mjs'));
+    assert.ok(workflow.includes('lanmaospace-release.json'));
+    assert.ok(workflow.includes('find "$ANDROID_HOME/build-tools"'), 'build-apk.yml 必须支持动态查找 apksigner');
+});

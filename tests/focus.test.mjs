@@ -476,3 +476,22 @@ test('独立专注宿主切入隐藏原生标签页时撤掉每秒定时器，�
     assert.equal(suspends, 1);
     assert.equal(mockAudio.state, 'suspended');
 });
+
+test('style.css 深色模式下保留番茄钟开始主按钮蓝底白字与伴读联动高对比样式', () => {
+    const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+    const autoActIdx = css.indexOf('body:not([data-theme="light"]) .pomodoro-act-btn');
+    const autoPriIdx = css.indexOf('body:not([data-theme="light"]) .pomodoro-act-primary');
+    const autoAmbIdx = css.indexOf('body:not([data-theme="light"]) .pomodoro-act-ambient');
+    assert.ok(autoActIdx >= 0 && autoPriIdx > autoActIdx && autoAmbIdx > autoPriIdx);
+    const autoPriBlock = css.slice(autoPriIdx, css.indexOf('}', autoPriIdx) + 1);
+    assert.match(autoPriBlock, /background:\s*#0071e3/);
+    assert.match(autoPriBlock, /color:\s*#ffffff/);
+
+    const darkActIdx = css.indexOf('body[data-theme="dark"] .pomodoro-act-btn');
+    const darkPriIdx = css.indexOf('body[data-theme="dark"] .pomodoro-act-primary');
+    const darkAmbIdx = css.indexOf('body[data-theme="dark"] .pomodoro-act-ambient');
+    assert.ok(darkActIdx >= 0 && darkPriIdx > darkActIdx && darkAmbIdx > darkPriIdx);
+    const darkPriBlock = css.slice(darkPriIdx, css.indexOf('}', darkPriIdx) + 1);
+    assert.match(darkPriBlock, /background:\s*#0071e3/);
+    assert.match(darkPriBlock, /color:\s*#ffffff/);
+});

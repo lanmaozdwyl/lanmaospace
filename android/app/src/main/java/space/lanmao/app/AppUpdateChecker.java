@@ -25,6 +25,7 @@ import org.json.JSONObject;
 
 public final class AppUpdateChecker {
     public static final String LIVE_VERSION_URL = "https://lanmaospace-app.pages.dev/config/version.json";
+    public static final String SITE_RELEASE_URL = "https://lanmaospace-app.pages.dev/lanmaospace-release.json";
     public static final String GITHUB_LATEST_RELEASE_URL = "https://api.github.com/repos/lanmaozdwyl/lanmaospace/releases/latest";
     public static final String DEFAULT_APK_DOWNLOAD_URL = AppUpdatePolicy.SITE_APK;
     public static final String CHANNEL_UPDATE = "lanmao_app_update";
@@ -215,21 +216,37 @@ public final class AppUpdateChecker {
     }
 
     private static AppUpdatePolicy fetchUpdateStatus(String installedVersion, String bundledWebVersion) {
-        JSONObject live = fetchJson(LIVE_VERSION_URL + "?t=" + System.currentTimeMillis(), "application/json");
-        JSONObject release = fetchJson(GITHUB_LATEST_RELEASE_URL, "application/vnd.github+json");
+        long now = System.currentTimeMillis();
+        JSONObject live = fetchJson(LIVE_VERSION_URL + "?t=" + now, "application/json");
+        JSONObject siteRelease = fetchJson(SITE_RELEASE_URL + "?t=" + now, "application/json");
         String version = "", url = "", notes = "";
-        if (release != null && !release.optBoolean("draft") && !release.optBoolean("prerelease")) {
-            version = normalizeVersion(release.optString("tag_name", ""));
-            notes = cleanReleaseNotes(release.optString("body", ""));
-            JSONArray assets = release.optJSONArray("assets");
-            for (int i = 0; assets != null && i < assets.length(); i++) {
-                JSONObject asset = assets.optJSONObject(i);
-                if (asset == null || !"lanmaospace.apk".equals(asset.optString("name"))
-                        || !"uploaded".equals(asset.optString("state")) || asset.optLong("size") <= 0) continue;
-                String candidate = asset.optString("browser_download_url", "");
-                if (AppUpdatePolicy.isReleaseFile(version, candidate)) {
-                    url = candidate;
-                    break;
+        if (siteRelease != null) {
+            String siteVer = normalizeVersion(siteRelease.optString("version", siteRelease.optString("tag", "")));
+            String siteApk = siteRelease.optString("apkUrl", "").trim();
+            long apkSize = siteRelease.optLong("apkSize", 0L);
+            if (!siteVer.isEmpty() && apkSize > 0L && AppUpdatePolicy.isTrustedReleaseDownload(siteVer, siteApk)) {
+                version = siteVer;
+                url = siteApk;
+                notes = cleanReleaseNotes(siteRelease.optString("notes", ""));
+            }
+        }
+        if (version.isEmpty() || url.isEmpty()) {
+            JSONObject release = fetchJson(GITHUB_LATEST_RELEASE_URL, "application/vnd.github+json");
+            if (release != null && !release.optBoolean("draft") && !release.optBoolean("prerelease")) {
+                String ghVersion = normalizeVersion(release.optString("tag_name", ""));
+                String ghNotes = cleanReleaseNotes(release.optString("body", ""));
+                JSONArray assets = release.optJSONArray("assets");
+                for (int i = 0; assets != null && i < assets.length(); i++) {
+                    JSONObject asset = assets.optJSONObject(i);
+                    if (asset == null || !"lanmaospace.apk".equals(asset.optString("name"))
+                            || !"uploaded".equals(asset.optString("state")) || asset.optLong("size") <= 0) continue;
+                    String candidate = asset.optString("browser_download_url", "");
+                    if (AppUpdatePolicy.isReleaseFile(ghVersion, candidate)) {
+                        version = ghVersion;
+                        url = DEFAULT_APK_DOWNLOAD_URL;
+                        notes = ghNotes;
+                        break;
+                    }
                 }
             }
         }
@@ -297,7 +314,9 @@ public final class AppUpdateChecker {
                 builder.setPriority(pri);
             }
 
-            Intent downloadIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(result.downloadUrl));
+            String targetUrl = (result.downloadUrl != null && !result.downloadUrl.isEmpty())
+                    ? result.downloadUrl : DEFAULT_APK_DOWNLOAD_URL;
+            Intent downloadIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl));
             downloadIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
             builder.setContentIntent(PendingIntent.getActivity(context, UPDATE_NOTIFICATION_ID, downloadIntent, flags));
@@ -331,7 +350,7 @@ public final class AppUpdateChecker {
             if (!result.releaseNotes.isEmpty()) {
                 msg.append("\n\n更新内容：\n").append(result.releaseNotes);
             } else {
-                msg.append("\n\n点击“立即更新”将打开浏览器下载最新签名安装包，直接覆盖安装即可保留本地书架与专注记录。");
+                msg.append("\n\n点击“立即更新”将通过国内直连地址下载最新签名安装包，直接覆盖安装即可保留本地书架与专注记录。");
             }
 
             int themeRes = activity.isCurrentDark()
@@ -343,7 +362,9 @@ public final class AppUpdateChecker {
                     .setMessage(msg.toString())
                     .setPositiveButton("立即更新", (d, w) -> {
                         try {
-                            Intent viewIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(result.downloadUrl));
+                            String targetUrl = (result.downloadUrl != null && !result.downloadUrl.isEmpty())
+                                    ? result.downloadUrl : DEFAULT_APK_DOWNLOAD_URL;
+                            Intent viewIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl));
                             activity.startActivity(viewIntent);
                         } catch (Throwable e) {
                             try {

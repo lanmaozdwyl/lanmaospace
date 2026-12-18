@@ -4,7 +4,8 @@
     "/sbproxy",
     "/sbproxy/*",
     "/lanmaospace.apk",
-    "/lanmaospace.apk.sha256"
+    "/lanmaospace.apk.sha256",
+    "/lanmaospace-release.json"
   ],
   "exclude": []
 }

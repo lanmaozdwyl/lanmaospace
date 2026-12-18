@@ -1,7 +1,8 @@
 // Supabase 与安装包发布反向代理（Cloudflare Pages 高级模式 _worker.js）
 // 路由规则：
-//   /lanmaospace.apk        -> 流式反代最新 GitHub Release APK（国内免跳转直下）
-//   /lanmaospace.apk.sha256 -> 流式反代对应 SHA-256 校验文件
+//   /lanmaospace.apk          -> 流式反代最新 GitHub Release APK（国内免跳转直下）
+//   /lanmaospace.apk.sha256   -> 流式反代对应 SHA-256 校验文件
+//   /lanmaospace-release.json -> 流式反代最新发行版元数据 JSON（国内应用内更新检测）
 //   /sbproxy/rest/v1/*      -> 转发表格数据接口，权限仍由 Supabase RLS 决定
 //   /sbproxy/storage/v1/*   -> 转发存储接口（头像等）
 //   其余 /sbproxy/*         -> 一律 403，包括 /auth/v1 和 /realtime/v1
@@ -32,6 +33,12 @@ const RELEASE_ASSETS = {
         contentType: "text/plain; charset=utf-8",
         disposition: 'inline; filename="lanmaospace.apk.sha256"',
         cacheControl: "public, max-age=300",
+    },
+    "/lanmaospace-release.json": {
+        upstream: `${RELEASE_ASSET_BASE}/lanmaospace-release.json`,
+        contentType: "application/json; charset=utf-8",
+        disposition: 'inline; filename="lanmaospace-release.json"',
+        cacheControl: "public, max-age=180",
     },
 };
 const RELEASE_PASSTHROUGH_HEADERS = ["range", "if-none-match", "if-modified-since"];
