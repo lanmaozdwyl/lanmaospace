@@ -48,7 +48,8 @@ function makeMinimalSite({versioned = true, omitLibUiOnOffline = false, omitSwTo
 test('真实仓库站点结构通过基础清单元检验且预取地址与 HTML 一致', () => {
     const audit = auditReleaseSite(repoRoot);
     assert.equal(audit.manifestSource, 'site');
-    assert.equal(audit.htmlPagesCount, 11);
+    const articles = JSON.parse(readFileSync(join(repoRoot, 'content/published.json'), 'utf8'));
+    assert.equal(audit.htmlPagesCount, 12 + articles.length);
     assert.deepEqual(audit.navigationMismatches, []);
     assert.deepEqual(audit.offlineStylesheetGaps, []);
     assert.ok(audit.webVersion.length > 0);

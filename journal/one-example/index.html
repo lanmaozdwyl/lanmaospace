@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<!-- 由 scripts/journal.mjs 生成，请编辑 content/one-example.md -->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>二分查找，先想清楚答案能落在哪里 · 蓝昴空间</title>
+  <link rel="canonical" href="https://lanmaospace-app.pages.dev/journal/one-example/">
+  <meta name="description" content="假设书架上的书按页数排好了，依次是 80、120、120、170、240 页。我想找第一本至少有 120 页的书。">
+  <meta property="og:title" content="二分查找，先想清楚答案能落在哪里">
+  <meta property="og:description" content="假设书架上的书按页数排好了，依次是 80、120、120、170、240 页。我想找第一本至少有 120 页的书。">
+  <meta property="og:url" content="https://lanmaospace-app.pages.dev/journal/one-example/">
+  <meta property="og:type" content="article">
+  <link rel="icon" href="/images/icon-192.png">
+  <link rel="stylesheet" href="/lib/ui/tokens.css?v=20261215a">
+  <link rel="stylesheet" href="/lib/ui/garden.css?v=20261218a">
+  <script type="module" src="/lib/garden.mjs?v=20261218a"></script>
+</head>
+<body>
+  <header class="mast">
+    <div class="wrap bar">
+      <a class="brand" href="/"><svg aria-hidden="true"><use href="/images/lanmao-icons.svg#cat"/></svg>蓝昴空间</a>
+      <div class="actions"><a class="back" href="/#writing">全部文章</a><button id="theme" hidden aria-label="切换明暗外观"></button></div>
+    </div>
+  </header>
+  <main class="post wrap">
+    <article>
+    <div class="meta"><span>算法笔记</span><time datetime="2026-12-18">2026.12.18</time></div>
+    <h1>二分查找，先想清楚答案能落在哪里</h1>
+    <p>假设书架上的书按页数排好了，依次是 80、120、120、170、240 页。我想找第一本至少有 120 页的书。</p>
+    <p>从中间拿起一本，刚好是 120 页。可以停了吗？</p>
+    <h2>正好相等，也要再往左看</h2>
+    <p>从零开始编号，中间那本的编号是 2。它满足要求，但编号 1 也满足。直接返回中间位置，就错过了第一本。</p>
+    <p>我喜欢把题目改写成找一道分界线。左边的书全部少于 120 页，右边的书都至少有 120 页。上面这排书的分界线在 80 和第一个 120 之间。</p>
+    <h2>给答案多留一个位置</h2>
+    <p>把左边界放在 0，右边界放在 5。虽然没有编号 5 的书，但如果目标是 300 页，答案恰好应该落在最后一本之后。</p>
+    <p>每次取两个边界的中点，向下取整。如果中间这本已经够厚，右边界就移到中点，保留这个可能的答案。如果还不够厚，左边界就移到中点的下一位。</p>
+    <p>在这个例子里，两个边界依次是（0，5）、（0，2）、（0，1），最后在 1 相遇。</p>
+    <blockquote>如果书架是空的，两个边界从一开始就在 0 相遇。这个写法连一本书也不用取出来。</blockquote>
+    <p>下次写二分查找时，我会先在纸上画五本书，再在最后多画一条竖线。</p>
+    </article>
+    <a class="row" href="/journal/back-home/">接着读 · 我本来只想做一个个人网站 <span aria-hidden="true">→</span></a>
+  </main>
+  <footer class="wrap"><a href="/#about">关于蓝昴</a><a href="/#writing">回到文章列表 ↑</a></footer>
+</body>
+</html>

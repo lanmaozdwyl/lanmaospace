@@ -51,7 +51,7 @@ test('店主进入审核面板时自动检查数据库版本并在落后时展�
 
 test('首页留言板：实时字数计数器（0/2000）、快捷打卡胶囊、草稿自动暂存恢复与失败一键重试', () => {
     const guestbookJs = readFileSync(new URL('../guestbook.js', import.meta.url), 'utf8');
-    const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    const indexHtml = readFileSync(new URL('../desk.html', import.meta.url), 'utf8');
     const styleCss = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
 
     // 1. HTML 节点规范与无障碍属性

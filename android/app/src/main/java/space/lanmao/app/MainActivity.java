@@ -67,12 +67,12 @@ public class MainActivity extends Activity {
  private static final String APP_UA_TOKEN=" LanmaoAndroidApp/1.3";
  private static final int TAB_HOME=0,TAB_READER=1,TAB_STUDY=2,TAB_SPACE=3,TAB_COUNT=4;
  private static final String[] TAB_URLS={
-  "https://lanmaospace-app.pages.dev/",
+  "https://lanmaospace-app.pages.dev/desk",
   "https://lanmaospace-app.pages.dev/reader",
   "https://lanmaospace-app.pages.dev/study/",
   "https://lanmaospace-app.pages.dev/space"
  };
- private static final String[] TAB_LABELS={"首页","阅读","专注","我的"};
+ private static final String[] TAB_LABELS={"书房","阅读","专注","我的"};
  private static final int[] TAB_ICONS={
   R.drawable.ic_nav_home,
   R.drawable.ic_nav_reader,
@@ -184,7 +184,7 @@ public class MainActivity extends Activity {
  }
  private static int routeToTab(String rawPath){
   String p=normalizePath(rawPath);
-  if("/".equals(p))return TAB_HOME;
+  if("/desk".equals(p))return TAB_HOME;
   if("/reader".equals(p))return TAB_READER;
   if("/study".equals(p))return TAB_STUDY;
   if("/space".equals(p)||"/account".equals(p)||"/profile".equals(p)||"/memo".equals(p))return TAB_SPACE;
@@ -513,7 +513,7 @@ public class MainActivity extends Activity {
     if(trusted(parsed)){
      if(tabSignedIn[tabIndex]&&isLoginPath(path)){
       handleSignedOutFromTab(tabIndex);
-     }else if(!isLoginPath(path)&&!isOfflinePath(path)){
+     }else if(routeToTab(path)!=-1&&!isOfflinePath(path)){
       tabSignedIn[tabIndex]=true;
      }
     }

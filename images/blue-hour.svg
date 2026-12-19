@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 460" fill="none">
+  <title>猫坐在书上，望向星空下的湖面</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#202957"/><stop offset=".35" stop-color="#465ba3"/>
+      <stop offset=".63" stop-color="#8b9bda"/><stop offset=".84" stop-color="#f2c0ae"/>
+    </linearGradient>
+    <linearGradient id="water" x2="0" y2="1">
+      <stop stop-color="#f5c7af"/><stop offset=".21" stop-color="#a3b6e0"/>
+      <stop offset=".65" stop-color="#5c82be"/><stop offset="1" stop-color="#335190"/>
+    </linearGradient>
+    <linearGradient id="fur" x2="1" y2=".5"><stop stop-color="#384775"/><stop offset=".38" stop-color="#202948"/><stop offset="1" stop-color="#121935"/></linearGradient>
+    <radialGradient id="halo"><stop stop-color="#fff7cd" stop-opacity=".55"/><stop offset="1" stop-color="#ffe0a9" stop-opacity="0"/></radialGradient>
+    <clipPath id="arch"><path d="M85 384V223a195 195 0 0 1 390 0v161Z"/></clipPath>
+    <path id="star" d="M0-10Q1-1 8 0 1 1 0 10-1 1-8 0-1-1 0-10"/>
+    <path id="pine" d="M0 0l-7 28 4-2-10 22 6-3-12 23 8-3-13 24 11-5-15 24 24-6-1 16h10l-1-16 23 6-14-24 9 5-13-25 9 5L6 44l7 4L3 26l4 2Z"/>
+    <pattern id="dust" width="87" height="69" patternUnits="userSpaceOnUse" fill="#fff">
+      <circle cx="8" cy="26" r=".75"/><circle cx="48" cy="9" r="1"/><circle cx="64" cy="36" r=".7"/><circle cx="34" cy="55" r=".8"/><circle cx="81" cy="64" r="1.1"/><circle cx="26" cy="21" r=".45"/>
+    </pattern>
+    <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".68" numOctaves="3" stitchTiles="stitch"/></filter>
+  </defs>
+  <g stroke="#9ca5ce" opacity=".7">
+    <path d="M76 309v-86a204 204 0 0 1 408 0v87"/>
+    <path d="M65 225c0-37 10-72 26-102m300-85c35 21 65 55 81 91" stroke-dasharray="2 6"/>
+  </g>
+  <g clip-path="url(#arch)">
+    <path fill="url(#sky)" d="M80 20h400v365H80z"/>
+    <path fill="url(#dust)" d="M80 20h400v230H80z"/>
+    <circle cx="222" cy="159" r="104" fill="url(#halo)"/>
+    <circle cx="222" cy="159" r="41" fill="#fff2c6"/>
+    <path d="M98 175h70l18-4 47 2-49 1-12 4h-74m53 10 91-2 29 3-94 2m136 9h126l-89-4-9 2Z" fill="#f8e5d8" opacity=".55"/>
+    <path d="m317 93 21 8 19-16 18 13-19 14-18-11-8 20" stroke="#f5f2df" opacity=".54" stroke-width=".9"/>
+    <g fill="#fffada">
+      <circle cx="317" cy="93" r="2"/><circle cx="338" cy="101" r="2.4"/><circle cx="357" cy="85" r="1.6"/>
+      <circle cx="375" cy="98" r="2.3"/><circle cx="356" cy="112" r="1.9"/><circle cx="330" cy="121" r="1.8"/>
+      <use href="#star" transform="translate(270 75) scale(.7)"/><use href="#star" transform="translate(404 156) scale(.65)"/>
+      <use href="#star" transform="translate(153 133) scale(.8)"/><use href="#star" transform="translate(290 161) scale(.51)"/>
+      <path d="m223 80 49-29-46 32-6 1z"/>
+    </g>
+    <path fill="#8684ba" d="m82 213 36-15 29 16 12-3 59 33 38-22 23 4 36-28 18 8 49-24 31 12 66-44v159H82Z"/>
+    <path fill="#626fa9" d="m80 200 63 30 31 3 67 28 56-17 44-36 41 16 51-22 50 30v79H80Z"/>
+    <path fill="#425892" d="m81 222 57 20 12-1 75 32 39-9 58-27 42 1 116-48v107H81Z"/>
+    <path d="M80 272h403v125H80z" fill="url(#water)"/>
+    <path d="m201 274 48 1-17 3 26 1-59 3 26 3-37 1 57 3-8 2-45 3 60 2-36 4 25 1-27 3 34 2-41 3 24 4-16 1-43-5 31-3-19-4 27-5-27-3 17-2-12-3 27-6-25-3Z" fill="#ffedcf" opacity=".8"/>
+    <g stroke="#ffe4cc" stroke-linecap="round"><path d="M131 283h34m82 4h27m-91 35h29m58-11h19m-80 10h28m-49 9h67m-50 9h12m27-13h24m-43 22h32"/></g>
+    <path d="M85 249q35-6 92 19l38 6H85m393-41q-78 2-112 21l-54 17-50 7 216 3" fill="#293f74"/>
+    <path fill="#ffe7bb" d="m152 260 7-5 7 5v6h-14z"/><path fill="#283254" d="m148 261 11-9 11 9-11-5zM159 262h3v4h-3z"/>
+    <g fill="#243662"><use href="#pine" transform="translate(102 168) scale(.95)"/><use href="#pine" transform="translate(130 211) scale(.55)"/><use href="#pine" transform="translate(180 239) scale(.29)"/><use href="#pine" transform="translate(448 144) scale(1.2)"/><use href="#pine" transform="translate(412 194) scale(.8)"/></g>
+    <path fill="#192848" d="m80 285 57 31 26 6 27 17 72 24 91-35 46-4 83-41v107H80Z"/>
+    <g fill="#192848"><use href="#pine" transform="translate(90 214)"/><use href="#pine" transform="translate(119 257) scale(.7)"/><use href="#pine" transform="translate(462 193) scale(1.2)"/><use href="#pine" transform="translate(433 247) scale(.8)"/></g>
+    <path filter="url(#grain)" opacity=".1" d="M75 25h410v371H75z"/>
+  </g>
+  <ellipse cx="289" cy="413" rx="223" ry="10" fill="#7384ad" opacity=".19"/>
+  <path d="M46 385h462m-409 13h365m-422 0h36m414 0h36" stroke="#7184ac" stroke-width="2" stroke-linecap="round"/>
+  <!-- Hardbacks on the sill -->
+  <g stroke="#202b4d" stroke-width="3" stroke-linejoin="round">
+    <path fill="#607bb1" d="M213 377h199q-11 16 0 34H213q-21-17 0-34Z"/>
+    <path fill="#ffedc9" d="M242 381h166q-7 12 0 26H242q-14-14 0-26Z"/>
+    <path stroke="#c1a981" stroke-width="1.4" d="M245 389h103m9 0h36m-130 10h138"/>
+    <path fill="#dd9a60" d="M232 347h191q18 16 0 31H232q10-16 0-31Z"/>
+    <path fill="#fff2d7" d="M236 351h158q10 10 0 23H236q6-13 0-23Z"/>
+    <path stroke="#c4aa83" stroke-width="1.4" d="M242 358h92m-55 8h115"/>
+    <path fill="#cc6a54" stroke-width="1.4" d="M273 364h15v25l-7-6-8 6Z"/>
+  </g>
+  <!-- Cat, looking away -->
+  <path stroke="#141d38" stroke-linecap="round" stroke-width="19" d="M367 332q59-2 80 21c27 30-2 84 46 81q15-1 21-14"/>
+  <path fill="url(#fur)" stroke="#141d38" stroke-width="3" d="M307 236q-30-16-21-52l-1-34q0-6 6-2l28 18q16-4 33 1l25-17q5-3 5 3l-2 38q8 35-24 48c3 19 23 32 32 63q15 45-32 45h-57q-27 0-20-22c0-33 23-57 28-89Z"/>
+  <path d="M290 156l18 14-15 9zm85 2-15 12 14 8Z" fill="#bf8e8b"/>
+  <path d="M288 188q-8 31 24 47c-4 32-30 53-27 87" stroke="#fae0ad" stroke-width="3" stroke-linecap="round"/>
+  <path d="M302 248q28 9 60 0" stroke="#d68760" stroke-width="7"/>
+  <path d="M375 216q20-7 31-3m-34 10q21-2 29 4m-111-14q-16-8-28-5m28 11q-18-2-28 3" stroke="#192442" stroke-width="2" stroke-linecap="round"/>
+  <use href="#star" transform="translate(332 267) scale(.9)" fill="#ffce78"/>
+  <!-- Mug and leaves -->
+  <g stroke="#233052" stroke-width="3">
+    <path d="M131 351c-39-16-29 29 1 23" stroke="#253359" stroke-width="9"/>
+    <path d="M125 339h64l-5 44q-24 7-52 0Z" fill="#eed8b7"/>
+    <ellipse cx="157" cy="339" rx="32" ry="5" fill="#8f5d47"/>
+  </g>
+  <path d="M152 329c-16-12 8-16-3-27m17 27c-12-10 7-13 0-21" stroke="#ffeed8" stroke-width="2" stroke-linecap="round"/>
+  <use href="#star" transform="translate(158 364)" fill="#a55e47"/>
+  <g stroke="#647ba3" stroke-width="2"><path d="M79 383q2-41-34-67m35 67q-4-38 12-65m-19 63q-6-22-38-28"/></g>
+  <path fill="#6b85a3" d="M60 331q-26-3-31-30 27 4 31 30m20 18q-11-32 17-45-3 22-17 45m-20 14q-34-1-40-18 26-2 40 18"/>
+  <g fill="#d69a48"><use href="#star" transform="translate(66 134) scale(1.25)"/><use href="#star" transform="translate(484 96) scale(1.6)"/><use href="#star" transform="translate(509 125) scale(.68)"/><use href="#star" transform="translate(41 242) scale(.64)"/></g>
+  <g fill="#7d94c7"><circle cx="56" cy="162" r="3"/><circle cx="504" cy="196" r="3"/><circle cx="103" cy="72" r="2.5"/><use href="#star" transform="translate(499 276) scale(1.25)"/></g>
+</svg>

@@ -4,6 +4,7 @@
   "private": true,
   "description": "蓝昴的个人学术空间",
   "scripts": {
+    "journal": "node scripts/journal.mjs",
     "test": "node scripts/test.mjs",
     "test:memo": "node --test tests/memo*.test.mjs",
     "test:db": "node tests/permissions.test.mjs",

@@ -6,7 +6,7 @@ import {dirname, isAbsolute, join, resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
 const pages = [
-    {name: 'home', path: '/', file: 'index.html', ready: '.home-primary-action [data-action-name]', primary: '.home-primary-action', guest: false},
+    {name: 'home', path: '/desk.html', file: 'desk.html', ready: '.home-primary-action [data-action-name]', primary: '.home-primary-action', guest: false},
     {name: 'shelf', path: '/reader.html', file: 'reader.html', ready: 'body[data-reader-ready] #shelf-books-grid .book-card-item[data-book]', primary: '#shelf-books-grid .book-card-item[data-book]', guest: false},
     {name: 'study', path: '/study/', file: 'study/index.html', ready: '#focus-main-start', primary: '#focus-main-start', guest: false},
     {name: 'login', path: '/login.html', file: 'login.html', ready: '#login-form button[type=submit]', primary: '#login-form button[type=submit]', guest: true},

@@ -9,7 +9,7 @@ test('头像页两种正式地址在登录后正确返回',()=>{assert.equal(nex
 test('工具分类、搜索参数及锚点在登录后保留',()=>{assert.equal(next('/tools/?category=academic#tools-search'),'/tools/?category=academic#tools-search');});
 test('学习空间登录后回到计划或声音位置',()=>{for(const route of ['/study','/study/','/study/index.html'])assert.equal(next(route+'#ambient'),route+'#ambient');});
 test('外部网址和协议相对网址不能作为回跳目标',()=>{for(const raw of ['https://evil.invalid/profile','//evil.invalid/profile','javascript:alert(1)'])assert.equal(next(raw),'index.html');});
-test('未知站内路径与缺失回跳参数返回首页',()=>{assert.equal(next('/unknown'),'index.html');assert.equal(next(''),'index.html');});
+test('未知路径返回个人主页，默认登录进入书房',()=>{assert.equal(next('/unknown'),'index.html');assert.equal(next(''),'desk.html');});
 
 test('已拆分独立的商店与 FAQ 路径不再作为主站回跳目标',()=>{for(const raw of ['/store','/store.html','/faq','/faq.html'])assert.equal(next(raw),'index.html');});
 
@@ -25,4 +25,10 @@ test('阅读器页加载登录守卫与配置，且守卫在阅读器脚本之�
   assert.ok(html.includes('auth-guard.js'),'reader.html 必须加载 auth-guard.js');
   const sources = [...html.matchAll(/<script\b[^>]*\bsrc="([^"?]+)(?:\?[^"]*)?"/g)].map(match => match[1]);
   assert.ok(sources.includes('reader.js') && sources.includes('auth-guard.js') && sources.indexOf('auth-guard.js')<sources.indexOf('reader.js'),'登录守卫需在 reader.js 之前执行');
+});
+
+test('书房在本地和干净地址都能带留言锚点回跳', () => {
+    for (const path of ['/desk', '/desk.html']) {
+        assert.equal(next(path + '#contact'), path + '#contact');
+    }
 });

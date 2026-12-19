@@ -16,7 +16,8 @@ const textHash = text => digest(text.replaceAll('\r\n', '\n'));
 const markers = new Map([
     ['memo.html', ['backup-panel', 'conflict-panel', 'preview-dialog', 'memo-sync-status', 'clear-search-button']],
     ['reader.html', ['reader-audio-panel','reader-audio-select','reader-audio.js']],
-    ['index.html', ['spotlight-close', 'guestbookStatus', 'home-simple', 'home-account', 'home-primary-action', 'ambient-credits', 'data-sound="forest"', 'ambient.js']],
+    ['index.html', ['id="hello"', 'blue-hour.svg', 'id="writing"', 'id="projects"', 'desk.html']],
+    ['desk.html', ['spotlight-close', 'guestbookStatus', 'home-simple', 'home-account', 'home-primary-action', 'ambient-credits', 'data-sound="forest"', 'ambient.js']],
     ['login.html', ['login-form', 'login-panel', 'recovery-form']],
     ['account.html', ['account-reset-password','account-signout-all','account-actions']],
     ['space.html', ['space-form','member-list','post-list','edit-post-form','member-search-form','reports-panel','export-space','space-usage','toggle-member-block','blocks-panel']],

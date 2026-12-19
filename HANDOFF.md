@@ -1,3 +1,9 @@
+# 2026-12-18 蓝昴空间个人主页第一版
+
+- 根路径与 `/journal/<slug>/` 独立加载，无需会话。介绍、近况和三篇手记为待站主审阅的本地初稿。未公开私有书架、成员资料或备忘录。留言仍在登录后的书房。
+- 原首页迁移至 `/desk.html`，线上干净地址为 `/desk`。应用导航保留内部键 `home` 指代书房，安卓和已安装的网页应用以书房为启动目标。公开页不挂载应用导航。旧的专注、自然声音锚点转往学习空间。
+- 写作与生成方式见 [README](README.md#个人主页与写作)。本轮遵照暂停测试的要求，仅做静态检查。未运行单测、登录与阅读回归、视觉验收、安卓打包或发布。
+
 # 2026-12-18（续）安卓国内直连更新闭环、深色番茄钟对比度与发版流程
 
 - **国内直连应用内更新**：`_worker.js` / `_routes.json` / `_redirects` 新增 `/lanmaospace-release.json` 边缘代理，`.github/workflows/build-apk.yml` 在构建签名 APK 后自动生成并随 Release 附带 `lanmaospace-release.json`（含 `version`、`apkUrl`、`apkSize`、`sha256` 等）；`AppUpdateChecker.java` 优先读取站点发行元数据再兜底 GitHub API，并统一优先通过 `https://lanmaospace-app.pages.dev/lanmaospace.apk` 发起下载；`AppUpdatePolicy.java` 新增 `isTrustedReleaseDownload` 认可站点边缘 APK 地址。

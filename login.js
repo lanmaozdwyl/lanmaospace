@@ -145,7 +145,7 @@ function showOnly(name) {
 
 function safeNext() {
     const raw = new URLSearchParams(window.location.search).get("next") || "";
-    if (!raw) return "index.html";
+    if (!raw) return "desk.html";
     let parsed;
     try {
         parsed = new URL(raw, window.location.origin);
@@ -153,7 +153,7 @@ function safeNext() {
         return "index.html";
     }
     if (parsed.origin !== window.location.origin) return "index.html";
-    const allowed = ["/", "/index", "/index.html", "/memo", "/memo.html", "/tools", "/tools/", "/tools/index.html", "/study", "/study/", "/study/index.html", "/profile", "/profile.html", "/space", "/space.html", "/account", "/account.html", "/reader", "/reader.html"];
+    const allowed = ["/", "/index", "/index.html", "/desk", "/desk.html", "/memo", "/memo.html", "/tools", "/tools/", "/tools/index.html", "/study", "/study/", "/study/index.html", "/profile", "/profile.html", "/space", "/space.html", "/account", "/account.html", "/reader", "/reader.html"];
     if (!allowed.includes(parsed.pathname)) return "index.html";
     return parsed.pathname + parsed.search + parsed.hash;
 }

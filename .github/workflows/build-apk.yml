@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['android/**', '.github/workflows/build-apk.yml', 'config/**', 'scripts/build.mjs', 'scripts/sync-android-web.mjs', 'scripts/verify-android-sync.mjs', '*.html', '*.css', '*.js', '*.mjs', 'lib/**', 'study/**', 'tools/**', 'audio/**', 'images/**']
+    paths: ['android/**', '.github/workflows/build-apk.yml', 'config/**', 'scripts/build.mjs', 'scripts/sync-android-web.mjs', 'scripts/verify-android-sync.mjs', '*.html', '*.css', '*.js', '*.mjs', 'lib/**', 'journal/**', 'study/**', 'tools/**', 'audio/**', 'images/**']
 permissions:
   contents: write
 concurrency:

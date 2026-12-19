@@ -128,7 +128,7 @@ if ('IntersectionObserver' in window) {
 
     const categoryIcons = {页面:'home', 阅读:'book', 工具:'grid', 伴读:'phones', 专注:'clock', 学习:'pages', 个人:'person', 交流:'dots', 客户端:'next'};
     const searchIndex = [
-        { title: '首页 · 蓝昴空间', category: '页面', url: '#home', keywords: 'home shouye lanmao' },
+        { title: '书房 · 蓝昴空间', category: '页面', url: '#home', keywords: 'home shouye lanmao' },
         { title: '阅读器 · 打开书架与本地阅读', category: '阅读', url: 'reader.html', keywords: 'reader yuedu shujia txt pdf md 书架 学习备份 书架备份 恢复书架 存储与备份' },
         { title: '蓝昴工具箱 · 在线工具', category: '工具', url: 'tools/index.html', keywords: 'tools gongju 工具箱 工具站 效率' },
         { title: '自然声音 · 选择伴读声景', category: '伴读', url: '/study/#ambient', keywords: 'ambient baixiaosheng 白噪音 声音 冥想 放松 溪流 小雨 中雨 大雨 木鱼 钟声 海浪 鸟鸣' },
@@ -136,7 +136,7 @@ if ('IntersectionObserver' in window) {
         { title: '学习计划 · 今日目标与复盘', category: '学习', url: '/study/#study-plan', keywords: '学习空间 学习目标 今日计划 学习助手 plan 复盘记录' },
         { title: '复习卡 · 今日复习', category: '学习', url: '/study/#review', keywords: '学习空间 待复习 闪卡 记忆卡 提问 review' },
         { title: '成员空间 · 个人主页与动态', category: '个人', url: 'space.html', keywords: 'space kongjian 社区 动态 广场' },
-        { title: '店主备忘录 · 加密私人笔记', category: '个人', url: 'memo.html', keywords: 'memo biji 笔记 备忘录 密码' },
+        { title: '私人笔记 · 加密备忘录', category: '个人', url: 'memo.html', keywords: 'memo biji 笔记 备忘录 密码' },
         { title: '账号安全 · 密码与登录管理', category: '个人', url: 'account.html', keywords: 'account zhanghao mima 密码 安全 邮箱 修改密码' },
         { title: '留言板 · 交流与反馈', category: '交流', url: '#contact', keywords: 'contact liuyan 反馈 留言 建议' },
         { title: '设置头像 · 自定义个人形象', category: '个人', url: 'profile.html', keywords: 'profile touxiang 头像 资料' },

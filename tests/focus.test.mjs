@@ -115,7 +115,7 @@ test('两个页面同时开始下一轮只会启动一次，已开始的计时�
 
 test('学术专注钟：桌面端快捷键（Space启停/R重置/M提示音/Z禅定）与沉浸全屏禅定模式', () => {
     const focusJs = readFileSync(new URL('../focus.js', import.meta.url), 'utf8');
-    const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    const indexHtml = readFileSync(new URL('../desk.html', import.meta.url), 'utf8');
     const styleCss = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
 
     // 1. HTML 节点规范与辅助功能
@@ -140,7 +140,7 @@ test('学术专注钟：桌面端快捷键（Space启停/R重置/M提示音/Z禅
 
 test('学术专注钟：专注与小憩无缝轮转进阶胶囊导引与一键开启心流闭环', () => {
     const focusJs = readFileSync(new URL('../focus.js', import.meta.url), 'utf8');
-    const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    const indexHtml = readFileSync(new URL('../desk.html', import.meta.url), 'utf8');
     const styleCss = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
 
     // 1. HTML 节点结构与无障碍标记
@@ -184,7 +184,7 @@ test('学术专注钟移动端轻量化与触控人机工程：隐藏无意义�
 
 test('学术专注钟：专注与休息双场景提示音（Web Audio双振荡器晶莹钟声）、挂起自唤醒、后台桌面通知与标签页状态标语', () => {
     const focusJs = readFileSync(new URL('../focus.js', import.meta.url), 'utf8');
-    const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    const indexHtml = readFileSync(new URL('../desk.html', import.meta.url), 'utf8');
     const styleCss = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
 
     // 1. 结构与按钮声明

@@ -1,4 +1,4 @@
-// 收录策略测试：把"全站只有首页参与搜索"这件事从口头约定变成机器把关。
+// 收录策略测试：把"只有个人主页与收录的文章参与搜索"这件事从口头约定变成机器把关。
 // 学到的两条：
 //   a) noindex 只有被爬虫抓到才生效。一旦 robots 把它 Disallow，爬虫看不到声明，
 //      URL 反而可能以"无摘要标题"的形式被收录——所以带 noindex 的页面绝不能出现在 Disallow 里。
@@ -41,8 +41,10 @@ const sitemapPaths = [...sitemapSource.matchAll(/<loc>[^<]*<\/loc>/g)]
 
 const indexable = pages.filter(file => !hasNoIndex(file));
 
-test('全站只允许首页可索引；其他 html 必须自己声明 noindex', () => {
-    assert.deepEqual(indexable, ['index.html'],
+test('仅允许个人主页与公开文章被索引，书房和账号页必须声明 noindex', () => {
+    const published = JSON.parse(source('content/published.json'));
+    const articles = published.map(item => 'journal/' + item.slug + '/index.html');
+    assert.deepEqual([...indexable].sort(), ['index.html', ...articles].sort(),
         '可索引页面集合变了：新页面要么写 noindex，要么连同 robots.txt / sitemap.xml / 这条断言一起改清楚再放行');
     assert.ok(!hasNoIndex('index.html'), '首页被写成 noindex 的话，整站就没有内容进搜索了');
 });
@@ -77,4 +79,23 @@ test('首页 canonical、og:url 与 sitemap 用同一个 URL 写法', () => {
     assert.equal(canonical[1], `${ORIGIN}/`);
     assert.equal(ogUrl && ogUrl[1], canonical[1], 'og:url 要和 canonical 同形');
     assert.ok(sitemapPaths.includes(new URL(canonical[1]).pathname), 'canonical 指向的 URL 得在 sitemap 里');
+});
+
+test('公开主页和文章无需账号，原书房保留身份检查与留言板', () => {
+    for (const page of indexable) {
+        const html = source(page);
+        assert.doesNotMatch(html, /auth-guard|memo-config|app-shell|supabase-client|guestbook\.js/);
+        assert.ok(html.includes('href="' + ORIGIN + urlPath(page) + '"'));
+        assert.ok(html.includes('/lib/garden.mjs'));
+    }
+    const home = source('index.html');
+    for (const page of indexable.filter(file => file.startsWith('journal/'))) {
+        assert.ok(home.includes('href="' + urlPath(page) + '"'), page);
+        assert.ok(source(page).includes('<article>'), page);
+    }
+    assert.ok(home.includes('href="/desk.html#contact"'));
+    assert.match(source('desk.html'), /src="auth-guard\.js"/);
+    assert.match(source('desk.html'), /src="guestbook\.js"/);
+    assert.ok(!assetsManifest.dirs.includes('content'));
+    assert.ok(!assetsManifest.files.some(file => file.startsWith('content/')));
 });

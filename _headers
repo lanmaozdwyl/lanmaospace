@@ -33,6 +33,33 @@
 /index
   Cache-Control: no-cache
 
+/desk.html
+  Cache-Control: no-cache
+
+/desk
+  Cache-Control: no-cache
+
+# journal:start
+/journal/back-home/
+  Cache-Control: no-cache
+
+/journal/back-home/index.html
+  Cache-Control: no-cache
+
+/journal/reading-figures/
+  Cache-Control: no-cache
+
+/journal/reading-figures/index.html
+  Cache-Control: no-cache
+
+/journal/one-example/
+  Cache-Control: no-cache
+
+/journal/one-example/index.html
+  Cache-Control: no-cache
+
+# journal:end
+
 /404.html
   Cache-Control: no-cache
 

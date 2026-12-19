@@ -1,4 +1,4 @@
-// 第四轮全站 11 页 33 组深浅色首屏、组件覆盖与发版前缓存一致性门禁。用法见 docs/ui/release-visual-gate.md。
+// 公开主页、文章与书房等页面的深浅色首屏、组件覆盖与发版前缓存一致性门禁。用法见 docs/ui/release-visual-gate.md。
 import {strict as assert} from 'node:assert';
 import {spawn} from 'node:child_process';
 import {existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync} from 'node:fs';
@@ -7,7 +7,12 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 import {findChrome} from './test-environment.mjs';
 
 const pages = [
-    {name: 'home', path: '/', file: 'index.html', ready: '.home-primary-action [data-action-name]', primary: '.home-primary-action', guest: false},
+    {name: 'personal', path: '/', file: 'index.html', ready: '#hello', primary: '.intro .primary', guest: true},
+    ...JSON.parse(readFileSync(new URL('../content/published.json', import.meta.url), 'utf8')).map(({slug}) => ({
+        name: 'journal-' + slug, path: '/journal/' + slug + '/', file: 'journal/' + slug + '/index.html',
+        ready: '.post h1', primary: '.back', guest: true,
+    })),
+    {name: 'home', path: '/desk.html', file: 'desk.html', ready: '.home-primary-action [data-action-name]', primary: '.home-primary-action', guest: false},
     {name: 'shelf', path: '/reader.html', file: 'reader.html', ready: 'body[data-reader-ready] #shelf-books-grid .book-card-item[data-book]', primary: '#shelf-books-grid .book-card-item[data-book]', guest: false},
     {name: 'study', path: '/study/', file: 'study/index.html', ready: '#focus-main-start', primary: '#focus-main-start', guest: false},
     {name: 'login', path: '/login.html', file: 'login.html', ready: '#login-form button[type=submit]', primary: '#login-form button[type=submit]', guest: true},

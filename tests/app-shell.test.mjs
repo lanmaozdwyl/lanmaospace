@@ -21,7 +21,7 @@ import {formatPanLabel, formatDepthLabel} from '../lib/ambient-spatial.mjs';
 
 const tick = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 
-function makeFakeDOM(initialUrl = 'https://lanmaospace-app.pages.dev/', userAgent = 'Mozilla/5.0') {
+function makeFakeDOM(initialUrl = 'https://lanmaospace-app.pages.dev/desk.html', userAgent = 'Mozilla/5.0') {
     const windowListeners = new Map();
     const docListeners = new Map();
     const historyStack = [{state: null, url: initialUrl}];
@@ -213,12 +213,12 @@ test('app-shell 路由识别与安全拦截边界准确，原生 App 壳下自�
     assert.equal(resolveShellRoute('/reader', base).publicUrl, '/reader.html');
     assert.equal(resolveShellRoute('/reader.html?book=prince#shelf', base).publicUrl, '/reader.html?book=prince#shelf');
     assert.equal(resolveShellRoute('/study/index.html#ambient', base).publicUrl, '/study/#ambient');
-    assert.equal(resolveShellRoute('/index.html', base).publicUrl, '/');
+    assert.equal(resolveShellRoute('/desk', base).publicUrl, '/desk.html');
     assert.equal(resolveShellRoute('/space?user=abc', base).publicUrl, '/space.html?user=abc');
     assert.equal(buildShellFrameUrl('/reader.html?book=prince', base), '/reader.html?book=prince&shell=1');
 
     // 不应拦截登录页、APK 下载、外站链接、特殊协议与锚点
-    for (const bypass of ['/login.html', '/login?next=%2F', '/offline.html', '/lanmaospace.apk', '/sbproxy/rest/v1/x', 'https://github.com/test', 'mailto:hi@example.com', '#contact']) {
+    for (const bypass of ['/', '/index.html', '/journal/back-home/', '/login.html', '/login?next=%2F', '/offline.html', '/lanmaospace.apk', '/sbproxy/rest/v1/x', 'https://github.com/test', 'mailto:hi@example.com', '#contact']) {
         assert.equal(resolveShellRoute(bypass, base), null, `不应拦截 ${bypass}`);
     }
 
@@ -340,7 +340,7 @@ test('加载中切走不补开旧书，学习页锚点在按需加载完成后�
     assert.equal(study.frame.contentDocument.documentElement.dataset.shellPaneActive, '0');
     assert.equal(readerEvents.at(-1).active, true);
 
-    shell.navigate('/');
+    shell.navigate('/desk.html');
     assert.equal(root.dataset.shellPaneActive, '1');
     assert.equal(dispatchedEvents.filter(e => e.type === 'lanmao-pane-visibility').at(-1).detail.active, true);
 });
@@ -366,7 +366,7 @@ test('冷启动未注册切书接口时仅替换子页地址，二次加载仍�
 });
 
 test('保活外壳支持全站零销毁切换、不以 display:none 隐藏、正确响应 popstate 与原生返回/音量键', () => {
-    const dom = makeFakeDOM('https://lanmaospace-app.pages.dev/');
+    const dom = makeFakeDOM('https://lanmaospace-app.pages.dev/desk.html');
     let disposeCount = 0;
     let pauseCount = 0;
     let cycleCount = 0;
@@ -781,7 +781,7 @@ test('ReaderScene 在顶层直开时同时兼容 16 首单曲与 9 组三层声�
 });
 
 test('全站 8 大业务页面均接入 app-shell，样式不含违禁 CSS 语法', () => {
-    for (const file of ['index.html', 'reader.html', 'study/index.html', 'space.html', 'account.html', 'profile.html', 'memo.html', 'tools/index.html']) {
+    for (const file of ['desk.html', 'reader.html', 'study/index.html', 'space.html', 'account.html', 'profile.html', 'memo.html', 'tools/index.html']) {
         const html = fs.readFileSync(new URL('../' + file, import.meta.url), 'utf8');
         assert.ok(html.includes('/lib/app-shell.mjs'), `${file} 必须引入 /lib/app-shell.mjs`);
     }
@@ -864,7 +864,7 @@ test('清理旧页面时保留草稿，隐藏页不能改变当前手机底栏�
     app.win.__lanmaoShellSetKeyboard(true, current);
     assert.equal(app.root.dataset.shellImmersive, '1');
     assert.equal(app.body.classList.contains('mobile-keyboard'), true);
-    api.navigate('/');
+    api.navigate('/desk.html');
     assert.equal(app.body.classList.contains('mobile-keyboard'), false);
     assert.equal(app.root.dataset.shellImmersive, undefined);
 });

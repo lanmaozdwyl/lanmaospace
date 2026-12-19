@@ -6,7 +6,7 @@ import {dirname, isAbsolute, join, resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
 const pages = [
-    {name: 'home', path: '/', file: 'index.html'},
+    {name: 'home', path: '/desk.html', file: 'desk.html'},
     {name: 'shelf', path: '/reader.html', file: 'reader.html'},
     {name: 'study', path: '/study/', file: 'study/index.html'},
 ];

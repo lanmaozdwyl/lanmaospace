@@ -69,7 +69,7 @@ try {
     });
     console.log('[browser]', browser.version(), executablePath ? 'Chrome/Chromium' : 'Playwright Chromium');
     for (const [path, marker] of Object.entries({
-        '/': 'home-primary-action', '/login.html': 'login-form', '/study/': 'study-main',
+        '/': 'blue-hour.svg', '/desk.html': 'home-primary-action', '/login.html': 'login-form', '/study/': 'study-main',
         '/reader.html': 'reader-audio-panel', '/space.html': 'space-form', '/memo.html': 'memo-sync-status',
         '/lib/ambient-blob-cache.mjs': 'createAudioBlobCache', '/lib/ambient-cloud.mjs': 'STALE_AUDIO_SESSION',
         '/lib/app-shell.mjs': 'getNavigationSummary', '/reader.js': 'showReadRetry',
@@ -201,6 +201,27 @@ try {
         requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     }));
 
+    await scenario('public homepage and journal work without a session', 360, async page => {
+        const privateRequests = [];
+        page.on('request', request => {
+            const path = new URL(request.url()).pathname;
+            if (/auth-guard|memo-config|supabase|guestbook|app-shell|sbproxy/.test(path)) privateRequests.push(path);
+        });
+        await page.goto(origin + '/');
+        await page.locator('#menu').tap();
+        await page.locator('#navigation a[href="#projects"]').tap();
+        assert.equal(await page.locator('#menu').getAttribute('aria-expanded'), 'false');
+        await page.locator('#find').tap();
+        await page.locator('#lookup input').fill('二分查找');
+        await page.locator('#results a[href="/journal/one-example/"]').tap();
+        await page.locator('.post h1').waitFor();
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+        await page.locator('.back').tap();
+        await page.locator('#writing').waitFor();
+        assert.equal(await page.locator('#study a').getAttribute('href'), '/desk.html');
+        assert.deepEqual(privateRequests, []);
+    });
+
     await scenario(required.home, 360, async (page, open) => {
         await page.emulateMedia({reducedMotion: 'reduce'});
         await page.setViewportSize({width: 360, height: 665});
@@ -208,7 +229,7 @@ try {
             delete Object.hasOwn;
             delete Crypto.prototype.randomUUID;
         });
-        await open('/');
+        await open('/desk.html');
         const timer = page.locator('#pomodoro-toggle');
         const panel = page.locator('#pomodoro-panel');
         await timer.waitFor();
@@ -398,11 +419,11 @@ try {
 
     await scenario('active dock preserves page, study links use one history entry', 360, async (page, open, go) => {
         await page.emulateMedia({reducedMotion:'reduce'});
-        await open('/');
+        await open('/desk.html');
         const dock = page.locator('.mobile-dock');
         await dock.waitFor();
         const first = await page.evaluateHandle(() => window.__lanmaoShellApi);
-        await dock.locator('a[href="/"]').tap();
+        await dock.locator('a[href="/desk.html"]').tap();
         await settleLayout(page);
         assert.ok(await page.evaluate(previous => previous === window.__lanmaoShellApi, first));
         await go('/study/');
@@ -438,7 +459,7 @@ try {
         await page.emulateMedia({reducedMotion:'reduce'});
         let release;
         const gate = new Promise(resolve => { release = resolve; });
-        await open('/');
+        await open('/desk.html');
         await page.route('**/reader.html?*', async route => {
             await gate;
             await route.abort('failed');
@@ -469,7 +490,7 @@ try {
     });
 
     await scenario('offline HTML and stale navigation do not cover the active tab', 360, async (page, open, go) => {
-        await open('/');
+        await open('/desk.html');
         let release;
         const gate = new Promise(resolve => { release = resolve; });
         await page.route('**/study/?shell=1', async route => {
@@ -498,7 +519,7 @@ try {
             const progress = 'lanmao_reader_progress_v1:account:00000000-0000-4000-8000-000000000001';
             localStorage.setItem(progress, JSON.stringify({bookId:'flow',page:2,hasRead:true}));
         });
-        await open('/');
+        await open('/desk.html');
         await page.waitForFunction(() => window.__lanmaoFocusHost && window.__lanmaoAmbientHost);
         await page.locator('#pomodoro-toggle').tap();
         await page.locator('#pomodoro-start').tap();
@@ -560,7 +581,7 @@ try {
         await go('/reader.html');
         await settleLayout(page);
         assert.equal(await page.locator('#shell-audio-bar').isVisible(), false);
-        await go('/');
+        await go('/desk.html');
         await page.locator('#pomodoro-toggle').tap();
         await page.locator('#pomodoro-reset').tap();
         await page.waitForFunction(() => document.querySelector('.home-secondary-action').getAttribute('href') === '/study/');
@@ -568,7 +589,7 @@ try {
     });
 
     await scenario('slow page can be abandoned without a late overlay', 320, async (page,open) => {
-        await open('/');
+        await open('/desk.html');
         let release;
         const gate = new Promise(resolve => { release = resolve; });
         await page.route('**/study/?shell=1', async route => {
@@ -1070,7 +1091,7 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
     });
 
     await scenario('shared sound favorites',390,async(page,open,go)=>{
-        await open('/');
+        await open('/desk.html');
         await page.waitForFunction(()=>window.__lanmaoAmbientHost && !document.querySelector('[data-save-mix]').disabled);
         await page.evaluate(()=>{
             document.querySelector('[data-mix-name]').value='雨天';
@@ -1159,7 +1180,7 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
     });
 
     await scenario('pause and resume across panes when clock storage is full', 390, async (page, open, go) => {
-        await open('/');
+        await open('/desk.html');
         await page.waitForFunction(() => window.__lanmaoFocusHost);
         await page.evaluate(() => {
             const set = Storage.prototype.setItem;
@@ -1195,7 +1216,7 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
             localStorage.setItem('lanmao_focus_v3_' + uid, JSON.stringify({mode:'focus', isRunning:false, remainingSeconds:750}));
             localStorage.setItem('lanmao_reader_progress_v1:account:' + uid, '{broken');
         });
-        await open('/');
+        await open('/desk.html');
         await page.waitForFunction(() => window.__lanmaoFocusHost);
         const cta = page.locator('.home-primary-action');
         assert.equal(await cta.getAttribute('href'), '/study/#focus');
@@ -1303,7 +1324,7 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
     });
 
     await scenario('Chinese search, short viewport and keyboard links', 320, async (page, open) => {
-        await open('/');
+        await open('/desk.html');
         await page.keyboard.press('Control+k');
         const input = page.locator('#spotlight-input');
         await input.fill('学习');
@@ -1352,7 +1373,7 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
     await scenario('search from nested home and review empty states', 360, async (page, open, go) => {
         await open('/study/');
         await page.locator('#card-manager').waitFor();
-        await go('/');
+        await go('/desk.html');
         const home = page.frameLocator('iframe[data-shell-pane="home"]');
         await home.locator('#spotlight-trigger').evaluate(el => el.click());
         const input = home.locator('#spotlight-input');
@@ -1379,7 +1400,7 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
     });
 
     await scenario('dynamic weather toggle, stage advance, cross-page sync and sleep fade', 360, async (page, open, go) => {
-        await open('/');
+        await open('/desk.html');
         await go('/study/');
         const area = page.frameLocator('iframe[data-shell-pane="study"]');
         await area.locator('[data-save-mix]:enabled').waitFor({state:'attached'});
@@ -1406,7 +1427,7 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
         });
         assert.match(await area.locator('[data-favorites]').textContent(), /森林过雨/);
 
-        await go('/');
+        await go('/desk.html');
         await page.locator('.mix-fine > summary').click();
         assert.equal(await page.locator('[data-weather]').isChecked(), true);
         assert.equal(await page.locator('[data-weather-stage]').textContent(), stage2);
@@ -1443,7 +1464,7 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
             await page.waitForFunction(() => document.querySelector('#helper-steps').children.length >= 3);
             assert.equal(await page.locator('#helper-start').isVisible(), true);
             const other = await page.context().newPage();
-            await other.goto(origin + '/');
+            await other.goto(origin + '/desk.html');
             await other.evaluate(() => localStorage.removeItem('lanmao_study_schedule:00000000-0000-4000-8000-000000000001'));
             await page.waitForFunction(() => document.querySelector('#helper-start').hidden);
             assert.equal(await page.locator('#helper-steps li').count(), 0);
@@ -1647,7 +1668,7 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
             }});
             document.execCommand = () => { throw new Error('legacy copy unavailable'); };
         });
-        await open('/');
+        await open('/desk.html');
         await page.locator('#contact-copy-qq-btn').evaluate(el=>el.click());
         await page.waitForFunction(()=>document.querySelector('#contact-qq-feedback').textContent.includes('手动复制'));
         assert.equal(await page.locator('#contact-copy-qq-btn .copy-label').innerText(),'重试');
@@ -1679,7 +1700,7 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
     });
 
     await scenario('one shared clock and one session on home', 390, async (page, open, go) => {
-        await open('/');
+        await open('/desk.html');
         await page.waitForFunction(() => window.__lanmaoFocusHost);
         await page.waitForFunction(() => window.__lanmaoShellApi.prefetchedUrls.size >= 4);
         assert.equal(await page.evaluate(() => frames.length), 0);
@@ -1690,7 +1711,7 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
         for (let n = 0; n < 2; n++) {
             await go('/reader.html');
             await go('/study/');
-            await go('/');
+            await go('/desk.html');
         }
         assert.equal(await page.evaluate(() => window.__lanmaoFocusHost.getSnapshot().state.endTime), end);
         assert.equal(await page.evaluate(() => window.__lanmaoFocusHost.getActiveTimerCount()), 1);
@@ -1708,7 +1729,7 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
         await frame.locator('#focus-main-start').click();
         await page.waitForFunction(() => window.__lanmaoFocusHost.getActiveTimerCount() === 1);
         await go('/reader.html');
-        await go('/');
+        await go('/desk.html');
         for (const child of page.frames().filter(f => f.parentFrame())) {
             assert.equal(await child.evaluate(() => window.fixture.timerStarts), 0);
         }
@@ -1922,7 +1943,7 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
 
     await scenario('home hero states support sample entry, collapsed focus, and due review', 390, async (page, open) => {
         await page.setViewportSize({width: 390, height: 844});
-        await open('/');
+        await open('/desk.html');
         await page.locator('.home-primary-action [data-action-name]').filter({hasText: /^开始试读$/}).waitFor();
         await settleLayout(page);
 
@@ -1944,7 +1965,7 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
             .some(d => d?.querySelector('dialog.review-editor[open]')));
 
         // 3. 有阅读进度后回到首页，收起计时应保持「继续专注 / 继续阅读」，到期复习显示「复习 1 题 / 继续阅读」
-        await open('/');
+        await open('/desk.html');
         await page.waitForFunction(() => window.__lanmaoFocusHost);
         await page.locator('#pomodoro-toggle').tap();
         await page.locator('#pomodoro-start').tap();

@@ -91,6 +91,7 @@ public class OfflineAssetResolver {
         if ("/".equals(path) || "/index".equals(path)) return "web/index.html";
         if ("/study".equals(path) || "/study/".equals(path)) return "web/study/index.html";
         if ("/tools".equals(path) || "/tools/".equals(path)) return "web/tools/index.html";
+        if ("/desk".equals(path)) return "web/desk.html";
         if ("/reader".equals(path)) return "web/reader.html";
         if ("/space".equals(path)) return "web/space.html";
         if ("/login".equals(path)) return "web/login.html";

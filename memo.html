@@ -20,9 +20,9 @@
 <body class="memo-page">
     <main class="memo-shell">
         <div class="memo-topbar">
-            <a href="index.html">蓝昴空间</a>
+            <a href="/desk.html">蓝昴空间</a>
             <span class="memo-topbar-links">
-                <a href="index.html">返回空间 ↗</a>
+                <a href="/desk.html">返回书房 ↗</a>
                 <a href="space.html">成员空间</a>
                 <a href="profile.html" class="header-avatar-link" data-header-avatar title="我的头像" aria-label="我的头像"><span aria-hidden="true">👤</span></a>
             </span>
@@ -38,7 +38,7 @@
         <section class="memo-card" id="setup-panel" hidden>
             <h2>备忘录还没有接好</h2>
             <p>这个页面需要先在 Supabase 里建好项目、建好表，再把项目地址和 anon key 填进 <code>memo-config.js</code>。在那之前，这里不会显示任何备忘录内容，也不会把内容发到任何地方。</p>
-            <p class="memo-note">如果你是访客：这个页面没有可看的内容，请返回首页。如果你是站主：请按交接文档里的 Supabase 步骤完成配置后再打开。</p>
+            <p class="memo-note">如果你是访客：这个页面没有可看的内容，请返回书房。如果你是站主：请按交接文档里的 Supabase 步骤完成配置后再打开。</p>
         </section>
 
         <!-- 登录：一般从全站登录页过来就不会看到这里；登录过期时在这里重新登录 -->
@@ -62,9 +62,9 @@
         <!-- 访客账号登录后显示：备忘录仅店主可用 -->
         <section class="memo-card" id="owner-panel" hidden>
             <h2>备忘录仅店主可用</h2>
-            <p>你登录的账号不是店主账号，不能查看或新建备忘录。请返回首页继续浏览，或退出后用店主账号重新登录。</p>
+            <p>你登录的账号不是店主账号，不能查看或新建备忘录。请返回书房继续浏览，或退出后用店主账号重新登录。</p>
             <div class="memo-actions">
-                <a class="memo-btn-secondary" href="index.html">返回首页</a>
+                <a class="memo-btn-secondary" href="/desk.html">返回书房</a>
                 <button type="button" class="memo-btn-secondary" id="owner-signout-button">退出登录</button>
             </div>
         </section>
@@ -169,7 +169,7 @@
 
     <footer class="memo-footer">
         <p>备忘录内容和附件加密后才同步，服务器上只有密文。<br>备忘录口令忘了无法恢复；免费 Supabase 项目闲置一周可能暂停，需在后台恢复。</p>
-        <p><a href="index.html">回到首页</a></p>
+        <p><a href="/desk.html">回到书房</a></p>
     </footer>
 
     <dialog id="preview-dialog" class="memo-preview" aria-labelledby="preview-title">
@@ -180,5 +180,5 @@
     <script type="module" src="auth-guard.js"></script>
     <script type="module" src="memo.js"></script>
     <script src="motion.js" defer></script>
-<script type="module" src="/mobile-nav.js?v=20261218a"></script><script type="module" src="/lib/app-shell.mjs?v=20261218a"></script></body>
+<script type="module" src="/mobile-nav.js?v=20261218b"></script><script type="module" src="/lib/app-shell.mjs?v=20261218b"></script></body>
 </html>

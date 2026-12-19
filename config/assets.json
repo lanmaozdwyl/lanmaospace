@@ -1,6 +1,7 @@
 {
   "files": [
     "index.html",
+    "desk.html",
     "memo.html",
     "login.html",
     "profile.html",
@@ -46,7 +47,10 @@
     "offline.html",
     "pdf.worker.mjs",
     "_worker.js",
-    "config/version.json"
+    "config/version.json",
+    "journal/back-home/index.html",
+    "journal/reading-figures/index.html",
+    "journal/one-example/index.html"
   ],
   "dirs": [
     "lib",

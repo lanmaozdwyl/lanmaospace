@@ -41,7 +41,7 @@ test('本地存储被禁用时，主题切换仍然可用', () => {
 
 test('首页联系方式：一键复制 QQ 号与双通道剪贴板降级支持', async () => {
     const { readFileSync } = await import('node:fs');
-    const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    const indexHtml = readFileSync(new URL('../desk.html', import.meta.url), 'utf8');
     const scriptJs = readFileSync(new URL('../script.js', import.meta.url), 'utf8');
     const styleCss = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
 
@@ -64,7 +64,7 @@ test('首页联系方式：一键复制 QQ 号与双通道剪贴板降级支持'
 
 test('全站 Spotlight 搜索：快捷清空、深度工具与 FAQ 索引、别名关键词检索及空状态建议胶囊', async () => {
     const { readFileSync } = await import('node:fs');
-    const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    const indexHtml = readFileSync(new URL('../desk.html', import.meta.url), 'utf8');
     const scriptJs = readFileSync(new URL('../script.js', import.meta.url), 'utf8');
     const styleCss = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
 

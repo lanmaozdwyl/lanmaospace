@@ -195,6 +195,8 @@ test('sync-android-web.mjs 打包运行时与音频资源并排除服务端专�
 
         for (const expected of [
             'index.html',
+            'desk.html',
+            path.join('journal', 'back-home', 'index.html'),
             'reader.html',
             path.join('study', 'index.html'),
             path.join('audio', 'stream.mp3'),
