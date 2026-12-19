@@ -1078,7 +1078,30 @@ test('阅读器自定义书籍安全删除防护与书签/笔记级联清理', (
     // 1. 安全删除确认函数与绑定
     assert(readerJs.includes('function confirmDeleteCustomBook'), '必须提供删除二次确认防误删函数');
     assert(readerJs.includes('window.confirm'), '必须调用二次确认对话框告知用户删除后果');
-    assert(readerJs.includes('confirmDeleteCustomBook(b.id)'), '卡片删除按钮必须绑定确认函数而非直接硬删除');
+    // 卡片可被排序、复用，触发网格实际注册的事件以验证删除目标。
+    const listeners = {};
+    const deleted = [];
+    let accepted = false;
+    const context = vm.createContext({
+        state: {books: {local: {title: '本地书'}}},
+        document: {getElementById: id => id === 'shelf-books-grid' && {
+            addEventListener: (type, callback) => { listeners[type] = callback; },
+        }},
+        window: {confirm: message => { assert.match(message, /本地书/); return accepted; }},
+        deleteCustomBook: id => deleted.push(id),
+        switchView: () => assert.fail('删除操作不得打开书籍'),
+    });
+    vm.runInContext(readerJs.slice(readerJs.indexOf('    function confirmDeleteCustomBook('),
+        readerJs.indexOf('    async function deleteCustomBook(')), context);
+    const start = readerJs.indexOf("const shelfGrid = document.getElementById('shelf-books-grid')");
+    vm.runInContext(readerJs.slice(start, readerJs.indexOf('initShelfSearch();', start)), context);
+    const event = {stopPropagation() {}, target: {closest: selector =>
+        selector === '.card-delete-btn' ? {dataset: {deleteBook: 'local'}} : null}};
+    listeners.click(event);
+    assert.deepEqual(deleted, [], '取消时不得移除书籍');
+    accepted = true;
+    listeners.click(event);
+    assert.deepEqual(deleted, ['local'], '仅移除已经确认的目标书籍');
 
     // 2. 书签与划线笔记孤儿记录级联清理
     assert(readerJs.includes('state.bookmarks[bookId]'), '必须级联检查并清理关联书签');

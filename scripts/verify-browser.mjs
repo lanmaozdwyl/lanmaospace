@@ -32,7 +32,14 @@ export function createClient() {
     };
     return {
         auth: {
-            async getSession() { window.fixture.sessions++; return {data: {session: {user}}}; },
+            async getSession() {
+                window.fixture.sessions++;
+                return {data: {session: sessionStorage.getItem('fixture-guest') ? null : {user}}};
+            },
+            async signInWithPassword() {
+                sessionStorage.removeItem('fixture-guest');
+                return {data: {session: {user}}};
+            },
             async getUser() { return {data: {user}}; },
             onAuthStateChange(fn) {
                 onAuth.add(fn);
@@ -220,6 +227,54 @@ try {
         await page.locator('#writing').waitFor();
         assert.equal(await page.locator('#study a').getAttribute('href'), '/desk.html');
         assert.deepEqual(privateRequests, []);
+    });
+
+    await scenario('guest returns from login to the public site or the requested guestbook', 320, async page => {
+        await page.emulateMedia({reducedMotion: 'reduce'});
+        await page.goto(origin + '/');
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+        await page.evaluate(() => sessionStorage.setItem('fixture-guest', '1'));
+        await page.locator('#study a').tap();
+        await page.waitForURL(url => url.pathname === '/login.html');
+        assert.equal(new URL(page.url()).searchParams.get('next'), '/desk.html');
+        await page.locator('#login-panel a[href="/"]').tap();
+        await page.waitForURL(origin + '/');
+        await page.locator('a[href="/desk.html#contact"]').tap();
+        await page.waitForURL(url => url.pathname === '/login.html');
+        assert.equal(new URL(page.url()).searchParams.get('next'), '/desk.html#contact');
+        await page.locator('#login-email').fill('visitor@example.invalid');
+        await page.locator('#login-password').fill('FixtureOnly123');
+        await page.locator('#login-button').tap();
+        await page.waitForURL(origin + '/desk.html#contact');
+        await page.waitForFunction(() => window.__lanmaoAuthedUserId && window.__lanmaoShellApi);
+        await page.waitForFunction(() => {
+            const rect = document.querySelector('#contact').getBoundingClientRect();
+            return rect.top >= 0 && rect.top < innerHeight && rect.bottom > 0;
+        });
+        await page.locator('.nav-logo').tap();
+        await page.waitForURL(origin + '/');
+    });
+
+    await scenario('public navigation, search and article theme at tablet width', 768, async page => {
+        await page.emulateMedia({colorScheme: 'light', reducedMotion: 'reduce'});
+        await page.goto(origin + '/');
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+        await page.locator('#theme').click();
+        for (const hash of ['#study', '#about']) {
+            await page.locator('#navigation a[href="' + hash + '"]').click();
+            await page.locator('#navigation a[aria-current="location"][href="' + hash + '"]').waitFor();
+        }
+        await page.locator('#find').click();
+        await page.locator('#lookup input').fill('无匹配的测试文本');
+        assert.match(await page.locator('#results').innerText(), /没有找到/);
+        // 原生 search 输入框可能先用 Escape 清空查询。空查询时应能退出对话框。
+        await page.locator('#lookup input').clear();
+        assert.ok(await page.locator('#results a').count() > 0);
+        await page.keyboard.press('Escape');
+        await page.locator('#lookup').waitFor({state: 'hidden'});
+        await page.locator('.entries a').first().click();
+        await page.locator('.post h1').waitFor();
+        assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
     });
 
     await scenario(required.home, 360, async (page, open) => {
@@ -598,9 +653,9 @@ try {
         }, {times:1});
         await page.locator('.mobile-dock a[href="/study/"]').tap();
         const notice = page.locator('.shell-notice');
-        await notice.getByRole('button', {name:'返回首页'}).waitFor({timeout:13000});
+        await notice.getByRole('button', {name:'返回书房'}).waitFor({timeout:13000});
         assert.match(await notice.innerText(), /加载较慢/);
-        await notice.getByRole('button', {name:'返回首页'}).tap();
+        await notice.getByRole('button', {name:'返回书房'}).tap();
         release();
         await page.waitForFunction(() => window.__lanmaoShellApi.panes.get('study')?.ready);
         assert.equal(await notice.isVisible(), false);
@@ -1602,7 +1657,11 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
             await tab.setInputFiles('#shelf-backup-file-input', {
                 name:'restore.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data)),
             });
-            await tab.waitForFunction(() => document.querySelector('#reader-toast').textContent.includes('阅读记录已合并'));
+            // 仅恢复划线的备份不包含阅读进度，等待本标签的划线落盘，再核对两份导出。
+            await tab.waitForFunction(id => {
+                const key = 'lanmao_reader_highlights_v1:account:00000000-0000-4000-8000-000000000001';
+                return JSON.parse(localStorage.getItem(key) || '{}').prince?.some(mark => mark.id === id);
+            }, id);
         }
         await Promise.all([restore(page,'first'), restore(other,'second')]);
         for (const tab of [page, other]) {
