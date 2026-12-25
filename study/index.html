@@ -510,6 +510,20 @@
             </div>
         </div>
     </section>
+        <section class="study-resume study-daily" id="study-daily" aria-labelledby="study-daily-title">
+            <h2 id="study-daily-title">每日专注时长</h2>
+            <p class="study-daily-hint" id="study-daily-hint">专注完成或暂停时按实际专注秒数自动计入当天；休息不计入。数据仅保存在本机当前账号。</p>
+            <div class="study-daily-nav">
+                <button type="button" id="study-daily-prev" aria-label="查看上一个月">‹</button>
+                <span id="study-daily-month" role="status">—</span>
+                <button type="button" id="study-daily-next" aria-label="查看下一个月">›</button>
+                <button type="button" id="study-daily-now" hidden>回到本月</button>
+            </div>
+            <div class="study-daily-chart" id="study-daily-chart" aria-hidden="true"></div>
+            <div class="study-daily-axis" id="study-daily-axis" aria-hidden="true"></div>
+            <p class="study-daily-summary" id="study-daily-summary" role="status">—</p>
+            <details class="study-daily-detail"><summary>按日明细</summary><ol id="study-daily-list"></ol></details>
+        </section>
     </main>
     <script src="/memo-config.js" defer></script>
     <script type="module" src="/auth-guard.js"></script>

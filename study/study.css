@@ -1031,3 +1031,26 @@ html:is(.in-app-shell-docked, .lanmao-native-tabs) .study-page #study-main {
     .study-page .focus-display-wrap { width: 130px; height: 130px; }
     .study-page .focus-timer-text { font-size: 34px; }
 }
+
+/* ===== 每日专注时长统计 ===== */
+.study-daily h2 { margin: 0; font-size: 1.125rem; }
+.study-daily-hint { margin: 6px 0 0; font-size: .88rem; color: var(--gray-500); }
+.study-daily-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 12px; }
+.study-daily-nav button { min-height: 44px; min-width: 44px; padding: 0 14px; border: 1px solid var(--gray-100); border-radius: 12px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.study-daily-nav button:disabled { opacity: .4; cursor: default; }
+.study-daily-nav #study-daily-month { font-weight: 600; min-width: 104px; text-align: center; }
+.study-daily-nav #study-daily-now { min-width: 0; }
+.study-daily-chart { display: flex; align-items: flex-end; gap: 2px; height: 120px; margin-top: 14px; padding: 6px 2px 0; border-bottom: 1px solid var(--gray-200); }
+.study-daily-chart span { flex: 1 1 0; min-width: 0; background: var(--blue); border-radius: 3px 3px 0 0; opacity: .45; }
+.study-daily-chart span.today { opacity: 1; }
+.study-daily-chart span.zero { background: var(--gray-100); opacity: 1; }
+.study-daily-axis { display: flex; gap: 2px; padding: 4px 2px 0; }
+.study-daily-axis span { flex: 1 1 0; min-width: 0; text-align: center; font-size: .68rem; color: var(--gray-500); }
+.study-daily-summary { margin: 10px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.study-daily-detail { margin-top: 10px; }
+.study-daily-detail summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; }
+.study-daily-detail ol { margin: 0; padding-inline-start: 18px; }
+.study-daily-detail li { margin-block: 4px; overflow-wrap: anywhere; }
+body[data-theme="dark"] .study-daily-nav button { border-color: #53535d; }
+body[data-theme="dark"] .study-daily-chart span.zero { background: #3f3f46; }
+body[data-theme="dark"] .study-daily-hint, body[data-theme="dark"] .study-daily-axis span { color: #a1a1aa; }

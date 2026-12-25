@@ -1,4 +1,4 @@
-import {hasFocusProgress} from '../lib/focus.mjs?v=20261213e';
+import {hasFocusProgress} from '../lib/focus.mjs?v=20261225a';
 import {pendingFocus} from '../lib/core/focus-store.mjs';
 import {attachCardManager} from './card-manager.mjs?v=20261203a';
 import {cardPrefix,dueCards,dueAfter,listCards,openCardEditor,practiceFor,recordPractice} from '../lib/review-cards.mjs?v=20261203a';

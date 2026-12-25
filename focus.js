@@ -1,5 +1,5 @@
 import {getSupabase, getCachedSession} from './lib/supabase-client.js';
-import {MODES,freshFocus,readFocus,reconcileFocus,changeFocus} from './lib/focus.mjs?v=20261213e';
+import {MODES,freshFocus,readFocus,reconcileFocus,changeFocus,dayAt} from './lib/focus.mjs?v=20261225a';
 import {phaseAt} from './lib/study-plan.mjs';
 import {isPaneActive, sameOriginTopWindow} from './lib/core/lifecycle.mjs';
 import {attachTopFocusHost, registerFocusHost} from './lib/core/focus-store.mjs';
@@ -180,6 +180,7 @@ function paint(allowStart=false,clockOnly=false){
  }else{
   document.title=originalTitle||'Lanmao Space | 蓝昴空间';
  }
+ renderDaily();
 
  if(clockOnly)return;
  const label=phase?(done?'开始新一轮':state.isRunning?'暂停':sec===0?'开始下一步':'继续'):state.isRunning?'暂停':sec>0&&sec<MODES[state.mode]?'继续':'开始';
@@ -244,6 +245,58 @@ function paint(allowStart=false,clockOnly=false){
  }
  updateNextActionPills();
 }
+// ===== 每日专注时长统计（仅学习页有节点；缺节点时为零开销） =====
+let dailyViewMonth=null,dailySig='';
+function dailyFmt(sec){const m=Math.round(sec/60);if(m<1)return'不足 1 分钟';const h=Math.floor(m/60),r=m%60;return h?`${h} 小时${r?' '+r+' 分':''}`:`${r} 分钟`;}
+function dailyShiftYm(ym,dir){const y=Number(ym.slice(0,4)),m=Number(ym.slice(5,7));let n=m+dir,y2=y;if(n<1){n=12;y2--;}if(n>12){n=1;y2++;}return y2+'-'+String(n).padStart(2,'0');}
+function renderDaily(){
+ const chart=$('study-daily-chart');if(!chart)return;
+ const daily=(state.daily&&typeof state.daily==='object')?state.daily:{};
+ const now=Date.now(),today=dayAt(now),curYm=today.slice(0,7);
+ const ym=dailyViewMonth??curYm;
+ const pending=Math.max(0,state.isRunning&&state.mode==='focus'?(state.plan?phaseAt(state.plan).seconds:MODES.focus)-state.remainingSeconds-(state.phaseElapsed||0):0);
+ const dim=new Date(Number(ym.slice(0,4)),Number(ym.slice(5,7)),0).getDate();
+ const secs=[];let max=1,total=0,activeDays=0;
+ for(let d=1;d<=dim;d++){const k=ym+'-'+String(d).padStart(2,'0');let v=Number(daily[k])||0;if(k===today)v+=pending;secs.push(v);total+=v;if(v>0)activeDays++;if(v>max)max=v;}
+ const sig=ym+'|'+secs.map(v=>Math.round(v/60)).join(',');
+ if(sig===dailySig)return;dailySig=sig;
+ const bars=document.createDocumentFragment(),axis=document.createDocumentFragment();
+ for(let i=0;i<dim;i++){
+  const bar=document.createElement('span');const v=secs[i];
+  if(v>0)bar.style.height=Math.max(6,Math.round(v/max*100))+'%';
+  else{bar.style.height='2px';bar.classList.add('zero');}
+  if(i+1===Number(today.slice(8))&&ym===curYm)bar.classList.add('today');
+  bars.appendChild(bar);
+  const lab=document.createElement('span');const d=i+1;
+  lab.textContent=d===Number(today.slice(8))&&ym===curYm||d%5===0&&d!==dim||d===dim?String(d):'';
+  axis.appendChild(lab);
+ }
+ chart.replaceChildren(bars);
+ const axisEl=$('study-daily-axis');if(axisEl)axisEl.replaceChildren(axis);
+ text('study-daily-month',ym.slice(0,4)+' 年 '+Number(ym.slice(5,7))+' 月');
+ const avg=activeDays?Math.round(total/activeDays):0;
+ let streak=0,best=0;for(const v of secs){if(v>0){streak++;if(streak>best)best=streak;}else streak=0;}
+ if(total>0){
+  const parts=[`合计 ${dailyFmt(total)}`];if(activeDays>1)parts.push(`日均 ${dailyFmt(avg)}`);if(best>1)parts.push(`最长连续 ${best} 天`);
+  text('study-daily-summary',(ym===curYm&&pending>0?`进行中 ${dailyFmt(pending)} · `:'')+parts.join(' · '));
+ }else text('study-daily-summary','这个月还没有专注记录，开始一个 25 分钟番茄吧。');
+ const prev=$('study-daily-prev'),next=$('study-daily-next'),nowBtn=$('study-daily-now');
+ const earliest=(Object.keys(daily).sort()[0]||'').slice(0,7);
+ if(prev)prev.disabled=Boolean(earliest)&&ym<=earliest;
+ if(next)next.disabled=ym>=curYm;
+ if(nowBtn)nowBtn.hidden=ym===curYm;
+ const list=$('study-daily-list');
+ if(list){
+  const frag=document.createDocumentFragment();
+  for(let d=dim;d>=1;d--){const v=secs[d-1];if(v<=0)continue;const li=document.createElement('li');
+   li.textContent=`${Number(ym.slice(5,7))} 月 ${d} 日 · ${dailyFmt(v)}${ym===curYm&&d===Number(today.slice(8))&&pending>0?'（含进行中）':''}`;frag.appendChild(li);}
+  if(!frag.childNodes.length){const li=document.createElement('li');li.textContent='这个月还没有专注记录';frag.appendChild(li);}
+  list.replaceChildren(frag);
+ }
+}
+$('study-daily-prev')?.addEventListener('click',()=>{if(dailyViewMonth===null)dailyViewMonth=dayAt(Date.now()).slice(0,7);dailyViewMonth=dailyShiftYm(dailyViewMonth,-1);renderDaily();});
+$('study-daily-next')?.addEventListener('click',()=>{if(dailyViewMonth===null)dailyViewMonth=dayAt(Date.now()).slice(0,7);dailyViewMonth=dailyShiftYm(dailyViewMonth,1);renderDaily();});
+$('study-daily-now')?.addEventListener('click',()=>{dailyViewMonth=null;renderDaily();});
 // A failed write leaves the previous clock readable. Keep this tab's newer clock
 // until a write succeeds or another tab actually changes the stored value.
 const storageHint='仅保存于此账号的当前浏览器；手机 App 与其他设备分别计时。锁屏提示受系统限制。';

@@ -1177,6 +1177,37 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
         assert.equal(await pane.locator('#focus-main-timer').textContent(), '12:30');
     });
 
+    await scenario('study daily stats chart reflects focus history', 390, async (page, open, go) => {
+        await page.addInitScript(() => {
+            const uid = '00000000-0000-4000-8000-000000000001';
+            const d = new Date(), pad = n => String(n).padStart(2, '0');
+            const ym = d.getFullYear() + '-' + pad(d.getMonth() + 1);
+            const daily = {};
+            for (const [day, sec] of [[3, 3600], [8, 1500]]) daily[ym + '-' + pad(day)] = sec;
+            daily[ym + '-' + pad(d.getDate())] = 600;
+            const prev = new Date(d.getFullYear(), d.getMonth() - 1, 15);
+            const pym = prev.getFullYear() + '-' + pad(prev.getMonth() + 1);
+            daily[pym + '-15'] = 1800;
+            localStorage.setItem('lanmao_focus_v3_' + uid, JSON.stringify({mode:'focus', remainingSeconds:1500, isRunning:false, endTime:0, sound:true, date:ym+'-'+pad(d.getDate()), completedCount:0, totalMinutes:0, daily, phaseElapsed:0}));
+        });
+        await open('/');
+        await go('/study/');
+        const pane = page.frameLocator('iframe[data-shell-pane="study"]');
+        await pane.locator('#study-daily-chart span').first().waitFor({state:'attached'});
+        const bars = await pane.locator('#study-daily-chart span').count();
+        assert.ok(bars >= 28 && bars <= 31, '每日一格，实际 ' + bars);
+        const month = await pane.locator('#study-daily-month').textContent();
+        assert.match(month, /年/); assert.match(month, /月/);
+        const summary = await pane.locator('#study-daily-summary').textContent();
+        assert.match(summary, /合计/); assert.match(summary, /1 小时/);
+        await pane.locator('#study-daily-prev').click();
+        const month2 = await pane.locator('#study-daily-month').textContent();
+        assert.notEqual(month, month2);
+        await pane.locator('#study-daily-now').waitFor({state:'visible'});
+        await pane.locator('#study-daily-now').click();
+        assert.equal(await pane.locator('#study-daily-month').textContent(), month);
+    });
+
     await scenario('recover draft, export original damaged note and reimport intact notes', 390, async (page, open) => {
         const user = '00000000-0000-4000-8000-000000000001';
         const prefix = 'lanmao_study_notes_v1_' + user + '_';
