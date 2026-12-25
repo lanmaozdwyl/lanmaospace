@@ -1170,7 +1170,10 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
         await go('/study/');
         const pane = page.frameLocator('iframe[data-shell-pane="study"]');
         await pane.locator('#study-fields:enabled').waitFor({state:'attached'});
+        // actions 栏与 data-primary 可能晚于 fields 就绪一拍写入，等属性出现再断言，避免偶发读到 null
+        await pane.locator('#study-actions[data-primary="clock"]').waitFor({state:'attached'});
         assert.equal(await pane.locator('#study-actions').getAttribute('data-primary'), 'clock');
+        await pane.locator('#focus-main-timer', {hasText:'12:30'}).waitFor({state:'attached'});
         assert.equal(await pane.locator('#focus-main-timer').textContent(), '12:30');
     });
 
