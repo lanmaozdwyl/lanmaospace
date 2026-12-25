@@ -15,7 +15,11 @@
 //
 // Origin 校验只用来拦住浏览器发起的跨站滥用（脚本会自动带 Origin），
 // curl 之类可以自己填头，所以它不是鉴权手段，真正的边界是白名单路径 + RLS。
-// 换绑自定义域名时，在 ALLOWED_ORIGINS 里补一条即可。
+// 换绑自定义域名时必须同时改三处，漏一处就会静默失效（不报错，只是不再走代理）：
+//   1) 这里的 ALLOWED_ORIGINS
+//   2) lib/supabase-client.js 的 PROXY_ORIGIN（客户端用它判断"本站是否带 worker 代理"）
+//   3) tests/site-config-consistency.test.mjs 里登记的 PRODUCTION_ORIGIN
+// 该测试会核对前两处，漏改直接红。
 const UPSTREAM = "https://kyhhzaftsyakibdisiqj.supabase.co";
 const ALLOWED_PATH_ROOTS = ["/rest/v1", "/storage/v1"];
 const ALLOWED_ORIGINS = ["https://lanmaospace-app.pages.dev"];
