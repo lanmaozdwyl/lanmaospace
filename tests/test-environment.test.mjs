@@ -152,7 +152,13 @@ test('Website checks 明确 JDK、Node、隔离浏览器、发布严审门禁与
     assert.match(checks, /node scripts\/sync-android-web\.mjs/);
     assert.match(checks, /node scripts\/verify-android-sync\.mjs/);
     assert.match(checks, /test -x "\$CHROME_BIN"/);
-    assert.equal((workflow.match(/node scripts\/build\.mjs/g) || []).length, 2, 'deploy-pages 保留独立构建，checks 任务只构建一次');
+    // 全链路只构建一次：deploy-pages 复用 checks 已通过全部测试的 dist，不重新构建。
+    // 重新构建会让"测过的包"和"上线的包"变成两份。
+    assert.equal((workflow.match(/node scripts\/build\.mjs/g) || []).length, 1, '全链路只允许构建一次');
+    assert.match(workflow, /actions\/upload-artifact@[\da-f]{40}[\s\S]*name: lanmaospace-dist[\s\S]*path: dist/, 'checks 必须上传已通过测试的 dist');
+    assert.match(workflow, /actions\/download-artifact@[\da-f]{40}[\s\S]*name: lanmaospace-dist[\s\S]*path: dist/, 'deploy-pages 必须下载同一份 dist');
+    assert.doesNotMatch(workflow.split('\n  deploy-pages:')[1], /node scripts\/build\.mjs/, 'deploy-pages 不得重新构建');
+    assert.match(workflow, /wrangler@\d+\.\d+\.\d+/, 'wrangler 必须锁到精确版本，不能只写 wrangler@4');
     assert.match(workflow, /PGLITE_MODULE=.*node tests\/permissions\.test\.mjs/);
     assert.match(workflow, /needs: checks/);
 });
