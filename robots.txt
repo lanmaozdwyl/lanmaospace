@@ -4,8 +4,10 @@
 #    各自写了 <meta name="robots" content="noindex">，用声明退出，而不是用 robots 禁抓。
 # 2) 原因是 noindex 只有被爬虫抓到才生效：一旦 Disallow，爬虫看不到声明，
 #    URL 反而可能带着"无摘要标题"被收录。所以带 noindex 的页面绝不要写进 Disallow。
-# 3) 这里只禁真正不该被抓的东西：relay 接口。它不渲染内容，被抓只会白打上游。
-#    /sbproxy 前端已不再调用，保留只为回滚。
+# 3) 这里只禁真正不该被抓的东西：/sbproxy 反向代理。它不渲染内容，被抓只会白打上游。
+#    它不是死代码：lib/supabase-client.js 在直连超时或断连后，只对已核对的只读请求
+#    重试一次 /sbproxy（写入、/auth、/realtime 永不代理）。删代理前先看
+#    tests/architecture-regressions.test.mjs 与 tests/sbproxy.test.mjs。
 # 4) 将来的 /knowledge 页上线时：首页那张表加它一条，词条页另起一张 sitemap（分类内容分开维护）。
 
 User-agent: *
