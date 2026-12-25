@@ -3,9 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['android/**', '.github/workflows/build-apk.yml', 'config/**', 'scripts/build.mjs', 'scripts/sync-android-web.mjs', 'scripts/verify-android-sync.mjs', '*.html', '*.css', '*.js', '*.mjs', 'lib/**', 'study/**', 'tools/**', 'audio/**', 'images/**']
-permissions:
-  contents: write
+    paths: ['android/**', '.github/workflows/build-apk.yml', 'config/**', 'scripts/build.mjs', 'scripts/sync-android-web.mjs', 'scripts/verify-android-sync.mjs', '_headers', '_routes.json', '_redirects', 'manifest.json', '*.html', '*.css', '*.js', '*.mjs', 'lib/**', 'study/**', 'tools/**', 'audio/**', 'images/**']
 concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: false
@@ -13,6 +11,9 @@ jobs:
   build-apk:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # 发 Release 需要 contents: write，但只给这一个 job，不给整个 workflow。
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:

@@ -2,6 +2,10 @@ name: Website checks
 on:
   push:
     branches: [main]
+    # 只改文档不该触发 20 分钟的浏览器与数据库全套测试。
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
   pull_request:
   workflow_dispatch:
 permissions:
@@ -56,6 +60,15 @@ jobs:
         run: |
           node scripts/sync-android-web.mjs --out "$RUNNER_TEMP/lanmao-android-web"
           node scripts/verify-android-sync.mjs --out "$RUNNER_TEMP/lanmao-android-web"
+      # 把这份已经跑过全部测试的 dist 原样交给部署，部署端不再重新构建。
+      # 重新构建会让“测过的包”和“上线的包”变成两份，构建只要有一点非确定性就可能不一致。
+      - name: Upload the package that passed checks
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: lanmaospace-dist
+          path: dist
+          retention-days: 1
+          include-hidden-files: true
   deploy-pages:
     needs: checks
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
@@ -77,10 +90,15 @@ jobs:
             echo "::error::缺少 CLOUDFLARE_API_TOKEN 或 CLOUDFLARE_ACCOUNT_ID，请在 GitHub Secrets 配置。"
             exit 1
           fi
-      - name: Build production package
-        run: node scripts/build.mjs
+      - name: Download the package that passed checks
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: lanmaospace-dist
+          path: dist
       - name: Install Wrangler CLI in isolated temp dir
-        run: npm install --prefix "$RUNNER_TEMP/lanmao-wrangler" --no-audit --no-fund wrangler@4
+        # 锁到精确版本：wrangler@4 只锁大版本，不同 run 会拿到不同的 4.x，
+        # 而部署工具是整条链路里最不该漂的一环。
+        run: npm install --prefix "$RUNNER_TEMP/lanmao-wrangler" --no-audit --no-fund --save-exact wrangler@4.177.0
       - name: Deploy to Cloudflare Pages (lanmaospace-app)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
