@@ -53,4 +53,5 @@ export const TESTS = [
     'tests/schema-version.test.mjs',
     'tests/test-environment.test.mjs',
     'tests/architecture-regressions.test.mjs',
+    'tests/site-config-consistency.test.mjs',
 ];
