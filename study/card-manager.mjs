@@ -1,4 +1,4 @@
-import {listCards,practiceFor} from '../lib/review-cards.mjs?v=20261203a';
+import {listCards,practiceFor} from '../lib/review-cards.mjs?v=20261229a';
 export function attachCardManager(uid, notify, changed) {
     const el=id=>document.getElementById(id);
     const box=el('card-manager'), list=el('card-list'), form=el('card-edit');

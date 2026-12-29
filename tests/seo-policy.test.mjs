@@ -99,3 +99,84 @@ test('公开主页和文章无需账号，原书房保留身份检查与留言�
     assert.ok(!assetsManifest.dirs.includes('content'));
     assert.ok(!assetsManifest.files.some(file => file.startsWith('content/')));
 });
+
+test('公开手记源码 content/*.md 与生成的 journal 页面、首页列表、_headers、assets 和 sitemap 保持同步', () => {
+    const escape = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+    const published = JSON.parse(source('content/published.json'));
+    const articles = published.map(entry => {
+        const {slug, category, date} = entry;
+        const [heading, ...blocks] = source('content/' + slug + '.md').trim().split(/\r?\n\s*\r?\n/);
+        assert.match(heading, /^# .+$/u, slug + ' 缺少一级标题');
+        assert.ok(blocks.length > 0, slug + ' 缺少正文段落');
+        const body = blocks.map(block => {
+            const tag = block.startsWith('## ') ? 'h2' : block.startsWith('> ') ? 'blockquote' : 'p';
+            return `<${tag}>${escape(block.replace(/^(## |> )/, ''))}</${tag}>`;
+        }).join('\n    ');
+        return {
+            slug, category, date,
+            title: escape(heading.slice(2)),
+            description: escape(blocks[0].slice(0, 110)),
+            path: '/journal/' + slug + '/',
+            meta: `<div class="meta"><span>${escape(category)}</span><time datetime="${date}">${date.replaceAll('-', '.')}</time></div>`,
+            body,
+        };
+    }).sort((a, b) => b.date.localeCompare(a.date));
+
+    const expectedEntries = articles.map(a => `<a href="${a.path}">${a.meta}<span class="entry-title">${a.title}</span><i aria-hidden="true">↗</i></a>`).join('\n          ');
+    const homeRegion = source('index.html').match(/<!-- journal:start -->([\s\S]*?)<!-- journal:end -->/);
+    assert.ok(homeRegion, 'index.html 缺少 journal 生成区域标记');
+    assert.equal(homeRegion[1].trim(), expectedEntries, 'index.html 手记列表与 content/*.md 不同步，请运行 npm run journal');
+
+    const routes = articles.map(a => a.path);
+    const expectedHeaders = [...routes.flatMap(path => [path, path + 'index.html']).map(path => path + '\n  Cache-Control: no-cache\n')].join('\n');
+    const headersRegion = source('_headers').match(/# journal:start\n([\s\S]*?)# journal:end/);
+    assert.ok(headersRegion, '_headers 缺少 journal 生成区域标记');
+    assert.equal(headersRegion[1].trim(), expectedHeaders.trim(), '_headers 手记规则与 content/published.json 不同步，请运行 npm run journal');
+
+    const manifestJournals = (assetsManifest.files || []).filter(f => f.startsWith('journal/')).sort();
+    assert.deepEqual(manifestJournals, routes.map(path => path.slice(1) + 'index.html').sort(), 'config/assets.json journal 清单不同步');
+    assert.deepEqual([...sitemapPaths].sort(), ['/', ...routes].sort(), 'sitemap.xml 与公开手记清单不同步');
+
+    for (const [i, a] of articles.entries()) {
+        const next = articles[(i + 1) % articles.length];
+        const expectedHtml = `<!DOCTYPE html>
+<!-- 由 scripts/journal.mjs 生成，请编辑 content/${a.slug}.md -->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>${a.title} · 蓝昴空间</title>
+  <link rel="canonical" href="${ORIGIN}${a.path}">
+  <meta name="description" content="${a.description}">
+  <meta property="og:title" content="${a.title}">
+  <meta property="og:description" content="${a.description}">
+  <meta property="og:url" content="${ORIGIN}${a.path}">
+  <meta property="og:type" content="article">
+  <link rel="icon" href="/images/icon-192.png">
+  <link rel="stylesheet" href="/lib/ui/tokens.css?v=20261215a">
+  <link rel="stylesheet" href="/lib/ui/garden.css?v=20261218a">
+  <script type="module" src="/lib/garden.mjs?v=20261218a"></script>
+</head>
+<body>
+  <header class="mast">
+    <div class="wrap bar">
+      <a class="brand" href="/"><svg aria-hidden="true"><use href="/images/lanmao-icons.svg#cat"/></svg>蓝昴空间</a>
+      <div class="actions"><a class="back" href="/#writing">全部文章</a><button id="theme" hidden aria-label="切换明暗外观"></button></div>
+    </div>
+  </header>
+  <main class="post wrap">
+    <article>
+    ${a.meta}
+    <h1>${a.title}</h1>
+    ${a.body}
+    </article>
+    ${next === a ? '' : `<a class="row" href="${next.path}">接着读 · ${next.title} <span aria-hidden="true">→</span></a>`}
+  </main>
+  <footer class="wrap"><a href="/#about">关于蓝昴</a><a href="/#writing">回到文章列表 ↑</a></footer>
+</body>
+</html>
+`;
+        assert.equal(source('.' + a.path + 'index.html'), expectedHtml, `journal/${a.slug}/index.html 与 content/${a.slug}.md 不同步，请运行 npm run journal`);
+    }
+});

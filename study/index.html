@@ -6,13 +6,13 @@
     <meta name="robots" content="noindex">
     <meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#16161a" media="(prefers-color-scheme: dark)">
-    <link rel="modulepreload" href="/study/helper.mjs?v=20261217a">
+    <link rel="modulepreload" href="/study/helper.mjs?v=20261229a">
     <title>学习空间 | 蓝昴空间</title>
     <link rel="preconnect" href="https://kyhhzaftsyakibdisiqj.supabase.co" crossorigin>
     <link rel="icon" href="/images/icon-192.png">
     <link rel="stylesheet" href="/style.css?v=20261218a">
     <link rel="stylesheet" href="/mobile.css?v=20261214a">
-    <link rel="stylesheet" href="/study/study.css?v=20261214a">
+    <link rel="stylesheet" href="/study/study.css?v=20261229a">
     <link rel="stylesheet" href="/lib/ui/tokens.css?v=20261215a">
     <link rel="stylesheet" href="/lib/ui/components.css?v=20261215a">
     <link rel="stylesheet" href="/lib/ui/study-focus.css?v=20261215a">
@@ -510,13 +510,27 @@
             </div>
         </div>
     </section>
+        <section class="study-resume study-daily" id="study-daily" aria-labelledby="study-daily-title">
+            <h2 id="study-daily-title">每日专注时长</h2>
+            <p class="study-daily-hint" id="study-daily-hint">专注完成或暂停时按实际专注秒数自动计入当天；休息不计入。数据仅保存在本机当前账号。</p>
+            <div class="study-daily-nav">
+                <button type="button" id="study-daily-prev" aria-label="查看上一个月">‹</button>
+                <span id="study-daily-month" role="status">—</span>
+                <button type="button" id="study-daily-next" aria-label="查看下一个月">›</button>
+                <button type="button" id="study-daily-now" hidden>回到本月</button>
+            </div>
+            <div class="study-daily-chart" id="study-daily-chart" aria-hidden="true"></div>
+            <div class="study-daily-axis" id="study-daily-axis" aria-hidden="true"></div>
+            <p class="study-daily-summary" id="study-daily-summary" role="status">—</p>
+            <details class="study-daily-detail"><summary>按日明细</summary><ol id="study-daily-list"></ol></details>
+        </section>
     </main>
     <script src="/memo-config.js" defer></script>
     <script type="module" src="/auth-guard.js"></script>
-    <script type="module" src="/mobile-nav.js?v=20261218b"></script>
-    <script type="module" src="/ambient.js?v=20261218a"></script>
-    <script type="module" src="/focus.js?v=20261218a"></script>
-    <script type="module" src="/study/study.js?v=20261217a"></script>
-    <script type="module" src="/lib/app-shell.mjs?v=20261218b"></script>
+    <script type="module" src="/mobile-nav.js?v=20261229a"></script>
+    <script type="module" src="/ambient.js?v=20261229a"></script>
+    <script type="module" src="/focus.js?v=20261229a"></script>
+    <script type="module" src="/study/study.js?v=20261229a"></script>
+    <script type="module" src="/lib/app-shell.mjs?v=20261229a"></script>
 </body>
 </html>

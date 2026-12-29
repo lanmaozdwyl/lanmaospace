@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
-import {MODES,freshFocus,readFocus,reconcileFocus,changeFocus} from '../lib/focus.mjs';
+import {MODES,freshFocus,readFocus,reconcileFocus,changeFocus,dayAt} from '../lib/focus.mjs';
 const now=new Date(2026,10,3,12,0,0).getTime();
 test('通知暂停只对原计时生效，重复、迟到和已换阶段的操作都不能启动或中断新一轮',()=>{
     const plan={topic:'读书',mode:'read',minutes:25};
@@ -23,6 +23,32 @@ test('通知暂停只对原计时生效，重复、迟到和已换阶段的操�
         assert.equal(changeFocus(next,pause,running.endTime+3000).state.endTime,next.endTime);
     }
 });
+test('通知暂停会先把已专注秒数计入每日统计，随后 reset 不丢失且重复或过期暂停不重复计入',()=>{
+    const today=dayAt(now);
+    const plan={topic:'读书',mode:'read',minutes:25};
+    for(const [start,elapsedSec] of [['toggle',75],[{type:'start-plan',plan},60]]){
+        const running=changeFocus(freshFocus(now),start,now).state;
+        const pause={type:'pause',endTime:running.endTime};
+        const paused=changeFocus(running,pause,now+elapsedSec*1000).state;
+        assert.equal(paused.isRunning,false);
+        assert.equal(paused.endTime,0);
+        assert.equal(paused.daily[today],elapsedSec);
+        assert.equal(paused.phaseElapsed,elapsedSec);
+        // 重复暂停不重复计入
+        const pausedAgain=changeFocus(paused,pause,now+(elapsedSec+10)*1000).state;
+        assert.equal(pausedAgain.daily[today],elapsedSec);
+        // reset 清零阶段进度，但保留已计入的每日专注时长
+        const afterReset=changeFocus(pausedAgain,'reset',now+(elapsedSec+20)*1000).state;
+        assert.equal(afterReset.daily[today],elapsedSec);
+        assert.equal(afterReset.phaseElapsed,0);
+        // 新开一轮后，旧通知的过期 endTime 不得暂停或重复计入
+        const restarted=changeFocus(afterReset,'toggle',now+(elapsedSec+30)*1000).state;
+        assert.equal(restarted.isRunning,true);
+        const stale=changeFocus(restarted,pause,now+(elapsedSec+50)*1000).state;
+        assert.equal(stale.isRunning,true);
+        assert.equal(stale.daily[today],elapsedSec);
+    }
+});
 test('专注阅读接续已有截止时间和暂停进度，空闲时才开新一轮',()=>{
     const first=changeFocus(freshFocus(now),'read',now).state;
     assert.equal(first.endTime,now+1500000);
@@ -39,6 +65,11 @@ test('隔天打开不会把昨日已结束计时计为今天完成',()=>{const s
 test('休息完成不增加专注统计，切换模式停止旧计时',()=>{const s=changeFocus(freshFocus(now),'short-break',now).state;const running=changeFocus(s,'toggle',now).state;assert.equal(reconcileFocus(running,now+300000).state.completedCount,0);const next=changeFocus(running,'long-break',now+1000).state;assert.equal(next.isRunning,false);assert.equal(next.remainingSeconds,900);});
 test('损坏或不可信本地数据不能变成 HTML 或无穷计时',()=>{assert.deepEqual(readFocus('{bad',now),freshFocus(now));const s=readFocus(JSON.stringify({mode:'constructor',completedCount:'<img>',totalMinutes:-5,remainingSeconds:1e100,endTime:now+9e12,isRunning:true}),now);assert.equal(s.mode,'focus');assert.equal(s.completedCount,0);assert.equal(s.totalMinutes,0);assert.equal(s.remainingSeconds,1500);assert.equal(s.isRunning,false);});
 test('重置和提示音设置不重置已有专注统计',()=>{const s={...freshFocus(now),completedCount:4,totalMinutes:100};const next=changeFocus(changeFocus(s,'reset',now).state,'sound',now).state;assert.equal(next.completedCount,4);assert.equal(next.totalMinutes,100);assert.equal(next.sound,false);});
+test('专注完成计入当天每日统计，休息不计入',()=>{const s=changeFocus(freshFocus(now),'toggle',now).state;const {state:done}=reconcileFocus(s,now+1500000);assert.equal(done.daily[dayAt(now+1500000)],1500);const brk=changeFocus(done,'short-break',now+1500001).state;const run=changeFocus(brk,'toggle',now+1500001).state;const end=changeFocus(run,'tick',now+1800001).state;assert.deepEqual(end.daily,{[dayAt(now)]:1500});});
+test('暂停与放弃按实际专注秒数累计且不重复计',()=>{const t0=now;let s=changeFocus(freshFocus(t0),'toggle',t0).state;s=changeFocus(s,'toggle',t0+60000).state;assert.equal(s.daily[dayAt(t0)],60);assert.equal(s.phaseElapsed,60);s=changeFocus(s,'read',t0+90000).state;s=changeFocus(s,'toggle',t0+120000).state;assert.equal(s.daily[dayAt(t0)],90);assert.equal(s.phaseElapsed,90);s=changeFocus(s,'reset',t0+130000).state;assert.equal(s.daily[dayAt(t0)],90);assert.equal(s.phaseElapsed,0);s=changeFocus(s,'toggle',t0+140000).state;const done=changeFocus(s,'tick',t0+1640000).state;assert.equal(done.daily[dayAt(t0)],1590);});
+test('专注跨午夜时拆分归属到两天',()=>{const night=new Date(2026,11,31,23,58,0).getTime();let s=changeFocus(freshFocus(night),'toggle',night).state;const {state:done}=reconcileFocus(s,night+1500000);const d1=dayAt(night),d2=dayAt(night+1500000);assert.notEqual(d1,d2);assert.equal(done.daily[d1]+done.daily[d2],1500);assert.equal(done.daily[d1],120);assert.equal(done.daily[d2],1380);});
+test('取消学习计划时，未完成阶段的已专注时间计入当天',()=>{const t0=now;const plan={topic:'读一章',mode:'read',minutes:30};let s=changeFocus(freshFocus(t0),{type:'start-plan',plan},t0).state;assert.equal(s.isRunning,true);s=changeFocus(s,'cancel-plan',t0+120000).state;assert.equal(s.daily[dayAt(t0)],120);assert.equal(s.isRunning,false);assert.equal(s.phaseElapsed,0);});
+test('损坏或超限的每日数据会被清洗',()=>{const s=readFocus(JSON.stringify({daily:{'bad':1,'2026-12-01':3600,'2026-12-02':-5,'2026-12-03':'x'},phaseElapsed:-3,remainingSeconds:1500}),now);assert.deepEqual(s.daily,{'2026-12-01':3600});assert.equal(s.phaseElapsed,0);const many={};for(let i=0;i<1250;i++){const d=new Date(Date.UTC(2020,0,1+i));many[d.toISOString().slice(0,10)]=1;}const sorted=Object.keys(many).sort();const s2=readFocus(JSON.stringify({daily:many}),now);assert.equal(Object.keys(s2.daily).length,1200);assert.equal(s2.daily[sorted[0]],undefined);assert.equal(s2.daily[sorted[50]],1);});
 
 test('已聚焦的按钮保留原生空格操作，页面空格仍可启停', async () => {
     const handlers = new Map();
@@ -47,7 +78,7 @@ test('已聚焦的按钮保留原生空格操作，页面空格仍可启停', as
     const on = (event, handler) => handlers.set(event, handler);
     const code = readFileSync(new URL('../focus.js', import.meta.url), 'utf8').replace(/^import .*;\s*$/gm, '');
     vm.runInNewContext(code, {
-        MODES, freshFocus, readFocus, reconcileFocus, changeFocus,
+        MODES, freshFocus, readFocus, reconcileFocus, changeFocus, dayAt,
         document: {getElementById: () => null, querySelectorAll: () => [], addEventListener: on},
         window: {dispatchEvent() {}, addEventListener: on}, CustomEvent: class {},
         localStorage: {getItem: name => storage.get(name) ?? null, setItem: (name, value) => storage.set(name, value)},
@@ -87,7 +118,7 @@ test('两个页面同时开始下一轮只会启动一次，已开始的计时�
     }};
     function loadTab() {
         const context = vm.createContext({
-            MODES, freshFocus, readFocus, reconcileFocus, changeFocus,
+            MODES, freshFocus, readFocus, reconcileFocus, changeFocus, dayAt,
             Date: {now: () => now},
             document: {getElementById: () => null, querySelectorAll: () => [], addEventListener() {}},
             window: {dispatchEvent() {}, addEventListener() {}}, CustomEvent: class {},
@@ -260,7 +291,7 @@ test('番茄钟按需启动单一定时器：空闲不空转，同源子框架�
  hostWin.top = hostWin;
 
  const hostCtx = vm.createContext({
-  MODES, freshFocus, readFocus, reconcileFocus, changeFocus,
+  MODES, freshFocus, readFocus, reconcileFocus, changeFocus, dayAt,
   document: hostDoc,
   window: hostWin,
   CustomEvent: class { constructor(type, init = {}) { this.type = type; this.detail = init.detail; } },
@@ -304,7 +335,7 @@ test('番茄钟按需启动单一定时器：空闲不空转，同源子框架�
   },
  };
  const childCtx = vm.createContext({
-  MODES, freshFocus, readFocus, reconcileFocus, changeFocus,
+  MODES, freshFocus, readFocus, reconcileFocus, changeFocus, dayAt,
   document: childDoc,
   window: childWin,
   CustomEvent: class { constructor(type, init = {}) { this.type = type; this.detail = init.detail; } },
@@ -369,7 +400,7 @@ test('专注中途出现只读存储，保留暂停进度，写入恢复后不�
     const doc={getElementById:()=>null,querySelectorAll:()=>[],addEventListener(){}};
     const win={dispatchEvent(){},addEventListener(k,f){listeners[k]=f;}};
     const code=readFileSync(new URL('../focus.js',import.meta.url),'utf8').replace(/^import .*;\s*$/gm,'');
-    vm.runInNewContext(code,{window:win,document:doc,MODES,freshFocus,readFocus,reconcileFocus,changeFocus,CustomEvent:class{},
+    vm.runInNewContext(code,{window:win,document:doc,MODES,freshFocus,readFocus,reconcileFocus,changeFocus,dayAt,CustomEvent:class{},
         Date:{now:()=>clock},navigator:{},setInterval(){},localStorage:{
             getItem(k){if(failRead)throw Error('unavailable');return storage.get(k)??null;},
             setItem(k,v){if(failWrite)throw Error('quota');storage.set(k,v);}},
@@ -434,7 +465,7 @@ test('独立专注宿主切入隐藏原生标签页时撤掉每秒定时器，�
         },
     };
     const ctx = vm.createContext({
-        MODES, freshFocus, readFocus, reconcileFocus, changeFocus,
+        MODES, freshFocus, readFocus, reconcileFocus, changeFocus, dayAt,
         document: doc,
         window: win,
         CustomEvent: class { constructor(type, init = {}) { this.type = type; this.detail = init.detail; } },

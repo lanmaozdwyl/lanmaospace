@@ -1,7 +1,7 @@
-import {hasFocusProgress} from '../lib/focus.mjs?v=20261217a';
+import {hasFocusProgress} from '../lib/focus.mjs?v=20261229a';
 import {pendingFocus} from '../lib/core/focus-store.mjs';
-import {attachCardManager} from './card-manager.mjs?v=20261203a';
-import {cardPrefix,dueCards,dueAfter,listCards,openCardEditor,practiceFor,recordPractice} from '../lib/review-cards.mjs?v=20261203a';
+import {attachCardManager} from './card-manager.mjs?v=20261229a';
+import {cardPrefix,dueCards,dueAfter,listCards,openCardEditor,practiceFor,recordPractice} from '../lib/review-cards.mjs?v=20261229a';
 
 export function attachReviews(uid, getContext) {
     const el = id => document.getElementById(id);

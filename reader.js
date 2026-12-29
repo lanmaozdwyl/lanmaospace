@@ -1391,7 +1391,7 @@
                 event.stopPropagation();
                 const uid = readerUserId;
                 try {
-                    const {openCardEditor} = await import('./lib/review-cards.mjs?v=20261203a');
+                    const {openCardEditor} = await import('./lib/review-cards.mjs?v=20261229a');
                     openCardEditor(uid, {...h,bookId:state.currentBookId}, state.currentBook?.title,
                         () => readerSessionActive && readerUserId === uid, showToast);
                 } catch { showToast('复习卡暂时未能打开，请重试'); }
@@ -4215,7 +4215,7 @@
         }
     }
 
-    const loadLearningBackup = () => import('./lib/study-backup.mjs?v=20261213e');
+    const loadLearningBackup = () => import('./lib/study-backup.mjs?v=20261229a');
     const loadReaderBackup = () => import('./lib/reader-backup.mjs');
     const loadBookSoundscape = () => import('./lib/book-soundscape.mjs?v=20261218a');
     // ===== 9.6 在线开源书库搜索与一键导入 =====
@@ -7127,7 +7127,7 @@
                 make.onclick=async()=>{
                     make.disabled=true;
                     try{
-                        const {openCardEditor}=await import('./lib/review-cards.mjs?v=20261203a');
+                        const {openCardEditor}=await import('./lib/review-cards.mjs?v=20261229a');
                         if(!readerSessionActive||!dialog.open || !paragraph.isConnected)return;
                         const range=document.createRange();range.selectNodeContents(paragraph);
                         let mark=ReaderHighlight.createHighlightAnchor(range,content,{bookId:'prince',chapterIndex:state.currentChapterIndex});

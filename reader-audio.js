@@ -1,6 +1,6 @@
 import {sceneLayers, sceneNames} from './lib/ambient-scenes.mjs?v=20261209c';
 import {ReaderScene} from './lib/reader-scene.mjs?v=20261218a';
-import {attachMixer} from './lib/ambient-mixer.mjs?v=20261218a';
+import {attachMixer} from './lib/ambient-mixer.mjs?v=20261229a';
 import {connectAmbientSession} from './lib/ambient-session.mjs';
 import {installViewport} from './lib/viewport.mjs';
 installViewport();

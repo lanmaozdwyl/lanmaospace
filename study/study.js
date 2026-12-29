@@ -1,5 +1,5 @@
 import {getCachedSession, getSupabase} from '../lib/supabase-client.js';
-import {dayAt} from '../lib/focus.mjs';
+import {dayAt} from '../lib/focus.mjs?v=20261229a';
 import {readerAccountKey, READER_PROGRESS_KEY, READER_BOOK_PROGRESS_KEY} from '../lib/reader-account.mjs?v=20261217a';
 import {readProgress} from '../lib/reader-records.mjs?v=20261217a';
 
@@ -308,4 +308,4 @@ async function initStudyNotes(loadHelper) {
     }
 }
 
-initStudyNotes(() => import('./helper.mjs?v=20261217a'));
+initStudyNotes(() => import('./helper.mjs?v=20261229a'));

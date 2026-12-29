@@ -1,5 +1,5 @@
 import {connectAmbientSession} from './lib/ambient-session.mjs';
-import {attachMixer} from './lib/ambient-mixer.mjs?v=20261218a';
+import {attachMixer} from './lib/ambient-mixer.mjs?v=20261229a';
 import {sceneNames} from './lib/ambient-scenes.mjs?v=20261209c';
 import {createAmbientCloudStore, formatBytes} from './lib/ambient-cloud.mjs?v=20261212f';
 import {attachAmbientCloudPanel} from './lib/ambient-cloud-ui.mjs?v=20261212f';

@@ -1,3 +1,25 @@
+# 2026-12-29 蓝昴空间本地/远端分叉合并与冲突清零
+
+在临时集成分支 `codex/space-merge-20261229` 基于本地 `main@9e10f84` 合并远端 `origin/main@9a73c92`，解决 5 项显式冲突与 4 项隐性问题，验证全绿后快进回 `main` 并清理临时分支：
+
+- **5 项显式冲突解决**：
+  - `.github/workflows/build-apk.yml`：合并 `paths`（保留 `journal/**` 与 `_headers` / `_routes.json` / `_redirects` / `manifest.json`），将 `permissions: contents: write` 下放到 `build-apk` job 级，保留 Android 桥接/策略/同步单测、动态 `apksigner` 查找及 `lanmaospace-release.json` 生成与上传。
+  - `focus.js`：保留本地后台停 1Hz 定时器、`AudioContext` 自动 `suspend()`、`queuedPause` / `{type:'pause', endTime}` 处理与 `lanmao-pane-visibility` 监听，合入远端 `dayAt` 与 `renderDaily()` 每日专注时长统计图。
+  - `lib/home-study.mjs`：保留本地 `READER_BOOK_PROGRESS_KEY` 多书阅读进度兜底与存储监听，统一 `focus.mjs` / `review-cards.mjs` 版本后缀至 `?v=20261229a`。
+  - `robots.txt`：合并公开个人主页/手记入 sitemap、书房 `/desk` 与账号页 `noindex` 说明，以及 `/sbproxy` 只读断连重试的技术事实注释。
+  - `study/reviews.mjs`：保留切回 `#review` 时保留当前作答与展开状态的修复，统一模块引用至 `?v=20261229a`。
+- **4 项隐性修复与一致性闭环**：
+  - **`S-P1-1`（`lib/focus.mjs`、`tests/focus.test.mjs`）**：在 `{type:'pause', endTime}` 置停前调用 `stopCredit(s, now)`，补齐 `tests/focus.test.mjs` 沙盒 `dayAt` 注入及「通知暂停后 `reset` 不丢已专注时长、重复/过期暂停不重复计入」回归单测（普通专注与学习计划双路径）。
+  - **`S-P1-2`（`scripts/verify-browser.mjs`）**：将 `'study daily stats chart reflects focus history'` 入口由 `'/'` 改为 `'/desk.html'`，保留 `'resume paused focus despite bad book history'` 属性等待稳定性修复。
+  - **`S-P1-3`（`.github/workflows/checks.yml`、`tests/test-environment.test.mjs`、`tests/seo-policy.test.mjs`）**：在 `paths-ignore` 中 `**/*.md` 后追加 `!content/**` 放行公开手记触发 CI，补齐 CI 断言及 `content/*.md` ↔ `journal/*/index.html` / `index.html` / `_headers` / `config/assets.json` / `sitemap.xml` 同步校验。
+  - **`S-P2-1`**：全仓 7 处运行时 `focus.mjs` 导入及修改链路（`navigation-assets.mjs`、`focus.js`、`study.css`、`study.js`、`reader.js`、`helper.mjs`、`reviews.mjs`、`card-manager.mjs`、`home-study.mjs`、`study-backup.mjs`、`review-cards.mjs`、`ambient-mixer.mjs`、`ambient.js`、`reader-audio.js`、`app-shell.mjs`、`mobile-nav.js` 及相关 HTML）统一升至 `?v=20261229a`；`config/version.json` 推进至 `webVersion: "2026-12-29.1"`，`package.json` 对齐 `"2026.12.29"`；`_redirects` 补齐 `/lanmaospace.apk.sha256` 302 规则；`tests/site-config-consistency.test.mjs` 覆盖 `_routes.json` / `_worker.js` / `_redirects` 三处发行端点（含 `/lanmaospace-release.json`）及版本格式一致性。
+- **实测验证**：
+  - `node scripts/build.mjs`（含 Temurin JDK 17）：146 个 JS 语法检查通过，默认清单 47 个测试文件 **584/584** 全绿通过。
+  - 隔离版 `playwright@1.62.1` + 本机 Chrome 159：`node scripts/verify-space-release-gate.mjs dist <tmp> --strict-cache` **45/45** 通过（`unversioned=0, missingUiPages=0, offlineGaps=0, navMismatches=0`）。
+  - `node scripts/verify-browser.mjs`：**66/66** 场景全绿通过（含 `study daily stats chart reflects focus history` 与 `resume paused focus despite bad book history`）。
+  - `node scripts/sync-android-web.mjs --out <tmp> && node scripts/verify-android-sync.mjs --out <tmp>`：**145/145** 文件一致（13.94 MB）。
+  - 未运行 PGlite 数据库权限测试、未本地打包 APK 或真机实测；GitHub Actions `checks.yml` 待推送后由远端自动执行。
+
 # 2026-12-18 蓝昴空间个人主页本地验收
 
 基于 `04d3ee2` 及其之前的书房和安卓改动。本轮只改测试和交接记录。复建后逐文件对比通过，浏览器验收与最终构建的网站内容一致。
