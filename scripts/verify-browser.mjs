@@ -1555,7 +1555,7 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
             const other = await page.context().newPage();
             await other.goto(origin + '/desk.html');
             await other.evaluate(() => localStorage.removeItem('lanmao_study_schedule:00000000-0000-4000-8000-000000000001'));
-            await page.waitForFunction(() => document.querySelector('#helper-start').hidden);
+            await page.waitForFunction(() => document.querySelector('#helper-start').hidden, undefined, {polling: 50});
             assert.equal(await page.locator('#helper-steps li').count(), 0);
         });
     }
@@ -1656,7 +1656,8 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
         const other = await page.context().newPage();
         await other.goto(origin+'/reader.html?book=slow');
         for(const tab of [page,other]) {
-            await tab.waitForFunction(()=>document.querySelector('#reader-content p')?.textContent);
+            // 新开标签页后原标签退入后台，rAF 可能被节流；显式使用定时轮询避免假超时。
+            await tab.waitForFunction(()=>document.querySelector('#reader-content p')?.textContent, undefined, {polling: 50});
         }
         const add = (tab,index) => tab.evaluate(index=>{
             const p=document.querySelectorAll('#reader-content p')[index];
@@ -1668,12 +1669,12 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
             document.querySelector('#reader-highlight-fab').click();
         },index);
         await Promise.all([add(page,1),add(other,2)]);
-        await page.waitForFunction(k=>JSON.parse(localStorage.getItem(k)).slow.length===3,key);
-        await other.waitForFunction(()=>document.querySelectorAll('#reader-content mark.reader-highlight').length>=2);
+        await page.waitForFunction(k=>JSON.parse(localStorage.getItem(k)).slow.length===3,key,{polling: 50});
+        await other.waitForFunction(()=>document.querySelectorAll('#reader-content mark.reader-highlight').length>=2, undefined, {polling: 50});
         await page.locator('#tab-btn-highlights').evaluate(el=>el.click());
         await page.locator('#reader-highlights-list [aria-label="删除划线"]').first().evaluate(el=>el.click());
-        await page.waitForFunction(k=>JSON.parse(localStorage.getItem(k)).slow.length===2,key);
-        await other.waitForFunction(()=>document.querySelectorAll('#reader-content mark.reader-highlight').length===1);
+        await page.waitForFunction(k=>JSON.parse(localStorage.getItem(k)).slow.length===2,key,{polling: 50});
+        await other.waitForFunction(()=>document.querySelectorAll('#reader-content mark.reader-highlight').length===1, undefined, {polling: 50});
         const kept=await other.evaluate(k=>JSON.parse(localStorage.getItem(k)).slow.map(h=>h.id),key);
         assert.ok(kept.includes('anchor'));
     });
@@ -1685,7 +1686,7 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
         const errors = [];
         other.on('pageerror', e => errors.push(e.message));
         async function restore(tab, id) {
-            await tab.waitForFunction(() => document.body.hasAttribute('data-reader-ready') && window.fixture.stores.includes('books_meta'));
+            await tab.waitForFunction(() => document.body.hasAttribute('data-reader-ready') && window.fixture.stores.includes('books_meta'), undefined, {polling: 50});
             const data = {app:'lanmao-reader-backup',version:2,customBooks:[],highlights:{prince:[{id,exact:'一段文字'+id,chapterIndex:0}]}};
             tab.once('dialog',dialog=>dialog.accept());
             await tab.setInputFiles('#shelf-backup-file-input', {
@@ -1695,7 +1696,7 @@ window.PageFlipOpen = class extends window.PageFlipOpen {
             await tab.waitForFunction(id => {
                 const key = 'lanmao_reader_highlights_v1:account:00000000-0000-4000-8000-000000000001';
                 return JSON.parse(localStorage.getItem(key) || '{}').prince?.some(mark => mark.id === id);
-            }, id);
+            }, id, {polling: 50});
         }
         await Promise.all([restore(page,'first'), restore(other,'second')]);
         for (const tab of [page, other]) {
