@@ -13,12 +13,15 @@
   - **`S-P1-2`（`scripts/verify-browser.mjs`）**：将 `'study daily stats chart reflects focus history'` 入口由 `'/'` 改为 `'/desk.html'`，保留 `'resume paused focus despite bad book history'` 属性等待稳定性修复。
   - **`S-P1-3`（`.github/workflows/checks.yml`、`tests/test-environment.test.mjs`、`tests/seo-policy.test.mjs`）**：在 `paths-ignore` 中 `**/*.md` 后追加 `!content/**` 放行公开手记触发 CI，补齐 CI 断言及 `content/*.md` ↔ `journal/*/index.html` / `index.html` / `_headers` / `config/assets.json` / `sitemap.xml` 同步校验。
   - **`S-P2-1`**：全仓 7 处运行时 `focus.mjs` 导入及修改链路（`navigation-assets.mjs`、`focus.js`、`study.css`、`study.js`、`reader.js`、`helper.mjs`、`reviews.mjs`、`card-manager.mjs`、`home-study.mjs`、`study-backup.mjs`、`review-cards.mjs`、`ambient-mixer.mjs`、`ambient.js`、`reader-audio.js`、`app-shell.mjs`、`mobile-nav.js` 及相关 HTML）统一升至 `?v=20261229a`；`config/version.json` 推进至 `webVersion: "2026-12-29.1"`，`package.json` 对齐 `"2026.12.29"`；`_redirects` 补齐 `/lanmaospace.apk.sha256` 302 规则；`tests/site-config-consistency.test.mjs` 覆盖 `_routes.json` / `_worker.js` / `_redirects` 三处发行端点（含 `/lanmaospace-release.json`）及版本格式一致性。
-- **实测验证**：
+- **实测验证与线上生产一致性（截至 `2f27f50`）**：
   - `node scripts/build.mjs`（含 Temurin JDK 17）：146 个 JS 语法检查通过，默认清单 47 个测试文件 **584/584** 全绿通过。
+  - 本机隔离版 `@electric-sql/pglite@0.5.14`：`node tests/permissions.test.mjs` **336/336 PostgreSQL 权限与迁移检查通过**。
   - 隔离版 `playwright@1.62.1` + 本机 Chrome 159：`node scripts/verify-space-release-gate.mjs dist <tmp> --strict-cache` **45/45** 通过（`unversioned=0, missingUiPages=0, offlineGaps=0, navMismatches=0`）。
-  - `node scripts/verify-browser.mjs`：**66/66** 场景全绿通过（含 `study daily stats chart reflects focus history` 与 `resume paused focus despite bad book history`）。
+  - `node scripts/verify-browser.mjs`：**66/66** 场景全绿通过（含 `study daily stats chart reflects focus history` 与 `resume paused focus despite bad book history`；`2f27f50` 已为多标签场景后台 `waitForFunction` 显式添加 `{polling: 50}` 修复 CI 假超时）。
   - `node scripts/sync-android-web.mjs --out <tmp> && node scripts/verify-android-sync.mjs --out <tmp>`：**145/145** 文件一致（13.94 MB）。
-  - 未运行 PGlite 数据库权限测试、未本地打包 APK 或真机实测；GitHub Actions `checks.yml` 待推送后由远端自动执行。
+  - GitHub Actions 远端全绿：`Website checks` run `52598730132`（`2f27f50`）全部 3 个 job（`checks`、`deploy-pages`、`verify-live`）`success`；`Build Android APK` run `52558185205`（`32e4ec0`）`success`，发布 `v1.3.40`（`versionCode: 140`、`webVersion: "2026-12-29.1"`、`apkSize: 10171974`）。
+  - 本机正式站只读复验：`https://lanmaospace-app.pages.dev/lanmaospace-release.json` 返回 `v1.3.40` / `webVersion: "2026-12-29.1"`，`/config/version.json` 返回 `webVersion: "2026-12-29.1"` / `schemaVersion: "2026-12-13.1"`；`node scripts/verify-db.mjs` **PASS（`2026-12-13.1`，14/14 核心表、17/17 接口）**；`node scripts/verify-live.mjs` 耗时 **13.7s**，**136/136 项页面及静态/音频资源全部 `MATCH HTTP 200`**。此前 25s 超时系单次外网瞬时抖动叠加上层调用截断，非脚本或部署滞后问题（脚本本身已有 `[12s, 24s, 40s]` 重试与 `135s` 总超时）。
+  - 未在本地打包 APK 或进行真机实测（已由 GitHub Actions `Build Android APK` 完成签名构建与发版）。
 
 # 2026-12-18 蓝昴空间个人主页本地验收
 
